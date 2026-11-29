@@ -156,7 +156,13 @@ export default function WorkgroupDetailsModal({ workgroupId, workgroupName, onCl
               <section aria-labelledby="workgroup-accounts-title" className="mb-4">
                 <h6 id="workgroup-accounts-title">AWS Accounts ({details.accounts.length})</h6>
                 {details.accounts.length === 0 ? <p className="text-muted">No AWS accounts assigned.</p> : (
-                  <ul>{details.accounts.map(account => <li key={account.id}><code>{account.awsAccountId}</code></li>)}</ul>
+                  <ul>{details.accounts.map(account => (
+                    <li key={account.id}>
+                      <a className="font-monospace" href={`/assets?accountId=${encodeURIComponent(account.awsAccountId)}`}>
+                        {account.awsAccountId}
+                      </a>
+                    </li>
+                  ))}</ul>
                 )}
               </section>
               <section aria-labelledby="workgroup-domains-title">
