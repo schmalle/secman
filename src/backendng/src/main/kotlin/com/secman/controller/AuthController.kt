@@ -7,6 +7,7 @@ import com.secman.repository.UserProfilePictureRepository
 import com.secman.repository.UserRepository
 import com.secman.repository.WorkgroupRepository
 import com.secman.service.ActiveUserTracker
+import com.secman.service.AssetFilterService
 import com.secman.service.AuthCookieService
 import com.secman.service.InputValidationService
 import io.micronaut.http.HttpRequest
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit
 @Controller("/api/auth")
 open class AuthController(
     private val userRepository: UserRepository,
+    private val assetFilterService: AssetFilterService,
     private val userMappingRepository: UserMappingRepository,
     private val awsAccountSharingRepository: AwsAccountSharingRepository,
     private val workgroupRepository: WorkgroupRepository,
@@ -122,7 +124,8 @@ open class AuthController(
         // header avatar fresh everywhere. hasProfilePicture must gate the <img> - an
         // unconditional request would 404 on every page for users without a picture.
         val hasProfilePicture: Boolean = false,
-        val profilePictureUpdatedAt: java.time.Instant? = null
+        val profilePictureUpdatedAt: java.time.Instant? = null,
+        val accountVulnsAvailable: Boolean = false
     )
 
     @Serdeable
@@ -249,15 +252,17 @@ open class AuthController(
         val userId = (row[0] as Number).toLong()
         val pictureUpdatedAt = row[7] as java.time.Instant?
 
+        val roles = userRepository.findIdentityRows(userId).mapNotNull { (it[3] as? Enum<*>)?.name }
         val response = StatusResponse(
             id = userId,
             username = row[1] as String,
             email = row[2] as String,
             // Same projection the identity rule uses; the role collection is never hydrated.
-            roles = userRepository.findIdentityRows(userId).mapNotNull { (it[3] as? Enum<*>)?.name },
+            roles = roles,
             workgroupCount = (row[5] as Number).toLong(),
             awsAccountCount = (row[3] as Number).toLong() + (row[4] as Number).toLong(),
             domainCount = (row[6] as Number).toLong(),
+            accountVulnsAvailable = assetFilterService.hasAccountVulnsView(userId, row[2] as String, roles),
             hasProfilePicture = pictureUpdatedAt != null,
             profilePictureUpdatedAt = pictureUpdatedAt
         )

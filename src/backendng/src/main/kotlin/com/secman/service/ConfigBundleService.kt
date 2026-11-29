@@ -513,7 +513,8 @@ open class ConfigBundleService(
                         workgroup.description = dto.description
                         workgroup.criticality = dto.criticality?.let { Criticality.valueOf(it) } ?: Criticality.MEDIUM
                         if (workgroup.enabled != dto.enabled) {
-                            workgroup.enabled = dto.enabled
+                            if (dto.enabled) workgroup.enable()
+                            else workgroup.disable("CONFIG_IMPORT", "IMPORT_CONFIG_BUNDLE")
                             workgroup.id?.let { enabledStateChangedFor += it }
                         }
                         workgroupRepository.save(workgroup)
@@ -526,9 +527,9 @@ open class ConfigBundleService(
                     val workgroup = Workgroup(
                         name = dto.name,
                         description = dto.description,
-                        criticality = dto.criticality?.let { Criticality.valueOf(it) } ?: Criticality.MEDIUM,
-                        enabled = dto.enabled
+                        criticality = dto.criticality?.let { Criticality.valueOf(it) } ?: Criticality.MEDIUM
                     )
+                    if (!dto.enabled) workgroup.disable("CONFIG_IMPORT", "IMPORT_CONFIG_BUNDLE")
                     workgroupRepository.save(workgroup)
                     imported++
                     createdWorkgroups[dto.name] = workgroup

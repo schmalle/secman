@@ -90,7 +90,9 @@ interface AwsAccountSharingRepository : JpaRepository<AwsAccountSharing, Long> {
             SELECT DISTINCT um.aws_account_id
             FROM aws_account_sharing acs
             JOIN users u_source ON u_source.id = acs.source_user_id
-            JOIN user_mapping um ON um.email = u_source.email AND um.aws_account_id IS NOT NULL
+            JOIN user_mapping um ON (um.user_id = u_source.id OR
+                (um.user_id IS NULL AND um.applied_at IS NULL AND um.email = u_source.email))
+              AND um.aws_account_id IS NOT NULL
             WHERE acs.target_user_id = :targetUserId
               AND (
                 NOT EXISTS (
@@ -126,7 +128,9 @@ interface AwsAccountSharingRepository : JpaRepository<AwsAccountSharing, Long> {
             FROM aws_account_sharing acs
             JOIN users u_source ON u_source.id = acs.source_user_id
             JOIN users u_target ON u_target.id = acs.target_user_id
-            JOIN user_mapping um ON um.email = u_source.email AND um.aws_account_id = :awsAccountId
+            JOIN user_mapping um ON (um.user_id = u_source.id OR
+                (um.user_id IS NULL AND um.applied_at IS NULL AND um.email = u_source.email))
+              AND um.aws_account_id = :awsAccountId
             WHERE (
                 NOT EXISTS (
                     SELECT 1 FROM aws_account_sharing_account a

@@ -68,6 +68,9 @@ class UserDashboardServiceTest {
     lateinit var assetRepository: AssetRepository
 
     @MockK
+    lateinit var assetFilterService: AssetFilterService
+
+    @MockK
     lateinit var demandRepository: DemandRepository
 
     @MockK
@@ -97,9 +100,11 @@ class UserDashboardServiceTest {
             userMappingRepository = userMappingRepository,
             workgroupRepository = workgroupRepository,
             assetRepository = assetRepository,
+            assetFilterService = assetFilterService,
             demandRepository = demandRepository
         )
 
+        every { assetFilterService.hasAccountVulnsView(7L, user.email, any()) } returns false
         every { authentication.name } returns "jdoe"
         every { authentication.roles } returns listOf("USER")
         every { userRepository.findByUsername("jdoe") } returns Optional.of(user)
@@ -239,6 +244,7 @@ class UserDashboardServiceTest {
             UserMapping(email = "jdoe@example.com", awsAccountId = null, domain = "corp.example")
         )
 
+        every { assetFilterService.hasAccountVulnsView(7L, user.email, any()) } returns true
         val dashboard = service.getDashboard(authentication)
 
         assertThat(dashboard.views.accountVulns).isTrue()

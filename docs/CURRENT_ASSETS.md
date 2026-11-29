@@ -20,6 +20,14 @@ Analytics Overview uses the same rolling observation window as the Asset Registe
 
 Hiding does not delete assets, findings, assignments, audit records or assessments. Existing retention and deletion policies remain independent. Historical records are evidence of the time they describe, not a list of current inventory. Repository-only integration and EOL records retain their separate lifecycle.
 
+## AWS account visibility
+
+Account Vulns includes directly mapped accounts, shared accounts, and accounts linked to enabled workgroups you belong to. An account granted through any of these routes stays listed when its current asset count reaches zero. A cloud asset visible through an asset-level or domain grant can also appear under its account while the asset is current.
+
+When a workgroup is disabled, the management list shows the recorded reason and time. Check its owner, membership count, and AWS account links before using **Enable**. The server checks the membership safety limit and the required owner, member, and account link for an AWS-import-managed workgroup. Workgroups already disabled when the migration runs may have no recorded reason.
+
+An AWS mapping linked to a user follows that user's ID across an email change. A pending mapping still uses the stored email until it is linked to a user. For legacy rows whose recorded email may be stale, use the User Mappings admin view to review unbound rows against the authoritative owner before assigning them. An applied row with no linked user requires review and does not grant AWS access by email.
+
 ## Derived data and caches
 
 Migration V306 expires cached totals calculated under the previous 72-hour policy. Statistics and KPI cache entries carry `valid_until`, computed from the earliest expiry of the assets present when calculation began. Legacy cache entries are unavailable until recalculated. Reads reject expired entries; a background expiry check refreshes them every minute. Statistics use their existing live fallback, while a KPI without a valid cache returns unavailable rather than a stale percentage. Request handlers do not trigger KPI recomputation.

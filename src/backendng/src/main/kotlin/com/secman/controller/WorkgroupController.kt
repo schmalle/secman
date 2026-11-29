@@ -203,6 +203,9 @@ open class WorkgroupController(
                 awsAccountManaged = wg.awsAccountManaged,
                 criticality = wg.criticality,
                 enabled = wg.enabled,
+                disabledReason = wg.disabledReason,
+                disabledAt = wg.disabledAt,
+                disabledByOperation = wg.disabledByOperation,
                 userCount = (userCounts[id] ?: 0L).toInt(),
                 assetCount = (assetCounts[id] ?: 0L).toInt(),
                 awsAccountsCount = awsCounts[id] ?: 0L,
@@ -270,6 +273,9 @@ open class WorkgroupController(
                 ownerEmail = workgroup.ownerEmail,
                 criticality = workgroup.criticality,
                 enabled = workgroup.enabled,
+                disabledReason = workgroup.disabledReason,
+                disabledAt = workgroup.disabledAt,
+                disabledByOperation = workgroup.disabledByOperation,
                 userCount = workgroup.users.size,
                 assetCount = workgroup.assets.count { com.secman.service.AssetCurrentnessPolicy.isCurrent(it) },
                 createdAt = workgroup.createdAt!!,
@@ -419,8 +425,14 @@ open class WorkgroupController(
                 request.userIds!!
             }
 
-            workgroupService.assignUsersToWorkgroup(id, resolvedIds)
-            HttpResponse.ok<Any>()
+            val disabled = workgroupService.assignUsersToWorkgroup(id, resolvedIds)
+            if (disabled) {
+                HttpResponse.ok(WorkgroupMembershipResult(
+                    disabledReason = "MEMBERSHIP_LIMIT",
+                    affectedAwsAccountIds = workgroupAwsAccountRepository.findByWorkgroupId(id)
+                        .map { it.awsAccountId }.sorted()
+                ))
+            } else HttpResponse.ok<Any>()
         } catch (e: NoSuchElementException) {
             HttpResponse.notFound<Any>()
         } catch (e: IllegalArgumentException) {
@@ -923,6 +935,12 @@ open class WorkgroupController(
     )
 
     @Serdeable
+    data class WorkgroupMembershipResult(
+        val disabledReason: String,
+        val affectedAwsAccountIds: List<String>
+    )
+
+    @Serdeable
     data class WorkgroupOperationResultDto(
         val success: Boolean,
         val message: String,
@@ -1366,7 +1384,10 @@ data class WorkgroupListResponse(
     val parentName: String?,
     val depth: Int,
     val ancestors: List<BreadcrumbItem>,
-    val awsAccountManaged: Boolean = false
+    val awsAccountManaged: Boolean = false,
+    val disabledReason: String? = null,
+    val disabledAt: java.time.Instant? = null,
+    val disabledByOperation: String? = null
 )
 
 /**
@@ -1385,5 +1406,8 @@ data class WorkgroupDetailResponse(
     val userCount: Int,
     val assetCount: Int,
     val createdAt: java.time.Instant,
-    val updatedAt: java.time.Instant
+    val updatedAt: java.time.Instant,
+    val disabledReason: String? = null,
+    val disabledAt: java.time.Instant? = null,
+    val disabledByOperation: String? = null
 )

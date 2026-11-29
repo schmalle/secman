@@ -29,6 +29,7 @@ Security requirement, vulnerability and risk management platform.
   - Each skill file carries a `> **Sync policy (two-way, mandatory)**` banner naming its counterpart, so the rule is visible to whichever agent opens the file. The sync checker strips the banner before diffing, so the two banners may differ in wording.
   - When asked to update "skills" with no harness named, edit `.claude/skills/` first, then port to `.agents/skills/` — both in that one change.
 - **Secrets**: `pass-cli` (Proton Pass) only. Never hardcode secrets.
+- **Confidential data**: Never stage, commit, or push confidential data, including to private GitHub repositories. This includes credentials, customer or employee data, internal operational details, and confidential content in logs, screenshots, exports, fixtures, or generated artifacts. Review the staged files and diff before committing. Use synthetic or approved redacted examples when needed.
 - **Backend dev start**: always `./scripts/startbackenddev.sh` (sources `pass-cli` env, runs Micronaut). Never call `./gradlew run` directly.
 - **Frontend dev start**: always `./scripts/startfrontenddev.sh` (sources `pass-cli` env, runs `npm run dev`). Never call `npm run dev` directly.
 - Both dev-start scripts require `pass-cli` and must be run **outside any sandbox** (e.g. Bash tool `dangerouslyDisableSandbox: true`, or escalated/unsandboxed permissions in other harnesses) — a sandboxed shell cannot reach `pass-cli` to source secrets, so the process fails to start cleanly.

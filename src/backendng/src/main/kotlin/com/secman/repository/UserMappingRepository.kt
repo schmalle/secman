@@ -147,11 +147,17 @@ interface UserMappingRepository : JpaRepository<UserMapping, Long> {
      * @param email User's email address
      * @return List of distinct AWS account IDs (excluding null values)
      */
-    @Query("SELECT DISTINCT m.awsAccountId FROM UserMapping m WHERE m.email = :email AND m.awsAccountId IS NOT NULL")
+    @Query("SELECT DISTINCT m.awsAccountId FROM UserMapping m LEFT JOIN m.user u WHERE m.awsAccountId IS NOT NULL AND (u.email = :email OR (m.user IS NULL AND m.appliedAt IS NULL AND m.email = :email))")
     fun findDistinctAwsAccountIdByEmail(email: String): List<String>
 
-    @Query("SELECT COUNT(DISTINCT m.awsAccountId) FROM UserMapping m WHERE m.email = :email AND m.awsAccountId IS NOT NULL")
+    @Query("SELECT COUNT(DISTINCT m.awsAccountId) FROM UserMapping m LEFT JOIN m.user u WHERE m.awsAccountId IS NOT NULL AND (u.email = :email OR (m.user IS NULL AND m.appliedAt IS NULL AND m.email = :email))")
     fun countDistinctAwsAccountsByEmail(email: String): Long
+
+    @Query("""
+        SELECT m FROM UserMapping m
+        WHERE m.user.id = :userId OR (m.user IS NULL AND m.email = :email)
+    """)
+    fun findForUser(userId: Long, email: String): List<UserMapping>
 
     /**
      * Find distinct domains for a user

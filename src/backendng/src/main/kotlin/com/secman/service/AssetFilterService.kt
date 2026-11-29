@@ -171,6 +171,11 @@ open class AssetFilterService(
             awsAccountSharingService.getSharedAwsAccountIds(userId)
     }
 
+    fun hasAccountVulnsView(userId: Long, email: String, roles: Collection<String>): Boolean =
+        roles.any { it == "ADMIN" || it == "SECCHAMPION" } ||
+            getAccessibleAwsAccountIds(userId, email).isNotEmpty() ||
+            assetRepository.hasCurrentAccessibleCloudAsset(userId, email) > 0
+
     /**
      * Check if user has access to a specific asset
      * FR-020: Verify asset access before detail view

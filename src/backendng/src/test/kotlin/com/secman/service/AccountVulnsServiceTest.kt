@@ -3,7 +3,6 @@ package com.secman.service
 import com.secman.domain.Asset
 import com.secman.dto.AssetInterventionStatus
 import com.secman.repository.CrowdStrikeImportHistoryRepository
-import com.secman.repository.UserMappingRepository
 import com.secman.repository.VulnerabilityRepository
 import io.micronaut.security.authentication.Authentication
 import io.mockk.every
@@ -21,9 +20,6 @@ import java.time.LocalDateTime
 class AccountVulnsServiceTest {
 
     @MockK
-    lateinit var userMappingRepository: UserMappingRepository
-
-    @MockK
     lateinit var assetFilterService: AssetFilterService
 
     @MockK
@@ -35,9 +31,6 @@ class AccountVulnsServiceTest {
     @MockK
     lateinit var importHistoryRepository: CrowdStrikeImportHistoryRepository
 
-    @MockK
-    lateinit var awsAccountSharingService: AwsAccountSharingService
-
     private lateinit var service: AccountVulnsService
 
     private val email = "account-vulns-exceptions@secman.test"
@@ -46,12 +39,10 @@ class AccountVulnsServiceTest {
     @BeforeEach
     fun setUp() {
         service = AccountVulnsService(
-            userMappingRepository = userMappingRepository,
             assetFilterService = assetFilterService,
             vulnerabilityRepository = vulnerabilityRepository,
             assetVulnCountsQuery = assetVulnCountsQuery,
-            importHistoryRepository = importHistoryRepository,
-            awsAccountSharingService = awsAccountSharingService
+            importHistoryRepository = importHistoryRepository
         )
     }
 
@@ -72,8 +63,7 @@ class AccountVulnsServiceTest {
     )
 
     private fun stubCommon(assets: List<Asset>, countsByAsset: Map<Long, AssetVulnCountsQuery.AssetVulnCounts>) {
-        every { userMappingRepository.findDistinctAwsAccountIdByEmail(email) } returns listOf(awsAccountId)
-        every { awsAccountSharingService.getSharedAwsAccountIdsByEmail(email) } returns emptyList()
+        every { assetFilterService.getAccessibleAwsAccountIds(any<Authentication>()) } returns setOf(awsAccountId)
         every { assetFilterService.getAccessibleAssets(any()) } returns assets
         every { assetVulnCountsQuery.thresholdDays() } returns 30
         every { assetVulnCountsQuery.countByAsset(any(), any<LocalDateTime>()) } returns countsByAsset
@@ -84,6 +74,16 @@ class AccountVulnsServiceTest {
     private fun run() = service.getAccountVulnsSummary(
         Authentication.build("account-vulns-user", listOf("USER"), mapOf("email" to email))
     )
+
+    @Test
+    fun `explicit account grant remains visible after its last current asset expires`() {
+        stubCommon(emptyList(), emptyMap())
+
+        val account = run().accountGroups.single()
+
+        assertThat(account.awsAccountId).isEqualTo(awsAccountId)
+        assertThat(account.assets).isEmpty()
+    }
 
     @Test
     fun `account summary includes excepted vulnerabilities and reports exception breakdown`() {

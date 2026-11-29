@@ -52,6 +52,7 @@ open class UserDashboardService(
     private val userMappingRepository: UserMappingRepository,
     private val workgroupRepository: WorkgroupRepository,
     private val assetRepository: AssetRepository,
+    private val assetFilterService: AssetFilterService,
     private val demandRepository: DemandRepository
 ) {
 
@@ -93,7 +94,7 @@ open class UserDashboardService(
 
         val mappings = userMappingRepository.findByEmail(email)
         val views = DashboardViewFlags(
-            accountVulns = mappings.any { !it.awsAccountId.isNullOrBlank() },
+            accountVulns = assetFilterService.hasAccountVulnsView(userId, email, authentication.roles),
             workgroupVulns = workgroupRepository.findWorkgroupsByUserEmail(email).isNotEmpty(),
             domainVulns = mappings.any { !it.domain.isNullOrBlank() }
         )

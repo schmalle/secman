@@ -71,7 +71,8 @@ open class AwsWorkgroupReconciliationService(
             else -> if (enabled) "ENABLED" else "DISABLED"
         }
         if (!dryRun && workgroup != null) {
-            workgroup.enabled = enabled
+            if (enabled) workgroup.enable()
+            else workgroup.disable(reason, "RECONCILE_AWS_WORKGROUP")
             workgroupRepository.update(workgroup)
             publisher.publishEvent(WorkgroupAccessChangedEvent(setOf(workgroupId)))
         }

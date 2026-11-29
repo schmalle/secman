@@ -122,7 +122,9 @@ open class UserAccessOverviewService(
     companion object {
         private const val GRANTS = """
             SELECT 'AWS', um.aws_account_id, 'PERSONAL_MAPPING', NULL, NULL FROM user_mapping um
-            WHERE um.email = :userEmail AND um.aws_account_id IS NOT NULL
+            WHERE um.aws_account_id IS NOT NULL
+              AND (um.user_id = :userId OR
+                   (um.user_id IS NULL AND um.applied_at IS NULL AND um.email = :userEmail))
             UNION
             SELECT 'AD', LOWER(um.domain), 'PERSONAL_MAPPING', NULL, NULL FROM user_mapping um
             WHERE um.email = :userEmail AND um.domain IS NOT NULL
@@ -136,7 +138,9 @@ open class UserAccessOverviewService(
             WHERE uw.user_id = :userId AND w.enabled = TRUE
             UNION
             SELECT 'AWS', um.aws_account_id, 'AWS_SHARING', acs.id, u.email FROM aws_account_sharing acs
-            JOIN users u ON u.id = acs.source_user_id JOIN user_mapping um ON um.email = u.email
+            JOIN users u ON u.id = acs.source_user_id
+            JOIN user_mapping um ON (um.user_id = u.id OR
+                (um.user_id IS NULL AND um.applied_at IS NULL AND um.email = u.email))
             WHERE acs.target_user_id = :userId AND um.aws_account_id IS NOT NULL AND (
                 NOT EXISTS (SELECT 1 FROM aws_account_sharing_account asa WHERE asa.sharing_id = acs.id)
                 OR EXISTS (SELECT 1 FROM aws_account_sharing_account asa WHERE asa.sharing_id = acs.id AND asa.aws_account_id = um.aws_account_id)
