@@ -6,10 +6,19 @@ import WorkgroupFormModal from './WorkgroupFormModal';
 import WorkgroupAssignUsersModal from './WorkgroupAssignUsersModal';
 import WorkgroupAssignAssetsModal from './WorkgroupAssignAssetsModal';
 import { isAwsWorkgroup } from '../services/workgroupApi';
-import { formatServerDate } from '../utils/dateUtils';
+import { formatServerDate, formatServerDateTime } from '../utils/dateUtils';
 import { useClientHasRole } from '../utils/useClientAuth';
 import { scrollContainerStyle, stickyHeaderCellStyle } from './scrollableTableStyles';
 import type { Workgroup, WorkgroupAsset, WorkgroupUser } from './workgroupTypes';
+
+const disableReasons: Record<string, string> = {
+  MEMBERSHIP_LIMIT: 'Membership safety limit reached',
+  MISSING_OWNER: 'Workgroup owner required',
+  NO_MEMBERS: 'No workgroup members',
+  ACCOUNT_MISMATCH: 'AWS account link does not match the import',
+  MANUAL: 'Manually disabled',
+  CONFIG_IMPORT: 'Disabled by configuration import',
+};
 
 interface WorkgroupManagementProps {
   /** When false (default), workgroups named "AWS-…" are hidden from the table. */
@@ -267,6 +276,12 @@ const WorkgroupManagement: React.FC<WorkgroupManagementProps> = ({ showAwsWorkgr
                       <span className={`badge ${enabled ? 'bg-success' : 'bg-secondary'}`}>
                         {enabled ? 'Enabled' : 'Disabled'}
                       </span>
+                      {!enabled && workgroup.disabledReason && (
+                        <div className="small text-muted">
+                          {disableReasons[workgroup.disabledReason] ?? workgroup.disabledReason}
+                          {workgroup.disabledAt && <div>{formatServerDateTime(workgroup.disabledAt)}</div>}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span className="badge bg-info">{workgroup.userCount}</span>

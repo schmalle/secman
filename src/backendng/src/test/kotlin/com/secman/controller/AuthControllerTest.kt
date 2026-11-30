@@ -1,7 +1,12 @@
 package com.secman.controller
 
 import com.secman.domain.User
+import com.secman.domain.Workgroup
+import com.secman.domain.WorkgroupAwsAccount
+import com.secman.dto.AccountVulnsSummaryDto
 import com.secman.repository.UserRepository
+import com.secman.repository.WorkgroupAwsAccountRepository
+import com.secman.repository.WorkgroupRepository
 import com.secman.service.AuthCookieService
 import com.secman.testutil.BaseIntegrationTest
 import com.secman.testutil.TestDataFactory
@@ -11,6 +16,7 @@ import io.micronaut.http.client.HttpClient
 import io.micronaut.http.client.annotation.Client
 import io.micronaut.http.client.exceptions.HttpClientResponseException
 import io.micronaut.serde.annotation.Serdeable
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.*
@@ -24,6 +30,7 @@ import org.junit.jupiter.api.*
  * - Token validation via status endpoint
  */
 @DisplayName("AuthController Tests")
+@MicronautTest(environments = ["test"], transactional = false)
 class AuthControllerTest : BaseIntegrationTest() {
 
     @Inject
@@ -32,6 +39,12 @@ class AuthControllerTest : BaseIntegrationTest() {
 
     @Inject
     lateinit var userRepository: UserRepository
+
+    @Inject
+    lateinit var workgroups: WorkgroupRepository
+
+    @Inject
+    lateinit var workgroupAccounts: WorkgroupAwsAccountRepository
 
     private lateinit var testUser: User
 
@@ -51,7 +64,8 @@ class AuthControllerTest : BaseIntegrationTest() {
         val id: Long,
         val username: String,
         val email: String,
-        val roles: List<String>
+        val roles: List<String>,
+        val accountVulnsAvailable: Boolean
     )
 
     @BeforeEach
@@ -60,6 +74,11 @@ class AuthControllerTest : BaseIntegrationTest() {
             username = "auth-test-${System.nanoTime()}",
             email = "auth-test-${System.nanoTime()}@test.com"
         ))
+    }
+
+    @AfterEach
+    fun removeTestUser() {
+        userRepository.deleteById(testUser.id!!)
     }
 
     @Nested
@@ -142,6 +161,44 @@ class AuthControllerTest : BaseIntegrationTest() {
     @Nested
     @DisplayName("Status Endpoint Tests")
     inner class StatusTests {
+
+        @Test
+        fun `workgroup account without current assets is available after login`() {
+            val suffix = System.nanoTime()
+            val group = workgroups.save(Workgroup(name = "auth-aws-$suffix"))
+            val account = workgroupAccounts.save(WorkgroupAwsAccount(
+                workgroup = group, awsAccountId = "123456789012", createdBy = null
+            ))
+            val member = userRepository.save(TestDataFactory.createRegularUser(
+                username = "auth-aws-$suffix", email = "auth-aws-$suffix@example.test"
+            ).apply { workgroups = mutableSetOf(group) })
+            try {
+                val login = client.toBlocking().exchange(
+                    HttpRequest.POST("/api/auth/login", LoginRequest(member.username, TestDataFactory.DEFAULT_PASSWORD)),
+                    LoginResponse::class.java
+                )
+                val cookie = requireNotNull(login.cookies.get(AuthCookieService.AUTH_COOKIE_NAME))
+
+                fun status() = client.toBlocking().retrieve(
+                    HttpRequest.GET<Any>("/api/auth/status").cookie(cookie), StatusResponse::class.java
+                )
+
+                assertThat(status().accountVulnsAvailable).isTrue()
+                val summary = client.toBlocking().retrieve(
+                    HttpRequest.GET<Any>("/api/account-vulns").cookie(cookie), AccountVulnsSummaryDto::class.java
+                )
+                assertThat(summary.accountGroups.single().awsAccountId).isEqualTo(account.awsAccountId)
+                assertThat(summary.accountGroups.single().assets).isEmpty()
+
+                group.enabled = false
+                workgroups.update(group)
+                assertThat(status().accountVulnsAvailable).isFalse()
+            } finally {
+                workgroupAccounts.delete(account)
+                userRepository.deleteById(member.id!!)
+                workgroups.deleteById(group.id!!)
+            }
+        }
 
         @Test
         @DisplayName("AC-005: Status returns user info with valid token")

@@ -15,6 +15,9 @@ export interface Workgroup {
     ownerEmail?: string | null;
     criticality: WorkgroupCriticality;
     enabled?: boolean;
+    disabledReason?: string | null;
+    disabledAt?: string | null;
+    disabledByOperation?: string | null;
     userCount: number;
     assetCount: number;
     awsAccountsCount?: number;

@@ -42,6 +42,9 @@ class CatchAllWorkgroupSafetyServiceTest {
 
         assertEquals(setOf(42L), disabled)
         assertFalse(workgroup.enabled)
+        assertEquals("MEMBERSHIP_LIMIT", workgroup.disabledReason)
+        assertEquals("MEMBERSHIP_SAFETY_CHECK", workgroup.disabledByOperation)
+        org.junit.jupiter.api.Assertions.assertNotNull(workgroup.disabledAt)
         verify(exactly = 1) { publisher.publishEvent(match { it.workgroupIds == setOf(42L) }) }
     }
 

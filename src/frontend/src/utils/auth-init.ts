@@ -7,6 +7,7 @@ export interface User {
     roles: string[];
     workgroupCount?: number;
     awsAccountCount?: number;
+    accountVulnsAvailable?: boolean;
     domainCount?: number;
     /**
      * Profile Picture Management. Supplied by GET /api/auth/status, which runs on every page

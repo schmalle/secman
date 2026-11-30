@@ -783,6 +783,14 @@ creation date of a vulnerability. Missing device metadata aborts a streaming run
 before replacement starts, because an unresolved AID might belong to any sibling
 group.
 
+When several enrollments on the same instance and account tie for latest contact,
+the fleet import preserves that instance's saved data and reports the tied AIDs.
+Other instances continue importing. An in-window tie makes the run incomplete
+and the cleanup pass requires a complete inventory.
+The fleet import also excludes a shared legacy EC2 ID when Falcon reports it
+for devices with different hardware manufacturers and serial numbers. These
+reports require identity review even when their contact times differ.
+
 Hostname-specific lookups expose failed AIDs. A failed device query, cursor loop,
 404 after pagination starts, exhausted timeout retry, or page cap makes the lookup
 incomplete. In the batched Stage-2 query, a 404 after pagination starts (Falcon lost
@@ -814,6 +822,21 @@ claims; metadata, findings, snapshots, and the append-only
 `crowdstrike_instance_transition` audit commit or roll back together. A repeat
 save does not create another transition. V287 adds this history and a nullable
 last-accepted identity observation; legacy observation times are not invented.
+
+For a Falcon device reporting `AZURE`, the importer validates Azure VM and
+subscription IDs as GUIDs. A verified move to another Azure subscription requires
+the same AID, enrollment, hostname and domain, a newer Falcon contact and observation,
+and an unclaimed destination VM. The destination gets its own asset. The former
+asset retains its manual data and access grants and its CrowdStrike snapshot is retired.
+If a newer enrollment wins on that destination VM, the importer retires the
+former binding and imports the winning AID.
+
+A single bound non-cloud device can start a new enrollment under the same AID
+when its hostname and domain match and its new enrollment starts after the prior
+contact. The importer replaces the old enrollment's CrowdStrike snapshot.
+For an otherwise identical identity, a newer import may refresh findings when
+Falcon's contact timestamp moves backward. The stored contact stays at its newest
+verified value.
 
 When a superseded AID now reports a different EC2 instance than its stored asset,
 an ADMIN import retires that old binding only with the same verified enrollment,
@@ -1074,6 +1097,15 @@ See [Current asset inventory](CURRENT_ASSETS.md) for observation sources, cache 
 
 
 ### Copying failed import hostnames
+
+Run `./scripts/import.sh --hostnames host-one,host-two` to retry specific
+hosts. Falcon resolves the names directly, including hosts outside the regular
+24-hour discovery window. Use `./scripts/import.sh --aid falcon-device-id` when
+the failed enrollment is one of several matches for its hostname. A targeted
+retry skips publishing fleet-wide age statistics. The current inventory still
+uses the actual contact time.
+The hostname retry can also find a prior Falcon enrollment classified as a
+workstation when a fleet run queries only servers and domain controllers.
 
 CLI imports print a **Failed import hostnames (N, comma-separated)** section
 with a single copyable line of names. This list is not truncated when the detailed

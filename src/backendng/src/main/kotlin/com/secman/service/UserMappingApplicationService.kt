@@ -43,6 +43,7 @@ open class UserMappingApplicationService(
         try {
             // Find all pending mappings for this email
             val pendingMappings = userMappingRepository.findByEmailAndStatus(email, MappingStatus.PENDING)
+                .filter { it.isFutureMapping() }
 
             if (pendingMappings.isEmpty()) {
                 log.debug("No pending mappings found for user: $email")

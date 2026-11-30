@@ -26,7 +26,8 @@ interface UserRepository : JpaRepository<User, Long> {
      */
     @Query("""
         SELECT u.id, u.username, u.email,
-            (SELECT COUNT(DISTINCT m.awsAccountId) FROM UserMapping m WHERE m.email = u.email AND m.awsAccountId IS NOT NULL),
+            (SELECT COUNT(DISTINCT m.awsAccountId) FROM UserMapping m WHERE m.awsAccountId IS NOT NULL AND
+                (m.user.id = u.id OR (m.user IS NULL AND m.appliedAt IS NULL AND m.email = u.email))),
             (SELECT COUNT(s) FROM AwsAccountSharing s WHERE s.targetUser.id = u.id),
             (SELECT COUNT(DISTINCT w.id) FROM Workgroup w JOIN w.users wu WHERE wu.email = u.email AND w.enabled = true),
             (SELECT COUNT(DISTINCT m2.domain) FROM UserMapping m2 WHERE m2.email = u.email AND m2.domain IS NOT NULL),

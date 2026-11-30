@@ -17,7 +17,6 @@ import { getWorkgroupVulns, type WorkgroupVulnsSummary } from '../services/workg
 import AssetVulnTable from './AssetVulnTable';
 import SeverityBadge from './SeverityBadge';
 import { isAdmin } from '../utils/auth';
-import { formatServerDateTime } from '../utils/dateUtils';
 
 const WorkgroupVulnsView: React.FC = () => {
     console.log('[WorkgroupVulnsView] Component mounting...');
@@ -26,16 +25,6 @@ const WorkgroupVulnsView: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isAdminRedirect, setIsAdminRedirect] = useState(false);
-
-    const formatImportTimestamp = (timestamp: string): string => {
-        return formatServerDateTime(timestamp, {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        }, timestamp);
-    };
 
     useEffect(() => {
         console.log('[WorkgroupVulnsView] useEffect triggered, calling fetchWorkgroupVulns...');
@@ -179,8 +168,6 @@ const WorkgroupVulnsView: React.FC = () => {
         );
     }
 
-    const lastImport = summary.lastImport ?? null;
-
     // Success state - display workgroup groups
     return (
         <div className="container-fluid p-4">
@@ -245,45 +232,6 @@ const WorkgroupVulnsView: React.FC = () => {
                     </div>
                 </div>
             </div>
-
-            {lastImport && (
-                <div className="row mb-4">
-                    <div className="col-12">
-                        <div className="card border-0 shadow-sm bg-light">
-                            <div className="card-body d-flex flex-column flex-lg-row align-items-start align-items-lg-center gap-3">
-                                <div>
-                                    <h6 className="text-muted mb-1">Last CrowdStrike Import</h6>
-                                    <div className="fw-semibold">{formatImportTimestamp(lastImport.importedAt)}</div>
-                                    <small className="text-muted">
-                                        Imported by {lastImport.importedBy || 'system automation'}
-                                    </small>
-                                </div>
-                                {/* bg-{primary,success,danger} are forced solid via !important in bootstrap-overrides.css,
-                                    which collapses bg-opacity-10 + text-* into invisible text. Use scand-* badges instead. */}
-                                <div className="d-flex flex-wrap gap-2 ms-lg-auto">
-                                    <span className="badge scand-medium">
-                                        {lastImport.serversProcessed} servers processed
-                                    </span>
-                                    <span className="badge scand-success">
-                                        {lastImport.vulnerabilitiesImported} vulnerabilities imported
-                                    </span>
-                                    <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">
-                                        {lastImport.vulnerabilitiesSkipped} skipped
-                                    </span>
-                                    <span className="badge bg-info bg-opacity-10 text-info border border-info">
-                                        {lastImport.serversCreated} created / {lastImport.serversUpdated} updated
-                                    </span>
-                                    {lastImport.errorCount > 0 && (
-                                        <span className="badge scand-critical">
-                                            {lastImport.errorCount} error{lastImport.errorCount !== 1 ? 's' : ''}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             {/* Workgroup Groups */}
             {summary.workgroupGroups.map((group) => {

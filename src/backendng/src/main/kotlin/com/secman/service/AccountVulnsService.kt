@@ -5,7 +5,6 @@ import com.secman.dto.AccountVulnsSummaryDto
 import com.secman.dto.AssetInterventionStatus
 import com.secman.dto.AssetVulnCountDto
 import com.secman.dto.CrowdStrikeImportStatusDto
-import com.secman.repository.UserMappingRepository
 import com.secman.repository.VulnerabilityRepository
 import com.secman.repository.CrowdStrikeImportHistoryRepository
 import io.micronaut.security.authentication.Authentication
@@ -31,12 +30,10 @@ import java.time.LocalDateTime
  */
 @Singleton
 class AccountVulnsService(
-    private val userMappingRepository: UserMappingRepository,
     private val assetFilterService: AssetFilterService,
     private val vulnerabilityRepository: VulnerabilityRepository,
     private val assetVulnCountsQuery: AssetVulnCountsQuery,
-    private val importHistoryRepository: CrowdStrikeImportHistoryRepository,
-    private val awsAccountSharingService: AwsAccountSharingService
+    private val importHistoryRepository: CrowdStrikeImportHistoryRepository
 ) {
 
     private val logger = LoggerFactory.getLogger(AccountVulnsService::class.java)
@@ -71,11 +68,7 @@ class AccountVulnsService(
         // who act on it can see it, and admins were previously bounced to System Vulnerabilities,
         // which has no asset-grouped overview. Access still flows through the same unified filter.
 
-        // Account IDs the user is explicitly mapped to (UserMapping) or has shared
-        // (AwsAccountSharing). Retained so that mapped-but-empty accounts still render
-        // as account groups, matching the historical Account Vulns UX.
-        val ownAwsAccountIds = userMappingRepository.findDistinctAwsAccountIdByEmail(userEmail)
-        val sharedAwsAccountIds = awsAccountSharingService.getSharedAwsAccountIdsByEmail(userEmail)
+        val grantedAccountIds = assetFilterService.getAccessibleAwsAccountIds(authentication)
 
         // Single source of truth for *which assets this user can see*: the same unified
         // 10-point filter used by the Current Vulnerabilities view (AssetFilterService).
@@ -100,20 +93,13 @@ class AccountVulnsService(
             )
         }
 
-        // Account groups = explicitly mapped/shared accounts (so empty accounts still show)
-        // ∪ accounts that actually contain an accessible cloud asset.
-        val awsAccountIds = (ownAwsAccountIds + sharedAwsAccountIds +
-            assets.mapNotNull { it.cloudAccountId }).distinct()
+        // Account grants remain visible even when their assets age out of current inventory.
+        val awsAccountIds = grantedAccountIds + assets.mapNotNull { it.cloudAccountId }
 
-        // 404 only when the user has neither AWS account mappings/shares nor any
-        // accessible cloud asset to display.
         if (awsAccountIds.isEmpty()) {
-            logger.warn("User {} has no AWS account mappings, shared accounts, or accessible cloud assets", userEmail)
-            throw NoSuchElementException("No AWS accounts are mapped or shared with your user account. Please contact your administrator.")
+            logger.warn("User {} has no granted AWS accounts or current cloud assets", authentication.name)
+            throw NoSuchElementException("No AWS accounts are currently visible to your user account.")
         }
-
-        logger.debug("User {} sees {} cloud assets across {} AWS accounts ({} own-mapped, {} shared)",
-            userEmail, assets.size, awsAccountIds.size, ownAwsAccountIds.size, sharedAwsAccountIds.size)
 
         // Feature 019: Get severity counts for all assets
         val assetIds = assets.mapNotNull { it.id }
@@ -205,7 +191,7 @@ class AccountVulnsService(
 
         logger.debug("Returning summary: {} account groups (from {} mapped AWS accounts), {} total assets, {} total vulnerabilities " +
             "(Feature 019: {} critical, {} high, {} medium)",
-            accountGroups.size, awsAccountIds.size, totalAssets, totalVulnerabilities, 
+            accountGroups.size, grantedAccountIds.size, totalAssets, totalVulnerabilities,
             globalCritical, globalHigh, globalMedium)
 
         val latestImport = importHistoryRepository.findLatest()

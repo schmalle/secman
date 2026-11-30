@@ -20,7 +20,9 @@ object AssetAccessSql {
         UNION
         SELECT a.id FROM asset a
         JOIN user_mapping um ON a.cloud_account_id = um.aws_account_id
-        WHERE um.email = :userEmail AND um.aws_account_id IS NOT NULL
+        WHERE um.aws_account_id IS NOT NULL
+          AND (um.user_id = :userId OR
+               (um.user_id IS NULL AND um.applied_at IS NULL AND um.email = :userEmail))
         UNION
         SELECT a.id FROM asset a
         JOIN user_mapping um ON a.ad_domain = um.domain
@@ -31,7 +33,9 @@ object AssetAccessSql {
             SELECT um2.aws_account_id
             FROM aws_account_sharing acs
             JOIN users u_source ON u_source.id = acs.source_user_id
-            JOIN user_mapping um2 ON um2.email = u_source.email AND um2.aws_account_id IS NOT NULL
+            JOIN user_mapping um2 ON (um2.user_id = u_source.id OR
+                (um2.user_id IS NULL AND um2.applied_at IS NULL AND um2.email = u_source.email))
+              AND um2.aws_account_id IS NOT NULL
             WHERE acs.target_user_id = :userId
               AND (
                 NOT EXISTS (

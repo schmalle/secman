@@ -371,11 +371,13 @@ const AccountVulnsView: React.FC = () => {
                             </div>
                         </div>
                         <div className="card-body">
-                            <AssetVulnTable
-                                assets={group.assets || []}
-                                awsAccountId={group.awsAccountId}
-                                thresholdDays={summary.thresholdDays}
-                            />
+                            {group.totalAssets === 0
+                                ? <p className="text-muted mb-0">No assets observed in the last 24 hours.</p>
+                                : <AssetVulnTable
+                                    assets={group.assets}
+                                    awsAccountId={group.awsAccountId}
+                                    thresholdDays={summary.thresholdDays}
+                                />}
                         </div>
                     </div>
                 );

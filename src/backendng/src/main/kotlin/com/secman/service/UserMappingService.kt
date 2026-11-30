@@ -30,7 +30,7 @@ open class UserMappingService(
         val user = userRepository.findById(userId)
             .orElseThrow { NoSuchElementException("User not found") }
 
-        val mappings = userMappingRepository.findByEmail(user.email)
+        val mappings = userMappingRepository.findForUser(userId, user.email)
         return mappings.map { it.toResponse() }
     }
 
@@ -87,6 +87,7 @@ open class UserMappingService(
         // Create and save
         val mapping = UserMapping(
             email = user.email,
+            user = user.takeIf { request.awsAccountId != null },
             awsAccountId = request.awsAccountId,
             domain = normalizedDomain
         )
@@ -122,7 +123,7 @@ open class UserMappingService(
         val mapping = userMappingRepository.findById(mappingId)
             .orElseThrow { NoSuchElementException("Mapping not found") }
 
-        if (mapping.email != user.email) {
+        if (mapping.user?.id?.let { it != userId } ?: !mapping.email.equals(user.email, ignoreCase = true)) {
             throw IllegalArgumentException("Mapping does not belong to user")
         }
 
@@ -142,7 +143,7 @@ open class UserMappingService(
         // Check for duplicates (excluding current mapping) - Feature 020
         if (request.ipAddress != null) {
             val isDuplicate = userMappingRepository.existsByEmailAndIpAddressAndDomain(
-                user.email, request.ipAddress, normalizedRequestDomain
+                mapping.email, request.ipAddress, normalizedRequestDomain
             ) && (mapping.ipAddress != request.ipAddress || mapping.domain != normalizedRequestDomain)
 
             if (isDuplicate) {
@@ -150,7 +151,7 @@ open class UserMappingService(
             }
         } else {
             val isDuplicate = userMappingRepository.existsByEmailAndAwsAccountIdAndDomain(
-                user.email, request.awsAccountId, normalizedRequestDomain
+                mapping.email, request.awsAccountId, normalizedRequestDomain
             ) && (mapping.awsAccountId != request.awsAccountId || mapping.domain != normalizedRequestDomain)
 
             if (isDuplicate) {
@@ -158,7 +159,11 @@ open class UserMappingService(
             }
         }
 
-        // Update
+        // Keep the stored composite key when editing a mapping that predates an email change.
+        if (request.awsAccountId != null) {
+            mapping.user = user
+            mapping.status = MappingStatus.ACTIVE
+        }
         mapping.awsAccountId = request.awsAccountId
         mapping.domain = normalizedRequestDomain
 
@@ -201,7 +206,7 @@ open class UserMappingService(
         val mapping = userMappingRepository.findById(mappingId)
             .orElseThrow { NoSuchElementException("Mapping not found") }
 
-        if (mapping.email != user.email) {
+        if (mapping.user?.id?.let { it != userId } ?: !mapping.email.equals(user.email, ignoreCase = true)) {
             throw IllegalArgumentException("Mapping does not belong to user")
         }
 

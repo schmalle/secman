@@ -63,6 +63,15 @@ data class Workgroup(
     @Column(name = "enabled", nullable = false)
     var enabled: Boolean = true,
 
+    @Column(name = "disabled_reason", length = 32)
+    var disabledReason: String? = null,
+
+    @Column(name = "disabled_at")
+    var disabledAt: Instant? = null,
+
+    @Column(name = "disabled_by_operation", length = 40)
+    var disabledByOperation: String? = null,
+
     /** Canonical business owner imported from the corresponding AD group. */
     @Column(name = "owner_email", length = 254)
     @Email(message = "Invalid workgroup owner email format")
@@ -154,6 +163,22 @@ data class Workgroup(
     @Column(name = "updated_at")
     var updatedAt: Instant? = null
 ) {
+    fun disable(reason: String, operation: String) {
+        if (enabled || disabledReason == null) {
+            disabledReason = reason
+            disabledAt = Instant.now()
+            disabledByOperation = operation
+        }
+        enabled = false
+    }
+
+    fun enable() {
+        enabled = true
+        disabledReason = null
+        disabledAt = null
+        disabledByOperation = null
+    }
+
     @PrePersist
     fun onCreate() {
         val now = Instant.now()

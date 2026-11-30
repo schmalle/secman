@@ -64,7 +64,7 @@ open class CatchAllWorkgroupSafetyService(
             val workgroup = workgroupRepository.findById(id).orElse(null) ?: return@mapNotNullTo null
             if (!workgroup.enabled) return@mapNotNullTo null
 
-            workgroup.enabled = false
+            workgroup.disable("MEMBERSHIP_LIMIT", "MEMBERSHIP_SAFETY_CHECK")
             workgroupRepository.update(workgroup)
             logger.warn(
                 "Catch-all workgroup safety applied: actor={} targetWorkgroupId={} userCount={} threshold={} outcome=disabled",

@@ -55,10 +55,17 @@ E2E scan does not guarantee that these were checked:
    omitted during serialization; a TypeScript cast hides the missing nested
    field until a sorter or renderer calls `.includes`, `.map` or `.length`.
 
-Work through the steps in order. Steps 1–5 are independent, so a failure in one
-does not excuse skipping the others — do all five, then report once.
+Resolve scope first. Complete the applicable checks in steps 1–5 even if
+one fails. Carry any unresolved blocker into the final readiness decision.
 
 ## Scope and ownership
+
+Claude Code and Codex use the same steps, gates, and readiness criteria. Use
+native forked skill execution when supported. Otherwise run these instructions
+in the current session. Use each harness's own shell approval mechanism when
+a command needs escalation. Open referenced skills from this skill's tree and
+follow their instructions directly if skill invocation is unavailable. A
+missing invocation mechanism does not change the required checks.
 
 Default finalization validates the combined change before merge. Workers run
 focused tests and affected-module checks; they do not invoke this skill merely
@@ -159,12 +166,11 @@ the user's call, not yours.
 parent repo** and have **their own GitHub remotes**, so changes you make there
 are invisible to `git status` at the repo root. Be deliberate.
 
-**List them, do not recall them:** `ls -d extensions/*/`. Two are Python backend
-clients (`secman_ai_github`, `secman_visual_check`) and are what steps 2b–2d are
-about. `secman_app_ios` is a **relay** client — it calls no `/api/…` endpoint and
-holds no secman credential, so nothing in 2b–2d applies to it and a Python-only
-grep cannot see it at all. It gets its own step, 2e. If `ls` shows a repo that
-none of these steps covers, say so rather than assuming it is fine.
+Inventory the available checkouts with `ls -d extensions/*/` and reconcile
+them with **Extension Clients** in `CLAUDE.md`. Apply steps 2b–2d to the Python
+backend clients and to the SecMan integration path in `secman_source`.
+Apply step 2e to the Swift relay client. Record missing checkouts and any
+client surface the available sources cannot verify.
 
 ### 2a — Record what was already dirty
 
@@ -172,7 +178,10 @@ Before touching anything:
 
 ```bash
 for d in extensions/*/; do
-  [ -d "$d/.git" ] && { echo "== $d"; git -C "$d" status --porcelain; }
+  [ -e "$d/.git" ] || continue
+  printf '%s\n' "$d"
+  git -C "$d" status --short --branch
+  git -C "$d" rev-parse HEAD
 done
 ```
 
@@ -196,11 +205,11 @@ Swift relay client speaks a different contract and is handled in 2e — widening
 the include here would surface its paths without any of the checks that actually
 apply to them.
 
-As a sanity check on your grep, discovery should surface at least
-`POST /api/auth/login`, `POST /api/vulnerabilities/cli-add`,
-`PUT /api/assets/import`, `GET /api/vulnerabilities/current`, and the MCP
-`/mcp` JSON-RPC path. If you find fewer, your search was too narrow — widen it
-before concluding anything is fine.
+Use **Extension Clients** in `CLAUDE.md` to check discovery against the legacy
+REST and integration v1 surfaces expected in the available checkouts. Follow
+client URL builders and constants when search results omit a route. For each
+missing expected call, confirm whether it was removed, moved, or belongs to
+an unavailable checkout.
 
 Ignore hits inside each repo's `tests/` for the purpose of *finding* the
 contract (they mock it), but do come back to them in 2c: a test asserting the
@@ -217,7 +226,7 @@ finding:
 | Path and HTTP method | `@Controller("…")` + `@Get`/`@Post`/`@Put`/`@Delete` in `src/backendng/src/main/kotlin/com/secman/controller/` |
 | Request body field names and types | the `@Serdeable data class …Request` the endpoint takes |
 | Response fields the client reads | the response DTO the endpoint returns |
-| Auth scheme | `AuthController` — login returns the JWT **only** in `Set-Cookie: secman_auth=…`; clients re-send it as `Authorization: Bearer …` |
+| Auth scheme | `AuthController` — login returns the JWT **only** in `Set-Cookie: secman_auth=…`; clients retain the cookie or send the token as `Authorization: Bearer …` |
 | Required roles / headers | `@Secured(…)` on the endpoint; for MCP, the mandatory `X-MCP-User-Email` header |
 
 Field-name mismatches are the most common and the least visible failure —
@@ -242,10 +251,13 @@ git -C extensions/<repo> log --oneline -5          # match the local message sty
 git -C extensions/<repo> commit -m "<message>" -- <file> [<file> …]
 ```
 
-Use the path-scoped form. `git commit -- <paths>` commits exactly those paths
-from the working tree and ignores everything else, staged or not — which is the
-only safe way to commit inside a repo that was already dirty when you arrived.
-Never use `git add -A`, `git commit -a`, or a bare `git commit`.
+Use the path-scoped form for files you own. A path-scoped commit includes
+the full working-tree contents of those files. If a target file was already
+dirty or changed concurrently, preserve its edits and leave it uncommitted
+unless you can establish that the commit contains only your authorized work.
+Review the exact candidate content for unrelated edits and confidential data
+before committing. Never use `git add -A`, `git commit -a`, or a bare
+`git commit`.
 
 **Never push.** These repos have their own remotes and their own review
 expectations; pushing on the user's behalf publishes work they have not seen.
@@ -497,7 +509,8 @@ once after integration and static checks; do not run them once per worker.
 | `src/frontend/` | `cd src/frontend && npm ci && npm test && npm run build` |
 | `src/relay/` | `cd src/relay && go build ./... && go vet ./... && gofmt -l . && go test ./...` |
 | Feature-specific behavior | Relevant lifecycle skill (for example onboarding, EOL, import, or export templates); state why each was selected or not applicable |
-| Extension fixes | Affected extension tests and contract checks in that independent repository |
+| Integration v1 contract or client changes | `./scripts/check-integration-contract.sh --run` from the repository root. Inspect the script for the current checkout and Python requirements. |
+| Other extension fixes | Affected extension tests and contract checks in that independent repository |
 
 Run `./scripts/test/run-isolated-e2e.sh --database-only -- ./gradlew build`
 for the full Gradle gate so backend tests receive a disposable database. Include
@@ -525,10 +538,8 @@ Confirm the integration snapshot did not change during validation.
 
 ## Step 7 — Report
 
-Your final message is the deliverable. Because this skill runs in a forked
-context, nothing you did along the way is visible to the user unless it appears
-here. Write the whole report in the last message; do not refer to earlier
-output.
+Write a self-contained final report. Include evidence and blockers even
+when a harness also displays progress or tool output.
 
 Use this structure:
 
@@ -541,7 +552,8 @@ Use this structure:
 
 ## 2. Extension contract
 Repos found by `ls -d extensions/*/`: <list>
-<per Python repo: calls checked, drift found, fixes applied, commits made (hash + files)>
+<per Python repo: revision, calls checked, drift found, fixes applied, commits made (hash + files)>
+<missing checkouts or client surfaces and their impact on readiness>
 <findings reported but not fixed, and why>
 <2e relay: backend schemaVersion <n> vs app relaySupportedSnapshotSchemaVersion <n>;
  section names / paths checked; agree or mismatch>

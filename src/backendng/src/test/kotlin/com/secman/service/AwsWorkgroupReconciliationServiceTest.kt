@@ -47,7 +47,7 @@ class AwsWorkgroupReconciliationServiceTest {
         if (member) every { groups.countUsersByWorkgroupId(42) } returns 1
         every { memberships.assignUsersToWorkgroup(42, listOf(7)) } answers {
             every { groups.countUsersByWorkgroupId(42) } returns 1
-            Unit
+            false
         }
     }
 

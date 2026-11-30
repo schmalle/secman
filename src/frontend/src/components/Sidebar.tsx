@@ -29,6 +29,7 @@ const Sidebar = () => {
     const [hasClassification, setHasClassification] = useState(false);
     const [userRoles, setUserRoles] = useState<string[]>([]);
     const [workgroupCount, setWorkgroupCount] = useState<number>(0);
+    const [accountVulnsAvailable, setAccountVulnsAvailable] = useState(false);
     const [awsAccountCount, setAwsAccountCount] = useState<number>(0);
     const [domainCount, setDomainCount] = useState<number>(0);
     const [pendingExceptionCount, setPendingExceptionCount] = useState<number>(0);
@@ -115,6 +116,7 @@ const Sidebar = () => {
             setHasClassification(hasClassificationAccess(roles));
             setUserRoles(roles);
             setWorkgroupCount(user?.workgroupCount || 0);
+            setAccountVulnsAvailable(user?.accountVulnsAvailable ?? false);
             setAwsAccountCount(user?.awsAccountCount || 0);
             setDomainCount(user?.domainCount || 0);
         }
@@ -406,7 +408,7 @@ const Sidebar = () => {
                                     </a>
                                 </li>
                                 )}
-                                {!isAdmin && (userRoles.includes('SECCHAMPION') || awsAccountCount > 0) && (
+                                {!isAdmin && accountVulnsAvailable && (
                                 <li>
                                     <a href="/account-vulns" className="d-flex align-items-center p-2 text-dark text-decoration-none rounded hover-bg-secondary"
                                         title="View vulnerabilities for your AWS accounts">

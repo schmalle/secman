@@ -74,10 +74,12 @@ open class WorkgroupService(
             description = description,
             criticality = criticality,
             createdBy = creator,
-            enabled = !requiresOwnerToEnable(name, normalizedOwnerEmail),
             ownerEmail = normalizedOwnerEmail
         )
 
+        if (requiresOwnerToEnable(name, normalizedOwnerEmail)) {
+            workgroup.disable("MISSING_OWNER", "CREATE_WORKGROUP")
+        }
         return workgroupRepository.save(workgroup)
     }
 
@@ -155,10 +157,14 @@ open class WorkgroupService(
             workgroup.ownerEmail = normalizeOwnerEmail(ownerEmail)
         }
 
-        workgroup.enabled = if (requiresOwnerToEnable(workgroup.name, workgroup.ownerEmail)) {
-            false
-        } else {
-            enabled ?: workgroup.enabled
+        when {
+            enabled == true && !previousEnabled -> {
+                validateWorkgroupRecovery(workgroup, id)
+                workgroup.enable()
+            }
+            requiresOwnerToEnable(workgroup.name, workgroup.ownerEmail) ->
+                workgroup.disable("MISSING_OWNER", "UPDATE_WORKGROUP")
+            enabled == false -> workgroup.disable("MANUAL", "UPDATE_WORKGROUP")
         }
 
         val enabledChanged = workgroup.enabled != previousEnabled
@@ -167,6 +173,21 @@ open class WorkgroupService(
             workgroupAccessChangedPublisher.publishEvent(WorkgroupAccessChangedEvent(setOf(id)))
         }
         return updated
+    }
+
+    private fun validateWorkgroupRecovery(workgroup: Workgroup, id: Long) {
+        require(!(workgroup.awsAccountManaged || requiresOwnerToEnable(workgroup.name, workgroup.ownerEmail)) ||
+            !workgroup.ownerEmail.isNullOrBlank()) { "Set a workgroup owner before enabling this workgroup" }
+        val userCount = workgroupRepository.countUsersByWorkgroupId(id)
+        require(!catchAllWorkgroupSafetyService.exceedsMembershipLimit(userCount)) {
+            "Reduce workgroup membership below the safety limit before enabling this workgroup"
+        }
+        if (workgroup.awsAccountManaged) {
+            require(userCount > 0) { "Add a workgroup member before enabling this workgroup" }
+            require(workgroupAwsAccountRepository.findByWorkgroupId(id).size == 1) {
+                "Link exactly one AWS account before enabling this workgroup"
+            }
+        }
     }
 
     private fun normalizeOwnerEmail(ownerEmail: String?): String? =
@@ -231,7 +252,7 @@ open class WorkgroupService(
      * @throws IllegalArgumentException if workgroup not found or any user not found
      */
     @Transactional
-    open fun assignUsersToWorkgroup(workgroupId: Long, userIds: List<Long>) {
+    open fun assignUsersToWorkgroup(workgroupId: Long, userIds: List<Long>): Boolean {
         val workgroup = workgroupRepository.findById(workgroupId).orElseThrow {
             IllegalArgumentException("Workgroup not found: $workgroupId")
         }
@@ -244,7 +265,7 @@ open class WorkgroupService(
             user.workgroups.add(workgroup)
             userRepository.update(user)
         }
-        catchAllWorkgroupSafetyService.enforceAffected(setOf(workgroupId))
+        return workgroupId in catchAllWorkgroupSafetyService.enforceAffected(setOf(workgroupId))
     }
 
     /**

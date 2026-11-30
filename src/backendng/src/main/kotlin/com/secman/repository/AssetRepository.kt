@@ -43,6 +43,14 @@ interface AssetRepository : JpaRepository<Asset, Long> {
     @io.micronaut.data.annotation.Query(value = "SELECT a.id FROM asset a WHERE a.id IN (" + AssetAccessSql.IDS + ") AND a.id IN (" + AssetCurrentnessSql.IDS + ")", nativeQuery = true)
     fun findCurrentAccessibleIds(userId: Long, userEmail: String): List<Long>
 
+    @io.micronaut.data.annotation.Query(
+        value = "SELECT EXISTS (SELECT 1 FROM asset a WHERE a.cloud_account_id IS NOT NULL " +
+            "AND a.cloud_account_id <> '' AND a.id IN (" + AssetAccessSql.IDS + ") " +
+            "AND a.id IN (" + AssetCurrentnessSql.IDS + "))",
+        nativeQuery = true
+    )
+    fun hasCurrentAccessibleCloudAsset(userId: Long, userEmail: String): Long
+
     /** Stored-record grant check for one asset, without materializing the whole grant set. */
     @io.micronaut.data.annotation.Query(value = AssetAccessSql.CONTAINS, nativeQuery = true)
     fun countAccessibleById(assetId: Long, userId: Long, userEmail: String): Long
@@ -242,7 +250,8 @@ interface AssetRepository : JpaRepository<Asset, Long> {
      * of assets, and this bypasses the persistence context entirely (callers already clear it).
      */
     @io.micronaut.data.annotation.Query(
-        "UPDATE Asset a SET a.crowdStrikeAgentSeenAt = :seenAt WHERE a.id IN (:ids)"
+        "UPDATE Asset a SET a.crowdStrikeAgentSeenAt = :seenAt WHERE a.id IN (:ids) " +
+            "AND (a.crowdStrikeAgentSeenAt IS NULL OR a.crowdStrikeAgentSeenAt < :seenAt)"
     )
     fun stampCrowdStrikeAgentSeenAt(ids: Collection<Long>, seenAt: LocalDateTime): Long
 
