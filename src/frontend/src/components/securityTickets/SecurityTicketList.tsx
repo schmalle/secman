@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { dueText, SEVERITY_BADGE, type TicketStatus } from '../../services/securityTicketLogic';
 import { securityTicketService, type TicketCounts, type TicketPage } from '../../services/securityTicketService';
-import { getUser } from '../../utils/auth';
+import { useClientHasRole } from '../../utils/useClientAuth';
 
 type Tab = 'OPEN' | 'CLOSED' | 'ALL';
 
@@ -16,8 +16,7 @@ const SecurityTicketList: React.FC = () => {
   const [data, setData] = useState<TicketPage | null>(null);
   const [counts, setCounts] = useState<TicketCounts | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const roles = getUser()?.roles ?? [];
-  const mayCreate = roles.includes('CYBERDEF') || roles.includes('ADMIN');
+  const mayCreate = useClientHasRole(['CYBERDEF', 'ADMIN']);
 
   useEffect(() => { securityTicketService.summary().then(r => { if (r.ok) setCounts(r.data); }); }, []);
 

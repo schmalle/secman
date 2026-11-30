@@ -65,13 +65,24 @@ export const securityTicketService = {
   createBatch: async (tickets: TicketFields[], delivery: Delivery) =>
     read<BatchResult>(await authenticatedPost(`${BASE}/batch`, { tickets, delivery })),
 
-  list: async (params: { status?: TicketStatus; q?: string; page?: number; size?: number }) => {
+  list: async (params: { status?: TicketStatus; q?: string; page?: number; size?: number }): Promise<ApiResult<TicketPage>> => {
     const query = new URLSearchParams();
     if (params.status) query.set('status', params.status);
     if (params.q) query.set('q', params.q);
     query.set('page', String(params.page ?? 0));
     query.set('size', String(params.size ?? 25));
-    return read<TicketPage>(await authenticatedGet(`${BASE}?${query.toString()}`));
+    const result = await read<TicketPage>(await authenticatedGet(`${BASE}?${query.toString()}`));
+    if (!result.ok) return result;
+    // Micronaut may omit an empty collection from the serialized page.
+    const content = result.data?.content ?? [];
+    if (result.data && Array.isArray(content) && content.every(ticket => Number.isInteger(ticket?.id))) {
+      return { ...result, data: { ...result.data, content } };
+    }
+    return {
+      ok: false,
+      status: result.status,
+      error: { error: 'INVALID_RESPONSE', message: 'Could not load security tickets.' },
+    };
   },
 
   summary: async () => read<TicketCounts>(await authenticatedGet(`${BASE}/summary`)),
