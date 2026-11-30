@@ -128,6 +128,12 @@ zero direct assets, and a member count below the configured catch-all safety lim
 Incomplete groups are disabled. This also repairs already-linked groups on reimport
 and overrides a manual disable when all readiness conditions are met. Unrelated
 workgroups are not enabled by a global migration or prefix-only scan.
+The workgroup list and detail APIs expose `disabledReason`, `disabledAt`, and
+`disabledByOperation`; the admin workgroup table displays the reason and time.
+Adding users can also disable a group when the configured membership safety limit
+is reached. To enable a disabled AWS-managed group manually, first set its owner,
+keep membership below the safety limit, add at least one member, and link exactly
+one AWS account. A successful enable clears the recorded disable details.
 The AWS root-account email is not used to enroll a member: the explicit account
 owner (`vars["cov:owner"]`) is used. An existing AD owner is still preserved.
 
