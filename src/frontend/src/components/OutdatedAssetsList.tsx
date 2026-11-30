@@ -11,7 +11,7 @@
  * - Refresh button
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   getOutdatedAssets,
   getLastRefreshTimestamp,
@@ -35,7 +35,7 @@ const OutdatedAssetsList: React.FC = () => {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [refreshJob, setRefreshJob] = useState<RefreshJob | null>(null);
-  const [pollIntervalId, setPollIntervalId] = useState<NodeJS.Timeout | null>(null);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(0);
@@ -159,8 +159,8 @@ const OutdatedAssetsList: React.FC = () => {
    */
   const pollRefreshStatus = async () => {
     // Clear any existing poll interval
-    if (pollIntervalId) {
-      clearInterval(pollIntervalId);
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
     }
 
     const interval = setInterval(async () => {
@@ -170,7 +170,7 @@ const OutdatedAssetsList: React.FC = () => {
         if (!status) {
           // No job running - refresh completed or failed
           clearInterval(interval);
-          setPollIntervalId(null);
+          pollIntervalRef.current = null;
           setRefreshing(false);
           setRefreshJob(null);
 
@@ -184,7 +184,7 @@ const OutdatedAssetsList: React.FC = () => {
 
         if (status.status === 'COMPLETED') {
           clearInterval(interval);
-          setPollIntervalId(null);
+          pollIntervalRef.current = null;
           setRefreshing(false);
 
           // Reload assets and timestamp
@@ -192,7 +192,7 @@ const OutdatedAssetsList: React.FC = () => {
           fetchLastRefresh();
         } else if (status.status === 'FAILED') {
           clearInterval(interval);
-          setPollIntervalId(null);
+          pollIntervalRef.current = null;
           setRefreshing(false);
           setError(status.errorMessage || 'Refresh failed');
         }
@@ -200,12 +200,12 @@ const OutdatedAssetsList: React.FC = () => {
       } catch (err) {
         console.error('Failed to poll refresh status:', err);
         clearInterval(interval);
-        setPollIntervalId(null);
+        pollIntervalRef.current = null;
         setRefreshing(false);
       }
     }, 2000); // Poll every 2 seconds
 
-    setPollIntervalId(interval);
+    pollIntervalRef.current = interval;
   };
 
   /**
@@ -250,8 +250,12 @@ const OutdatedAssetsList: React.FC = () => {
    */
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setCurrentPage(0); // Reset to first page
-    fetchAssets();
+    if (currentPage === 0) {
+      fetchAssets();
+    } else {
+      // The page change effect fetches page zero with the current search term.
+      setCurrentPage(0);
+    }
   };
 
   /**
@@ -324,13 +328,9 @@ const OutdatedAssetsList: React.FC = () => {
   }, []);
 
   // Cleanup poll interval on unmount
-  useEffect(() => {
-    return () => {
-      if (pollIntervalId) {
-        clearInterval(pollIntervalId);
-      }
-    };
-  }, [pollIntervalId]);
+  useEffect(() => () => {
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+  }, []);
 
   return (
     <div className="container-fluid mt-4">
