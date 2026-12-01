@@ -21,6 +21,9 @@ for the complete data flow, statistics and removal limitations.
 
 The table's direct commands run from `src/adread/`. From the repository root,
 use `./scripts/sync-workgroup-assets.sh [--dry-run]` for asset synchronization.
+For the Proton Pass AD import, use
+`./src/adread/run-import-workgroups.sh [--dry-run]`; it installs the locked
+dependencies before invoking the importer.
 For production secrets in AWS Secrets Manager, use
 `./scripts/sync-workgroup-assets-aws.sh [--dry-run]` with an explicit
 `SECMAN_AWS_SECRET_ID`; see [AWS configuration](WORKGROUP_ASSET_SYNC.md#aws-secrets-manager-for-production).
@@ -65,7 +68,7 @@ Optional:
 
 - **Group filter:** AD groups are fetched with a server-side `startswith` filter on `AWS-`, `aws-`, and `Aws-`.
 - **Workgroup naming:** The AD group `displayName` is used verbatim as the secman workgroup name. Names longer than 100 characters are skipped with a warning.
-- **Canonical owner:** The importer reads user owners from Microsoft Graph and stores the normalized `mail` value, falling back to `userPrincipalName`. A group is skipped unless it has exactly one user owner with a valid email address.
+- **Canonical owner:** The importer reads user owners from Microsoft Graph and stores the normalized `mail` value, falling back to `userPrincipalName`. If owner lookup fails or does not identify exactly one user with a valid email, the group is still created or updated without a new owner. An existing owner is preserved. SecMan requires an owner before enabling workgroups named `aws-DevOps-*`; the broader `AWS-*` import prefix does not itself impose that rule.
 - **Membership import:** Additive only. Members are added; no members are ever removed.
 - **Lazy user creation:** If an AD member's email does not exist in secman, a User row is created automatically (username derived from the email prefix, roles set to `USER, VULN, REQ`). The ADMIN account is required for this to work across email domains.
 - **Error handling:** If one group fails (HTTP error, name too long, etc.) the run continues with the remaining groups and exits non-zero when done so cron/CI notices.
@@ -99,8 +102,8 @@ See [configuration and exit codes](WORKGROUP_ASSET_SYNC.md#replacement-and-diagn
 ### With Proton Pass (canonical)
 
 ```bash
-./src/adread/import-workgroups.sh              # real import
-./src/adread/import-workgroups.sh --dry-run    # dry run
+./src/adread/run-import-workgroups.sh --dry-run # preview with locked dependencies
+./src/adread/run-import-workgroups.sh           # import with locked dependencies
 ```
 
 Secrets are injected via `pass-cli` using `src/adread/adread.env`. All six entries
@@ -148,7 +151,8 @@ src/adread/
 ├── read.py                         # main script
 ├── sync_workgroup_assets.py        # AWS owner-email reconciliation
 ├── pyproject.toml                  # uv project metadata
-├── import-workgroups.sh            # Proton Pass launcher
+├── run-import-workgroups.sh        # locked-dependency Proton Pass launcher
+├── import-workgroups.sh            # underlying Proton Pass launcher
 ├── import-workgroups-noproton.sh   # plain-env launcher
 ├── adread.env                      # Proton Pass secret references (committed)
 ├── adread.env.local.example        # template for plain-env secrets (committed)
