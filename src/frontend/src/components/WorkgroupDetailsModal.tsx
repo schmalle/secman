@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, getJson, putJson } from '../utils/apiJson';
 import { useClientHasRole } from '../utils/useClientAuth';
 import type { AssignedAsset, AssignedUser, Workgroup } from './workgroupTypes';
@@ -25,10 +25,16 @@ export default function WorkgroupDetailsModal({ workgroupId, workgroupName, onCl
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [ownerEmail, setOwnerEmail] = useState('');
   const canChangeStatus = useClientHasRole(['ADMIN', 'SECCHAMPION']);
+  const canSetOwner = useClientHasRole('ADMIN');
+  const currentWorkgroup = details?.workgroup;
+  const needsOwner = currentWorkgroup?.enabled === false && !currentWorkgroup.ownerEmail?.trim() &&
+    (currentWorkgroup.disabledReason === 'MISSING_OWNER' || currentWorkgroup.name.startsWith('aws-DevOps-'));
 
-  const handleStatusChange = async () => {
-    if (!details || saving || !canChangeStatus) return;
+  const handleStatusChange = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!details || saving || !canChangeStatus || (needsOwner && (!canSetOwner || !ownerEmail.trim()))) return;
     const enabled = details.workgroup.enabled === false;
     if (!enabled && !window.confirm(
       `Disable ${details.workgroup.name}? Its users, assets, accounts, and domains will remain stored but will no longer grant access.`
@@ -36,8 +42,10 @@ export default function WorkgroupDetailsModal({ workgroupId, workgroupName, onCl
     setSaving(true);
     setStatusError(null);
     try {
-      const workgroup = await putJson<Workgroup>(`/api/workgroups/${workgroupId}`, { enabled }, 'Failed to update workgroup status');
+      const update = needsOwner ? { enabled, ownerEmail: ownerEmail.trim() } : { enabled };
+      const workgroup = await putJson<Workgroup>(`/api/workgroups/${workgroupId}`, update, 'Failed to update workgroup status');
       setDetails({ ...details, workgroup });
+      setOwnerEmail('');
       onStatusChanged?.();
     } catch (cause) {
       setStatusError(cause instanceof Error ? cause.message : 'Failed to update workgroup status');
@@ -108,24 +116,45 @@ export default function WorkgroupDetailsModal({ workgroupId, workgroupName, onCl
               <dl className="row">
                 <dt className="col-sm-3">Status</dt>
                 <dd className="col-sm-9">
-                  <span>{details.workgroup.enabled !== false ? 'Enabled' : 'Disabled'}</span>
-                  {canChangeStatus && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm ms-3 ${details.workgroup.enabled !== false ? 'btn-outline-warning' : 'btn-outline-success'}`}
-                      disabled={saving}
-                      onClick={handleStatusChange}
-                    >
-                      {saving ? 'Saving…' : details.workgroup.enabled !== false ? 'Disable' : 'Enable'}
-                    </button>
-                  )}
+                  <form onSubmit={handleStatusChange}>
+                    <span>{details.workgroup.enabled !== false ? 'Enabled' : 'Disabled'}</span>
+                    {needsOwner && (
+                      <p className="small mb-2">
+                        {canSetOwner ? 'Assign a workgroup owner before enabling.' : 'An administrator must assign a workgroup owner before enabling.'}
+                      </p>
+                    )}
+                    {needsOwner && canSetOwner && (
+                      <div className="mb-2">
+                        <label htmlFor="workgroup-owner-email" className="form-label">Workgroup owner email</label>
+                        <input
+                          id="workgroup-owner-email"
+                          className="form-control"
+                          type="email"
+                          maxLength={254}
+                          required
+                          disabled={saving}
+                          value={ownerEmail}
+                          onChange={event => setOwnerEmail(event.target.value)}
+                        />
+                      </div>
+                    )}
+                    {canChangeStatus && (!needsOwner || canSetOwner) && (
+                      <button
+                        type="submit"
+                        className={`btn btn-sm ${needsOwner ? '' : 'ms-3 '}${details.workgroup.enabled !== false ? 'btn-outline-warning' : 'btn-outline-success'}`}
+                        disabled={saving}
+                      >
+                        {saving ? 'Saving…' : details.workgroup.enabled !== false ? 'Disable' : 'Enable'}
+                      </button>
+                    )}
+                  </form>
+                  {statusError && <div role="alert" className="alert alert-danger mt-2 mb-0">{statusError}</div>}
                 </dd>
                 <dt className="col-sm-3">AD Owner</dt>
                 <dd className="col-sm-9 text-break">{details.workgroup.ownerEmail || 'Not assigned'}</dd>
                 <dt className="col-sm-3">Criticality</dt>
                 <dd className="col-sm-9">{details.workgroup.criticality}</dd>
               </dl>
-              {statusError && <div role="alert" className="alert alert-danger">{statusError}</div>}
               <section aria-labelledby="workgroup-users-title" className="mb-4">
                 <h6 id="workgroup-users-title">Users ({details.users.length})</h6>
                 {details.users.length === 0 ? <p className="text-muted">No users assigned.</p> : (
