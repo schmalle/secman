@@ -297,7 +297,6 @@ open class WorkgroupController(
      */
     @Put("/{id}")
     @Secured(SecurityRule.IS_AUTHENTICATED)
-    @Transactional
     open fun updateWorkgroup(
         @PathVariable id: Long,
         @Body @Valid request: UpdateWorkgroupRequest,
@@ -312,6 +311,7 @@ open class WorkgroupController(
                 return HttpResponse.status<Map<String, String>>(io.micronaut.http.HttpStatus.FORBIDDEN)
                     .body(mapOf("error" to "Only administrators can set a workgroup owner"))
             }
+            // Let the service roll back before this handler maps validation errors to HTTP 400.
             val workgroup = workgroupService.updateWorkgroup(
                 id = id,
                 name = request.name,
