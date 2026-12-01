@@ -314,6 +314,12 @@ const RiskAssessmentManagement: React.FC = () => {
         return;
       }
 
+      const needsBasisId = formData.assessmentBasisType === 'DEMAND' || formData.assessmentBasisType === 'ASSET';
+      if (!editingAssessment && needsBasisId && !formData.assessmentBasisId) {
+        setError(formData.assessmentBasisType === 'DEMAND' ? 'Please select an approved demand' : 'Please select an asset');
+        return;
+      }
+
       if (respondentSearch.trim() && !respondentRef) {
         setError('Select a respondent from the matches, choose the email invitation, or clear the field.');
         return;
@@ -353,7 +359,9 @@ const RiskAssessmentManagement: React.FC = () => {
         response = await authenticatedPost('/api/risk-assessments', dataToSubmit);
       }
       if (!response.ok) {
-        throw new Error(`Failed to save assessment: ${response.status}`);
+        const body = await response.json().catch(() => null);
+        const reason = typeof body?.message === 'string' && body.message ? body.message : `HTTP ${response.status}`;
+        throw new Error(`Failed to save assessment: ${reason}`);
       }
 
       await fetchAssessments();
@@ -658,11 +666,11 @@ const RiskAssessmentManagement: React.FC = () => {
                         className="form-control"
                         id="assessmentBasisId"
                         name="assessmentBasisId"
-                        value={formData.assessmentBasisId}
+                        value={formData.assessmentBasisId || ''}
                         onChange={handleInputChange}
                         required
                       >
-                        <option value={0}>Select Approved Demand</option>
+                        <option value="">Select Approved Demand</option>
                         {approvedDemands.map((demand) => (
                           <option key={demand.id} value={demand.id}>
                             {demand.title} - {demand.demandType === 'CHANGE' 
@@ -685,11 +693,11 @@ const RiskAssessmentManagement: React.FC = () => {
                         className="form-control"
                         id="assessmentBasisId"
                         name="assessmentBasisId"
-                        value={formData.assessmentBasisId}
+                        value={formData.assessmentBasisId || ''}
                         onChange={handleInputChange}
                         required
                       >
-                        <option value={0}>Select Asset</option>
+                        <option value="">Select Asset</option>
                         {assets.map((asset) => (
                           <option key={asset.id} value={asset.id}>
                             {asset.name} ({asset.type}) - {asset.owner}
