@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { loginViaApi } from './helpers/session';
 
 const admin = { id: 1, username: 'adminuser', email: 'admin@example.com', roles: ['ADMIN'] };
 const group = { id: 42, name: 'AWS-Example', description: 'Example team', enabled: false, criticality: 'HIGH', ownerEmail: 'owner@example.com' };
@@ -104,10 +105,7 @@ test('popup enables, cancels disabling, and preserves details when a save fails'
 });
 
 test('popup status changes persist through the real API and reopening', async ({ page }, testInfo) => {
-  const login = await page.request.post('/api/auth/login', {
-    data: { username: process.env.SECMAN_ADMIN_NAME!, password: process.env.SECMAN_ADMIN_PASS! },
-  });
-  expect(login.ok()).toBeTruthy();
+  await loginViaApi(page);
   const users = await (await page.request.get('/api/users')).json();
   const currentUser = users.find((user: { username: string }) => user.username === process.env.SECMAN_ADMIN_NAME);
   expect(currentUser).toBeDefined();
@@ -134,5 +132,43 @@ test('popup status changes persist through the real API and reopening', async ({
     expect((await (await page.request.get(`/api/workgroups/${workgroup.id}`)).json()).enabled).toBe(true);
   } finally {
     expect((await page.request.delete(`/api/workgroups/${workgroup.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('administrator can assign an owner and enable an ownerless DevOps workgroup', async ({ page }) => {
+  await loginViaApi(page);
+  const currentUser = (await (await page.request.get('/api/users')).json())
+    .find((user: { username: string }) => user.username === process.env.SECMAN_ADMIN_NAME);
+  expect(currentUser).toBeDefined();
+  const name = `aws-DevOps-Owner Recovery ${Date.now()}`;
+  const created = await page.request.post('/api/workgroups', { data: { name, criticality: 'MEDIUM' } });
+  expect(created.ok()).toBeTruthy();
+  const workgroup = await created.json();
+  const url = `/api/workgroups/${workgroup.id}`;
+  try {
+    const assigned = await page.request.post(`${url}/users`, { data: { userIds: [currentUser.id] } });
+    expect(assigned.ok()).toBeTruthy();
+    const refused = await page.request.put(url, { data: { enabled: true } });
+    expect(refused.status()).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'Set a workgroup owner before enabling this workgroup' });
+
+    await page.goto('/admin/user-management');
+    await page.getByRole('button', { name, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `Workgroup Details — ${name}` });
+    await expect(dialog.getByText('Disabled', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Assign a workgroup owner before enabling.')).toBeVisible();
+    const owner = dialog.getByLabel('Workgroup owner email');
+    const enable = dialog.getByRole('button', { name: 'Enable', exact: true });
+    await enable.click();
+    await expect(owner).toBeFocused();
+    await owner.fill('owner@example.com');
+    await enable.click();
+    await expect(dialog.getByText('Enabled', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('owner@example.com', { exact: true })).toBeVisible();
+
+    const persisted = await (await page.request.get(url)).json();
+    expect(persisted).toMatchObject({ enabled: true, ownerEmail: 'owner@example.com' });
+  } finally {
+    expect((await page.request.delete(url)).ok()).toBeTruthy();
   }
 });
