@@ -61,7 +61,8 @@ open class EmailTemplateRenderer {
             "inactive-account-warning",
             "cyberdef-ticket-created",
             "cyberdef-ticket-update",
-            "cyberdef-ticket-digest"
+            "cyberdef-ticket-digest",
+            "cyberdef-ticket-reminder"
         )
     }
 

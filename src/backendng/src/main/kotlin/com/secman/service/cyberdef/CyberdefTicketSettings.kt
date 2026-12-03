@@ -18,7 +18,9 @@ class CyberdefTicketSettings(
     @Value("\${secman.cyberdef.max-recipients:50}") val maxRecipients: Int,
     @Value("\${secman.cyberdef.max-tickets-per-hour:600}") val maxTicketsPerHour: Long,
     @Value("\${app.frontend.base-url:http://localhost:4321}") private val frontendBaseUrl: String,
-    @Value("\${secman.cyberdef.recipient-override.allowed-domains:}") overrideDomains: String = ""
+    @Value("\${secman.cyberdef.recipient-override.allowed-domains:}") overrideDomains: String = "",
+    /** Days between overdue reminders for one ticket; 0 turns the nightly reminder off. */
+    @Value("\${secman.cyberdef.reminder.interval-days:7}") val reminderIntervalDays: Long = 7
 ) {
     /**
      * Domains to which an explicit `recipients` list may send. Empty (the default) means an

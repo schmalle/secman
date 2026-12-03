@@ -17,6 +17,8 @@ interface CyberdefTicketNotificationRepository : JpaRepository<CyberdefTicketNot
 
     fun findByIdIn(ids: Collection<Long>): List<CyberdefTicketNotification>
 
+    fun existsByEventKey(eventKey: String): Boolean
+
     /** Rows nobody claimed, e.g. after a crash between commit and dispatch. */
     @Query(
         """

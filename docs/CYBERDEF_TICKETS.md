@@ -57,6 +57,11 @@ stateDiagram-v2
 - Standalone comments require the ticket ID and comment text. They appear in the activity log and
   event feed on both open and closed tickets. They do not queue email.
 - An overdue ticket is **OPEN** with a due date in the past. It stays open until someone closes it.
+- Every night at 03:00 SecMan mails the ticket's creation recipients about each overdue OPEN ticket
+  (`CyberdefTicketReminderScheduler`). The first reminder goes out the first night after the due
+  date, then one every `reminder.interval-days` (default 7) until the ticket is closed. Reminders
+  use the mail outbox with the reminder round in the unique event key, so a rerun or restart never
+  duplicates one. They add no activity event and no ticket change.
 - Responses carry `allowedTransitions` and `commentRequiredFor` for the calling user; the
   server re-checks every move inside the write transaction (`CyberdefTicketWorkflow`).
 
@@ -415,6 +420,7 @@ and preview a reopen. Inspect the ticket's notification state separately if chec
 | `sla.critical-days` … `sla.info-days` | `CYBERDEF_SLA_*_DAYS` | 2 / 7 / 30 / 90 / 0 | Default due window; 0 = none |
 | `mail.include-summary` | `CYBERDEF_MAIL_INCLUDE_SUMMARY` | `false` | Put description/comment into mail |
 | `mail.notify-submitter` | `CYBERDEF_MAIL_NOTIFY_SUBMITTER` | `false` | Mail the submitter when owners change the status |
+| `reminder.interval-days` | `CYBERDEF_REMINDER_INTERVAL_DAYS` | 7 | Days between overdue reminders per ticket; 0 disables the nightly job |
 | `max-recipients` | `CYBERDEF_MAX_RECIPIENTS` | 50 | Recipient cap per ticket (resolved owners) |
 | `max-tickets-per-hour` | `CYBERDEF_MAX_TICKETS_PER_HOUR` | 600 | Stored submissions per submitter per hour |
 | `recipient-override.allowed-domains` | `CYBERDEF_RECIPIENT_OVERRIDE_DOMAINS` | empty | Comma list of domains `recipients` may mail besides known SecMan addresses |

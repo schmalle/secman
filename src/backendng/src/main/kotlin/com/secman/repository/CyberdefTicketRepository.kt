@@ -68,6 +68,16 @@ interface CyberdefTicketRepository : JpaRepository<CyberdefTicket, Long> {
         pageable: Pageable
     ): Page<CyberdefTicket>
 
+    /** Next page of OPEN tickets past their due date, keyset-paged by id so a run never loads them all. */
+    @Query(
+        """
+        SELECT t FROM CyberdefTicket t
+        WHERE t.status = 'OPEN' AND t.dueAt IS NOT NULL AND t.dueAt < :now AND t.id > :afterId
+        ORDER BY t.id ASC
+        """
+    )
+    fun findOverdueOpen(now: Instant, afterId: Long, pageable: Pageable): List<CyberdefTicket>
+
     /** Rows of [status, count] for the summary tiles and the sidebar badge. */
     @Query(
         """

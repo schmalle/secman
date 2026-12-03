@@ -503,6 +503,10 @@ secman:
       include-summary: ${CYBERDEF_MAIL_INCLUDE_SUMMARY:false}
       # true: mail the submitter when the account owners change a ticket's status.
       notify-submitter: ${CYBERDEF_MAIL_NOTIFY_SUBMITTER:false}
+    reminder:
+      # Nightly reminder for OPEN tickets past their due date, repeated every interval-days.
+      # 0 disables it.
+      interval-days: ${CYBERDEF_REMINDER_INTERVAL_DAYS:7}
     max-recipients: ${CYBERDEF_MAX_RECIPIENTS:50}
     max-tickets-per-hour: ${CYBERDEF_MAX_TICKETS_PER_HOUR:600}
     recipient-override:
