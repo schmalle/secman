@@ -117,6 +117,7 @@ All three matter and they fail differently:
 ./scripts/test/owasp-check-test.sh
 ./scripts/test/humanizer-scan-test.sh
 ./scripts/test/full-stack-lock-test.sh
+./scripts/test/cyberdef-scripts-test.sh
 ```
 
 The two trees — `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex) —
@@ -137,6 +138,10 @@ reports OK forever and nobody finds out.
 `full-stack-lock-test.sh` verifies atomic reservation, contention failure,
 cleanup after an early exit, stale-lock preservation and subsequent reuse without
 starting services or accessing MariaDB.
+
+`cyberdef-scripts-test.sh` runs every `scripts/cyberdef/` client against a loopback stub
+MCP server (python3 stdlib), so it needs no stack and no credentials. It checks request
+construction, recipient overrides, dry runs, batching, cursor handling and error codes.
 
 `humanizer-scan-test.sh` is the same arrangement for `./scripts/humanizer-scan.sh`,
 the code-hygiene gate behind `/humanizer`. It asserts both directions per rule —
