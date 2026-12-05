@@ -51,14 +51,15 @@ tool() {
     local who="$1" name="$2" args="$3" out
     if out="$(mcp_tool_as "$who" "$name" "$args" 2>&1)"; then printf '%s' "$out"; else printf 'ERR %s' "${out%%:*}"; fi
 }
+# One synthetic finding as JSON: <externalReference> and an optional account (default: the owner's).
 ticket_json() {
     jq -nc --arg ref "$1" --arg acct "${2:-$ACCOUNT}" --arg tag "$TAG" '{externalReference:$ref, awsAccountId:$acct,
         title:("E2E finding " + $ref), severity:"HIGH", description:("Synthetic finding for run " + $tag),
         resources:[{type:"S3_BUCKET", identifier:("arn:aws:s3:::e2e-" + $ref)}]}'
 }
 
-# api METHOD PATH [json]: sets API_STATUS and API_BODY. Call it directly, never inside $(...).
 API_STATUS=""; API_BODY=""
+# Admin REST call: api METHOD PATH [json] sets API_STATUS and API_BODY. Call it directly, never inside $(...).
 api() {
     local out; out="$(mktemp)"
     local args=(-sS -o "$out" -w '%{http_code}' -b "$COOKIES" -X "$1" "$BASE_URL$2")
@@ -66,6 +67,7 @@ api() {
     API_STATUS="$(curl "${args[@]}")"; API_BODY="$(cat "$out")"; rm -f "$out"
 }
 
+# EXIT trap: retires fixture tickets, removes temp files and turns assertion failures into exit 3.
 teardown() {
     local rc=$?
     trap - EXIT
@@ -126,9 +128,9 @@ dry="$(tool "$DEFENCE" create_cyberdef_ticket "$(jq -nc --argjson t "$(ticket_js
 expect_eq "dry run reports WOULD_CREATE" "$(jq -r .outcome <<<"$dry")" WOULD_CREATE
 created="$(tool "$DEFENCE" create_cyberdef_ticket "$(jq -nc --argjson t "$(ticket_json "$REF")" '{ticket:$t}')")"
 expect_eq "create reports CREATED" "$(jq -r .outcome <<<"$created")" CREATED
-ID="$(jq -r '.ticketId // empty' <<<"$created")"; KEY="$(jq -r '.ticketKey // empty' <<<"$created")"
-[[ -n "$ID" ]] || { echo "no ticket id returned: $created" >&2; exit 1; }
-TICKET_IDS+=("$ID")
+TICKET_ID="$(jq -r '.ticketId // empty' <<<"$created")"; KEY="$(jq -r '.ticketKey // empty' <<<"$created")"
+[[ -n "$TICKET_ID" ]] || { echo "no ticket id returned: $created" >&2; exit 1; }
+TICKET_IDS+=("$TICKET_ID")
 expect_eq "the dry run stored nothing (the key was assigned only now)" "$([[ "$KEY" =~ ^CD-[0-9]{4}-[0-9]{6}$ ]] && echo yes)" yes
 dup="$(tool "$DEFENCE" create_cyberdef_ticket "$(jq -nc --argjson t "$(ticket_json "$REF")" '{ticket:$t}')")"
 expect_eq "same externalReference is a DUPLICATE" "$(jq -r .outcome <<<"$dup")" DUPLICATE
@@ -142,42 +144,42 @@ BATCH_ID="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --arg r "e2e-$TAG-2" '
 [[ -n "$BATCH_ID" ]] && TICKET_IDS+=("$BATCH_ID")
 
 # ---- 3. query ----------------------------------------------------------------------
-by_id="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --argjson id "$ID" '{id:$id}')")"
+by_id="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --argjson id "$TICKET_ID" '{id:$id}')")"
 by_key="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --arg k "$KEY" '{ticketKey:$k}')")"
 by_ref="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --arg r "$REF" '{externalReference:$r}')")"
-expect_eq "get by key finds the same ticket" "$(jq -r .ticket.id <<<"$by_key")" "$ID"
-expect_eq "get by externalReference finds the same ticket" "$(jq -r .ticket.id <<<"$by_ref")" "$ID"
+expect_eq "get by key finds the same ticket" "$(jq -r .ticket.id <<<"$by_key")" "$TICKET_ID"
+expect_eq "get by externalReference finds the same ticket" "$(jq -r .ticket.id <<<"$by_ref")" "$TICKET_ID"
 expect_eq "a fresh ticket is OPEN" "$(jq -r .ticket.status <<<"$by_id")" OPEN
 listed="$(tool "$DEFENCE" list_cyberdef_tickets "$(jq -nc --arg q "E2E finding e2e-$TAG" '{q:$q,size:50}')")"
 expect_eq "list finds the two created tickets" "$(jq -r '.content | length' <<<"$listed")" 2
 mine="$(tool "$OWNER" list_my_security_tickets "$(jq -nc --arg q "E2E finding e2e-$TAG" '{q:$q}')")"
 expect_eq "the owner sees both tickets of the account" "$(jq -r '.content | length' <<<"$mine")" 2
-expect_eq "an outsider cannot open the ticket" "$(tool "$OUTSIDER" get_my_security_ticket "$(jq -nc --argjson id "$ID" '{id:$id}')")" "ERR NOT_FOUND"
-expect_eq "an outsider sees no tickets" "$(tool "$OUTSIDER" list_my_security_tickets '{}' | jq -r '[.content[] | select(.id == '"$ID"')] | length')" 0
+expect_eq "an outsider cannot open the ticket" "$(tool "$OUTSIDER" get_my_security_ticket "$(jq -nc --argjson id "$TICKET_ID" '{id:$id}')")" "ERR NOT_FOUND"
+expect_eq "an outsider sees no tickets" "$(tool "$OUTSIDER" list_my_security_tickets '{}' | jq -r '[.content[] | select(.id == '"$TICKET_ID"')] | length')" 0
 refused="$(tool "$OUTSIDER" list_cyberdef_tickets '{}')"
 # Refused by the permission layer ("No permission for tool") or by the role guard (FORBIDDEN), never served.
 [[ "$refused" == "ERR No permission for tool"* || "$refused" == "ERR FORBIDDEN" ]] \
     && pass "a non-defender is refused the defender tools" || fail "a non-defender was not refused: $refused"
-api GET "/api/security-tickets/$ID/notifications"
+api GET "/api/security-tickets/$TICKET_ID/notifications"
 expect_eq "mail was queued for the account owner" "$(jq -r --arg e "$OWNER" '[.[] | select(.recipientEmail == $e)] | length' <<<"$API_BODY")" 1
 
 # ---- 4. retire ---------------------------------------------------------------------
 version="$(jq -r .ticket.version <<<"$by_id")"
 expect_eq "a stale expectedVersion is refused" \
-    "$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$ID" --argjson v "$((version + 7))" '{id:$id,toStatus:"CLOSED",expectedVersion:$v}')")" "ERR VERSION_CONFLICT"
-closed="$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$ID" --argjson v "$version" \
+    "$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$TICKET_ID" --argjson v "$((version + 7))" '{id:$id,toStatus:"CLOSED",expectedVersion:$v}')")" "ERR VERSION_CONFLICT"
+closed="$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$TICKET_ID" --argjson v "$version" \
     '{id:$id,toStatus:"CLOSED",comment:"Finding withdrawn by Cyber Defence",expectedVersion:$v}')")"
 expect_eq "defence closes the ticket" "$(jq -r .ticket.status <<<"$closed")" CLOSED
 expect_eq "closing twice is an invalid transition" \
-    "$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$ID" '{id:$id,toStatus:"CLOSED"}')")" "ERR INVALID_TRANSITION"
+    "$(tool "$DEFENCE" set_cyberdef_ticket_status "$(jq -nc --argjson id "$TICKET_ID" '{id:$id,toStatus:"CLOSED"}')")" "ERR INVALID_TRANSITION"
 expect_eq "the owner must explain a reopen" \
-    "$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$ID" '{id:$id,toStatus:"OPEN"}')")" "ERR COMMENT_REQUIRED"
-reopened="$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$ID" '{id:$id,toStatus:"OPEN",comment:"Still exposed"}')")"
+    "$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$TICKET_ID" '{id:$id,toStatus:"OPEN"}')")" "ERR COMMENT_REQUIRED"
+reopened="$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$TICKET_ID" '{id:$id,toStatus:"OPEN",comment:"Still exposed"}')")"
 expect_eq "the owner reopens with a reason" "$(jq -r .ticket.status <<<"$reopened")" OPEN
-tool "$OWNER" add_cyberdef_ticket_comment "$(jq -nc --argjson id "$ID" '{id:$id,comment:"Working on it"}')" >/dev/null
-owner_closed="$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$ID" '{id:$id,toStatus:"CLOSED",comment:"Public access removed"}')")"
+tool "$OWNER" add_cyberdef_ticket_comment "$(jq -nc --argjson id "$TICKET_ID" '{id:$id,comment:"Working on it"}')" >/dev/null
+owner_closed="$(tool "$OWNER" update_my_security_ticket_status "$(jq -nc --argjson id "$TICKET_ID" '{id:$id,toStatus:"CLOSED",comment:"Public access removed"}')")"
 expect_eq "the owner closes with a note" "$(jq -r .ticket.status <<<"$owner_closed")" CLOSED
-final="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --argjson id "$ID" '{id:$id}')")"
+final="$(tool "$DEFENCE" get_cyberdef_ticket "$(jq -nc --argjson id "$TICKET_ID" '{id:$id}')")"
 expect_eq "the closed ticket is still readable" "$(jq -r .ticket.ticketKey <<<"$final")" "$KEY"
 expect_eq "its history keeps every status change" "$(jq -r '[.events[] | select(.eventType == "STATUS_CHANGED")] | length' <<<"$final")" 3
 expect_eq "closedAt is set" "$([[ "$(jq -r '.closedAt // empty' <<<"$final")" != "" ]] && echo yes)" yes
@@ -192,7 +194,7 @@ cursor="$(( $(jq -r '.events[0].id' <<<"$final") - 1 ))"
 seen=(); more=true
 while [[ "$more" == true ]]; do
     page="$(tool "$DEFENCE" get_cyberdef_ticket_updates "$(jq -nc --argjson c "$cursor" '{sinceEventId:$c,limit:3}')")"
-    while IFS= read -r eid; do seen+=("$eid"); done < <(jq -r --argjson id "$ID" '.events[] | select(.ticketId == $id) | .id' <<<"$page")
+    while IFS= read -r eid; do seen+=("$eid"); done < <(jq -r --argjson id "$TICKET_ID" '.events[] | select(.ticketId == $id) | .id' <<<"$page")
     cursor="$(jq -r .nextCursor <<<"$page")"; more="$(jq -r .hasMore <<<"$page")"
 done
 expect_eq "the feed delivered every event of the ticket" "${#seen[@]}" "$(jq -r '.events | length' <<<"$final")"

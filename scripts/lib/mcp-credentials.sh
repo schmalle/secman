@@ -22,6 +22,7 @@ _SECMAN_MCP_ROOT="$(cd "$_SECMAN_MCP_LIB_DIR/../.." && pwd)"
 SECMAN_MCP_ARGS=()
 SECMAN_MCP_ORIG_ARGS=()
 
+# Strips `--secrets <backend>` from the caller's arguments so its own option parser never sees it.
 secman_mcp_split_args() {
     SECMAN_MCP_ORIG_ARGS=(${@+"$@"})
     SECMAN_MCP_ARGS=()
@@ -50,6 +51,7 @@ _secman_mcp_secret_key() {
     esac
 }
 
+# Prints each variable of the space-separated list $1 that is unset or empty, space-terminated.
 _secman_mcp_missing() {
     local var
     for var in $1; do
@@ -57,6 +59,7 @@ _secman_mcp_missing() {
     done
 }
 
+# Makes sure every variable in $2 is set, fetching them from the chosen backend when they are not.
 secman_mcp_ensure_credentials() {
     local script="$1" required="$2" missing var
     missing="$(_secman_mcp_missing "$required")"

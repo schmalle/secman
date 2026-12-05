@@ -43,9 +43,9 @@ class CyberdefTicketMcpLifecycleIntegrationTest : CyberdefMcpTestBase() {
     @Test
     fun `batch of two for different accounts creates two and an unroutable third is rejected`() {
         val good = listOf(ticketMap("LC-B1-$tag"), ticketMap("LC-B2-$tag", account = otherAccount))
-        val ok: CyberdefBatchResultDto = call(createManyTool, defence(), mapOf("tickets" to good)).value()
-        assertThat(ok.created).isEqualTo(2)
-        assertThat(ok.rejected).isEqualTo(0)
+        val twoCreated: CyberdefBatchResultDto = call(createManyTool, defence(), mapOf("tickets" to good)).value()
+        assertThat(twoCreated.created).isEqualTo(2)
+        assertThat(twoCreated.rejected).isEqualTo(0)
 
         val mixed: CyberdefBatchResultDto = call(createManyTool, defence(),
             mapOf("tickets" to good + ticketMap("LC-B3-$tag", account = unroutableAccount))).value()
@@ -55,7 +55,7 @@ class CyberdefTicketMcpLifecycleIntegrationTest : CyberdefMcpTestBase() {
     }
 
     @Test
-    fun `get finds the ticket by id, by ticketKey and by externalReference`() {
+    fun `get finds the ticket by ticketId, by ticketKey and by externalReference`() {
         val created = create("LC-GET-$tag")
         val byId = detail(created.ticketId!!)
         val byKey: CyberdefTicketDetailDto = call(getTool, defence(), mapOf("ticketKey" to created.ticketKey!!)).value()
@@ -110,12 +110,12 @@ class CyberdefTicketMcpLifecycleIntegrationTest : CyberdefMcpTestBase() {
     @Test
     fun `reopen requires a comment and returns to OPEN with a higher version`() {
         val created = create("LC-REOPEN-$tag")
-        val id = created.ticketId!!
-        call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "CLOSED"))
-        val closedVersion = detail(id).ticket.version
-        assertThat(call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "OPEN")).error()).startsWith("COMMENT_REQUIRED")
+        val ticketId = created.ticketId!!
+        call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "CLOSED"))
+        val closedVersion = detail(ticketId).ticket.version
+        assertThat(call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "OPEN")).error()).startsWith("COMMENT_REQUIRED")
         val reopened: CyberdefTicketDetailDto = call(setStatusTool, defence(),
-            mapOf("id" to id, "toStatus" to "OPEN", "comment" to "Needs more work")).value()
+            mapOf("id" to ticketId, "toStatus" to "OPEN", "comment" to "Needs more work")).value()
         assertThat(reopened.ticket.status).isEqualTo("OPEN")
         assertThat(reopened.ticket.version).isGreaterThan(closedVersion)
     }
@@ -132,30 +132,31 @@ class CyberdefTicketMcpLifecycleIntegrationTest : CyberdefMcpTestBase() {
     @Test
     fun `a comment on a closed ticket is accepted and queues no mail`() {
         val created = create("LC-COMMENT-$tag")
-        val id = created.ticketId!!
-        call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "CLOSED"))
-        val mailBefore = notifications.findByTicketIdOrderByIdAsc(id).size
-        val eventsBefore = detail(id).events.size
-        call(commentTool, ownerCtx(), mapOf("id" to id, "comment" to "Thanks, confirmed"))
-        assertThat(detail(id).events).hasSize(eventsBefore + 1)
-        assertThat(notifications.findByTicketIdOrderByIdAsc(id)).hasSize(mailBefore)
+        val ticketId = created.ticketId!!
+        call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "CLOSED"))
+        val mailBefore = notifications.findByTicketIdOrderByIdAsc(ticketId).size
+        val eventsBefore = detail(ticketId).events.size
+        call(commentTool, ownerCtx(), mapOf("id" to ticketId, "comment" to "Thanks, confirmed"))
+        assertThat(detail(ticketId).events).hasSize(eventsBefore + 1)
+        assertThat(notifications.findByTicketIdOrderByIdAsc(ticketId)).hasSize(mailBefore)
     }
 
     @Test
-    fun `the updates feed withholds fresh events, then pages through all of them in id order`() {
+    fun `the updates feed withholds fresh events, then pages through all of them in ticketId order`() {
         val started = System.nanoTime()
         val created = create("LC-FEED-$tag")
-        val id = created.ticketId!!
-        call(commentTool, ownerCtx(), mapOf("id" to id, "comment" to "one"))
-        call(commentTool, ownerCtx(), mapOf("id" to id, "comment" to "two"))
-        val ownEvents = detail(id).events.map { it.id }
+        val ticketId = created.ticketId!!
+        call(commentTool, ownerCtx(), mapOf("id" to ticketId, "comment" to "one"))
+        call(commentTool, ownerCtx(), mapOf("id" to ticketId, "comment" to "two"))
+        val ownEvents = detail(ticketId).events.map { it.id }
         val start = ownEvents.first() - 1
+        // Pages through the whole feed from just before this ticket's first event, keeping this ticket's event ids.
         fun feed(): List<Long> {
             val seen = mutableListOf<Long>()
             var cursor = start
             do {
                 val page: CyberdefUpdatesDto = call(updatesTool, defence(), mapOf("sinceEventId" to cursor, "limit" to 2)).value()
-                seen += page.events.filter { it.ticketId == id }.map { it.id }
+                seen += page.events.filter { it.ticketId == ticketId }.map { it.id }
                 assertThat(page.nextCursor).isGreaterThanOrEqualTo(cursor)
                 cursor = page.nextCursor
             } while (page.hasMore)

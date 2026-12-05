@@ -14,6 +14,7 @@
 MCP_RPC_URL=""
 MCP_RPC_HEADERS=""
 
+# Points the client at <base_url>/mcp and prepares the private header file for the API key.
 mcp_rpc_init() {
     [[ -n "${1:-}" ]] || { echo "mcp_rpc_init: base url required" >&2; return 2; }
     [[ -n "${SECMAN_MCP_KEY:-}" ]] || { echo "mcp_rpc_init: SECMAN_MCP_KEY is not set" >&2; return 2; }
@@ -32,6 +33,7 @@ _mcp_post() {
     printf '%s' "$body" | curl -sS --max-time 60 -X POST "$MCP_RPC_URL" -H "@$MCP_RPC_HEADERS" --data-binary @-
 }
 
+# Calls one tool as <email>; prints the structured payload, or "CODE: message" on stderr with status 1.
 mcp_tool_as() {
     local email="$1" tool="$2" args="$3" body response
     body="$(jq -nc --arg id "rpc-$RANDOM" --arg tool "$tool" --argjson args "$args" \
@@ -45,6 +47,7 @@ mcp_tool_as() {
     jq -ce '.result.content[0].text | fromjson' <<<"$response"
 }
 
+# Prints the names of the tools <email> may call, one per line.
 mcp_tools_list_as() {
     local email="$1" response
     response="$(_mcp_post "$email" '{"jsonrpc":"2.0","id":"tools","method":"tools/list","params":{}}')" || return 1

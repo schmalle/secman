@@ -9,20 +9,20 @@ import org.junit.jupiter.api.Test
 @MicronautTest(environments = ["test"], transactional = false, startApplication = false)
 class CyberdefTicketMcpAuthorizationTest : CyberdefMcpTestBase() {
 
-    private fun defenderTools(id: Long) = listOf(
+    private fun defenderTools(ticketId: Long) = listOf(
         createTool to mapOf<String, Any>("ticket" to ticketMap("AZ-X-$tag")),
         createManyTool to mapOf("tickets" to listOf(ticketMap("AZ-Y-$tag"))),
         listTool to emptyMap(),
-        getTool to mapOf("id" to id),
+        getTool to mapOf("id" to ticketId),
         updatesTool to mapOf("sinceEventId" to 0),
-        setStatusTool to mapOf("id" to id, "toStatus" to "CLOSED"),
+        setStatusTool to mapOf("id" to ticketId, "toStatus" to "CLOSED"),
     )
 
     @Test
     fun `every defender tool rejects a call without delegation`() {
-        val id = create("AZ-NODELEG-$tag").ticketId!!
-        val all = defenderTools(id) + (commentTool to mapOf<String, Any>("id" to id, "comment" to "x")) +
-            (getMyTool to mapOf<String, Any>("id" to id))
+        val ticketId = create("AZ-NODELEG-$tag").ticketId!!
+        val all = defenderTools(ticketId) + (commentTool to mapOf<String, Any>("id" to ticketId, "comment" to "x")) +
+            (getMyTool to mapOf<String, Any>("id" to ticketId))
         for ((tool, args) in all) {
             val result = call(tool, withoutDelegation(), args)
             assertThat((result as McpToolResult.Error).code).describedAs(tool.name).isEqualTo("DELEGATION_REQUIRED")
@@ -31,18 +31,18 @@ class CyberdefTicketMcpAuthorizationTest : CyberdefMcpTestBase() {
 
     @Test
     fun `every defender tool is FORBIDDEN for a delegated USER even when the key holds TICKETS_SUBMIT`() {
-        val id = create("AZ-USER-$tag").ticketId!!
+        val ticketId = create("AZ-USER-$tag").ticketId!!
         val userWithSubmitKey = ctx(outsider, McpPermission.TICKETS_SUBMIT, McpPermission.TICKETS_RESPOND)
         val before = tickets.count()
-        for ((tool, args) in defenderTools(id)) {
+        for ((tool, args) in defenderTools(ticketId)) {
             assertThat(call(tool, userWithSubmitKey, args).error()).describedAs(tool.name).startsWith("FORBIDDEN")
         }
         assertThat(tickets.count()).describedAs("nothing was stored").isEqualTo(before)
-        assertThat(detail(id).ticket.status).isEqualTo("OPEN")
+        assertThat(detail(ticketId).ticket.status).isEqualTo("OPEN")
     }
 
     @Test
-    fun `an outsider cannot read a real ticket by id or key and the error does not leak it`() {
+    fun `an outsider cannot read a real ticket by ticketId or key and the error does not leak it`() {
         val created = create("AZ-HIDDEN-$tag")
         for (args in listOf(mapOf<String, Any>("id" to created.ticketId!!), mapOf("ticketKey" to created.ticketKey!!))) {
             val message = call(getMyTool, ownerCtx(outsider), args).error()
@@ -50,26 +50,26 @@ class CyberdefTicketMcpAuthorizationTest : CyberdefMcpTestBase() {
             assertThat(message).doesNotContain("AZ-HIDDEN-$tag").doesNotContain("Finding")
         }
         assertThat(call(getMyTool, ownerCtx(outsider), mapOf("id" to 999_999_999L)).error())
-            .describedAs("a missing id answers the same way as a foreign one").startsWith("NOT_FOUND")
+            .describedAs("a missing ticketId answers the same way as a foreign one").startsWith("NOT_FOUND")
     }
 
     @Test
     fun `a stale expectedVersion is a VERSION_CONFLICT and changes nothing`() {
-        val id = create("AZ-STALE-$tag").ticketId!!
-        val before = detail(id).ticket
+        val ticketId = create("AZ-STALE-$tag").ticketId!!
+        val before = detail(ticketId).ticket
         val message = call(setStatusTool, defence(),
-            mapOf("id" to id, "toStatus" to "CLOSED", "expectedVersion" to before.version + 5)).error()
+            mapOf("id" to ticketId, "toStatus" to "CLOSED", "expectedVersion" to before.version + 5)).error()
         assertThat(message).startsWith("VERSION_CONFLICT")
-        val after = detail(id).ticket
+        val after = detail(ticketId).ticket
         assertThat(after.status).isEqualTo("OPEN")
         assertThat(after.version).isEqualTo(before.version)
     }
 
     @Test
     fun `closing a closed ticket is an INVALID_TRANSITION`() {
-        val id = create("AZ-TWICE-$tag").ticketId!!
-        call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "CLOSED"))
-        assertThat(call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "CLOSED")).error()).startsWith("INVALID_TRANSITION")
+        val ticketId = create("AZ-TWICE-$tag").ticketId!!
+        call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "CLOSED"))
+        assertThat(call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "CLOSED")).error()).startsWith("INVALID_TRANSITION")
     }
 
     @Test
@@ -82,15 +82,15 @@ class CyberdefTicketMcpAuthorizationTest : CyberdefMcpTestBase() {
 
     @Test
     fun `a dry run reports who would be mailed and changes nothing`() {
-        val id = create("AZ-PREVIEW-$tag").ticketId!!
-        call(setStatusTool, defence(), mapOf("id" to id, "toStatus" to "CLOSED"))
-        val before = detail(id).ticket.version
+        val ticketId = create("AZ-PREVIEW-$tag").ticketId!!
+        call(setStatusTool, defence(), mapOf("id" to ticketId, "toStatus" to "CLOSED"))
+        val before = detail(ticketId).ticket.version
         val preview: com.secman.dto.CyberdefTransitionPreviewDto = call(setStatusTool, defence(),
-            mapOf("id" to id, "toStatus" to "OPEN", "comment" to "again", "dryRun" to true)).value()
+            mapOf("id" to ticketId, "toStatus" to "OPEN", "comment" to "again", "dryRun" to true)).value()
         assertThat(preview.dryRun).isTrue()
         assertThat(preview.wouldNotify).containsExactly(owner.email)
-        assertThat(detail(id).ticket.status).isEqualTo("CLOSED")
-        assertThat(detail(id).ticket.version).isEqualTo(before)
+        assertThat(detail(ticketId).ticket.status).isEqualTo("CLOSED")
+        assertThat(detail(ticketId).ticket.version).isEqualTo(before)
     }
 
     @Test
