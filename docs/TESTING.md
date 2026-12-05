@@ -8,7 +8,7 @@ Stack:
 ```
 junit-jupiter 6.1.3, junit-platform-launcher 6.1.3,
 micronaut-test-junit5 5.2.0,
-mockk 1.14.12,
+mockk 1.14.13,
 assertj 3.27.7
 ```
 

@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-05 — dependency refresh
+
+- **Dependency refresh (2026-12-05)** — Kotlin 2.5.0, Micronaut 5.2.9 (application plugin 5.1.0), KSP 2.3.15, Gradle 9.9.3, Micronaut Security 5.5.4, AWS SDK 2.60.0, mockk 1.14.13, webauthn4j 0.32.1; frontend Astro 7.4.14, axios 1.22.0, DOMPurify 3.5.1, react-chartjs-2 6.0.0, ESLint 10.16.0, with `minimatch` 11.0.10 and `cross-spawn` 7.1.2 pinned through npm overrides to clear advisories; `mcp-remote` 0.17.4. Pre-releases (JUnit 6.2.0-M1, AssertJ 4.0.0-M1, OGNL 3.5.0-BETA10, Angus Mail 2.1.0-M1, log4j 3.0.0-beta2) were skipped.
+
 ## 2026-12-05 — ticket MCP test suite and dual credential backends
 
 - **Ticket MCP test suite and dual credential backends (2026-12-05)** — creating, querying and retiring (closing) tickets over MCP is covered by tool integration tests, a contract test that pins the ten-tool set and the absence of any delete, and `test-e2e-mcp-cyberdef-ticket-lifecycle.sh` under the isolated runner (`/mcp-cyberdef-ticket-lifecycle`). There is still no ticket deletion. MCP client scripts take `--secrets pass|aws` through `scripts/lib/mcp-credentials.sh`, and `scripts/cyberdef/ticket-smoke.sh` is a read-only check for any host. See `docs/MCP_TEST_SCRIPTS.md` and `docs/CYBERDEF_TICKETS.md`.
