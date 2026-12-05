@@ -119,6 +119,7 @@ All three matter and they fail differently:
 ./scripts/test/humanizer-scan-test.sh
 ./scripts/test/full-stack-lock-test.sh
 ./scripts/test/cyberdef-scripts-test.sh
+./scripts/test/mcp-credentials-test.sh
 ```
 
 The two trees — `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex) —
@@ -143,6 +144,10 @@ starting services or accessing MariaDB.
 `cyberdef-scripts-test.sh` runs every `scripts/cyberdef/` client against a loopback stub
 MCP server (python3 stdlib), so it needs no stack and no credentials. It checks request
 construction, recipient overrides, dry runs, batching, cursor handling and error codes.
+
+`mcp-credentials-test.sh` checks the `--secrets pass|aws` resolver in `scripts/lib/mcp-credentials.sh`
+with stub `pass-cli` and `aws` executables: precedence, both backends, the re-exec loop guard, a
+missing secret key, and that no secret reaches a command line or an error message.
 
 `humanizer-scan-test.sh` is the same arrangement for `./scripts/humanizer-scan.sh`,
 the code-hygiene gate behind `/humanizer`. It asserts both directions per rule —

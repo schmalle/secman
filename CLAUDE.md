@@ -126,6 +126,8 @@ cd src/frontend && npm test                              # frontend unit tier (n
 ./scripts/owasp-check.sh                                 # static OWASP gate, diff-scoped (--all audits, --verbose shows lines)
 ./scripts/test/owasp-check-test.sh                       # self-test for the gate above (fires-when-vulnerable, silent-when-correct)
 ./scripts/test/cyberdef-scripts-test.sh                  # scripts/cyberdef/ against a stub MCP server (no stack, no credentials)
+./scripts/test/mcp-credentials-test.sh                   # --secrets pass|aws resolver with stub pass-cli/aws (no vault, no AWS, no stack)
+caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh  # ticket create/query/retire over MCP (/mcp-cyberdef-ticket-lifecycle)
 ./scripts/humanizer-scan.sh                              # code hygiene gate: length, comments, names (diff-scoped; --all audits)
 ./scripts/test/humanizer-scan-test.sh                    # self-test for the gate above (fires-when-violating, silent-when-clean)
 ./scripts/optimizer-scan.sh                              # performance + copy-paste gate: unbounded/in-memory queries, N+1, txn-held-across-IO, serial awaits, duplicated blocks (diff-scoped; --all audits)
@@ -345,15 +347,15 @@ Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`,
 
 ---
 
-*Last updated: 2026-11-29*
+*Last updated: 2026-12-05*
 
 ## Recent Changes
 
 Summaries of the three newest only. Every entry is written **verbatim** to `docs/CHANGELOG.md` when it happens — grep there for the full detail.
 
+- **DPMANAGER role (2026-12-05)** — assignable only: it grants no permissions, no ticket access and no visibility. Added to `User.Role`, the admin role list and `add_user`; no migration, because the roles column is varchar.
+
+- **Ticket MCP test suite and dual credential backends (2026-12-05)** — creating, querying and retiring (closing) tickets over MCP is covered by tool integration tests, a contract test that pins the ten-tool set and the absence of any delete, and `test-e2e-mcp-cyberdef-ticket-lifecycle.sh` under the isolated runner (`/mcp-cyberdef-ticket-lifecycle`). There is still no ticket deletion. MCP client scripts take `--secrets pass|aws` through `scripts/lib/mcp-credentials.sh`, and `scripts/cyberdef/ticket-smoke.sh` is a read-only check for any host. See `docs/MCP_TEST_SCRIPTS.md` and `docs/CYBERDEF_TICKETS.md`.
+
 - **CYBERDEF account tickets (2026-11-26)** — submit AWS findings through `create_cyberdef_ticket[s]`, `POST /api/security-tickets[/batch]`, or `/cyberdef/new`. Submissions are idempotent by `externalReference` and support dry-run previews.
   Owners review and respond through `/security-tickets` or the `*_my_security_ticket*` MCP tools. Access is checked against live account grants. See `docs/CYBERDEF_TICKETS.md`.
-
-- **CrowdStrike overdue age (2026-11-21)** — starts with the earliest detection on the affected system. V304 preserves the host detection independently of patch and CVE publication dates. See `docs/CROWDSTRIKE_IMPORT.md` for migration and exception-review behavior.
-
-- **SLA anchor = max(first detection, patch date) (2026-11-13)** — overdue timing now uses `max(first CrowdStrike detection, patch date)` across backend lookups, imports, and CLI age reporting. V299 re-anchors affected rows; refresh the outdated-assets view after deployment. See `docs/CROWDSTRIKE_IMPORT.md` §SLA anchor.

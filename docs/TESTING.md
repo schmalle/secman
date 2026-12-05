@@ -256,6 +256,21 @@ SECMAN_BASE_URL="$SECMAN_HOST" \
   npx playwright test
 ```
 
+### Ticket MCP lifecycle
+
+`./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh` creates, queries and retires account
+tickets over real MCP JSON-RPC (41 assertions). Run it only through the isolated runner:
+
+```bash
+caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh
+```
+
+Exit 0 means all passed, 3 means an assertion failed. The driver mints its own MCP key bound to its fixture
+users because the runner's key is bound to the admin. The stack-free script tests are
+`./scripts/test/cyberdef-scripts-test.sh` and `./scripts/test/mcp-credentials-test.sh`. The full map is in
+[CYBERDEF_TICKETS.md](CYBERDEF_TICKETS.md#tests-and-samples); credential backends are in
+[MCP_TEST_SCRIPTS.md](MCP_TEST_SCRIPTS.md).
+
 Liveness in the isolated runner is **port-bind**, not HTTP probe: backend
 `:18080` (120s budget), frontend `:14321` (60s). Functional checks use the
 runner-provided loopback URLs and never target the regular stack.

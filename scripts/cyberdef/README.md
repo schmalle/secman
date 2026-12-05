@@ -11,14 +11,18 @@ the environment.
 | `ticket-updates.sh` | Cyber Defence | Read owners' answers and status changes by cursor; optional handler per event |
 | `ticket-status.sh` | Cyber Defence | `list`, `get`, `close`, `reopen`, `comment` on any ticket |
 | `my-tickets.sh` | Account owner | List, inspect and comment in the caller's read scope. Close and reopen as an owner. |
+| `ticket-smoke.sh` | Cyber Defence | Read-only check of the ticket tools against any host; every write is a dry run |
 | `examples/` | — | `ticket.json`, `tickets.json`, and `on-event.sh` (a handler to adapt) |
 
 ## Credentials
 
 The scripts read `SECMAN_BACKEND_URL` and `SECMAN_MCP_KEY` from the environment. If either
-is missing they re-run themselves under `pass-cli run --env-file secmanpp.env`, the same way
-the other repository scripts do. The API key reaches curl through a header file and never
-appears on a command line or in `--print-request` output.
+is missing they fetch them: by default they re-run themselves under
+`pass-cli run --env-file secmanpp.env`; with `--secrets aws` (or `SECMAN_SECRET_BACKEND=aws`)
+they read the AWS Secrets Manager secret `SECMAN_AWS_SECRET_ID` (default `secman/dev`). The
+choices, secret keys and troubleshooting are in [MCP test scripts](../../docs/MCP_TEST_SCRIPTS.md).
+The API key reaches curl through a header file and never appears on a command line or in
+`--print-request` output.
 
 The MCP key needs **User Delegation** and, depending on the side, `TICKETS_SUBMIT` or
 `TICKETS_RESPOND`. The scripts act as the delegated user given by `--as EMAIL`, then

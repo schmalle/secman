@@ -210,6 +210,11 @@ aws secretsmanager create-secret \
 }
 ```
 
+Three optional keys select the delegated user for the MCP scripts: `SECMAN_CYBERDEF_EMAIL`,
+`SECMAN_MCP_USER_EMAIL` and (already above) `SECMAN_ADMIN_EMAIL` as the fallback. Add them when
+using `--secrets aws` with the ticket and sample scripts; see
+[MCP test scripts](MCP_TEST_SCRIPTS.md).
+
 The `SECMAN_AWS_*` fields are application-side AWS credentials (used by the backend
 to talk to S3/CrowdStrike on its own behalf). **Leave them empty when running on
 EC2 with an instance role** — the backend will then inherit the role automatically.

@@ -531,7 +531,7 @@ access to the bound asset.
 
 ### Account tickets (CYBERDEF)
 
-Cyber Defence submits findings about AWS accounts; account owners answer. Workflow, mail, limits and error codes: [CYBERDEF account tickets](CYBERDEF_TICKETS.md).
+Cyber Defence submits findings about AWS accounts; account owners answer. Workflow, mail, limits and error codes: [CYBERDEF account tickets](CYBERDEF_TICKETS.md). There is no delete tool; a finding is retired by closing it ([why and how](CYBERDEF_TICKETS.md#retiring-a-ticket)). To exercise the tools, see [Testing over MCP](CYBERDEF_TICKETS.md#testing-over-mcp) and [MCP test scripts](MCP_TEST_SCRIPTS.md).
 
 | Tool | Arguments | Roles | Deleg. |
 |---|---|---|---|

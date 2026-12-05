@@ -9,7 +9,8 @@ and can reopen the ticket if more work is needed. Both sides can comment through
 **Closing is the supported way to retire a finding.** The ticket remains visible under
 **Closed** and **All** with its activity history. There is no ticket deletion, purge or `delete`
 command in the UI, REST API, MCP tools or shell scripts. If a finding was raised in error,
-Cyber Defence can close it with a reason so the recipient understands why it was withdrawn.
+Cyber Defence can close it with a reason so the recipient understands why it was withdrawn. See [Retiring a ticket](#retiring-a-ticket); a test pins the absence of any
+delete path.
 
 For a handover, start with the [workflow](#workflow) and the [shell walkthrough](#shell-walkthrough).
 For developers, use the [REST API](#rest-api-apisecurity-tickets), [MCP tool list](#mcp-tools)
@@ -64,6 +65,27 @@ stateDiagram-v2
   duplicates one. They add no activity event and no ticket change.
 - Responses carry `allowedTransitions` and `commentRequiredFor` for the calling user; the
   server re-checks every move inside the write transaction (`CyberdefTicketWorkflow`).
+
+## Retiring a ticket
+
+There is no delete, on purpose: the ticket, its recipients and its activity log are the audit
+trail of a finding. To retire one, close it with the reason.
+
+| Surface | Retire | Bring back |
+|---|---|---|
+| MCP (Cyber Defence) | `set_cyberdef_ticket_status {id, toStatus: "CLOSED", comment, expectedVersion}` | `toStatus: "OPEN"` with a `comment` |
+| MCP (account owner) | `update_my_security_ticket_status {id, toStatus: "CLOSED", comment}` (comment required) | `toStatus: "OPEN"` with a `comment` |
+| REST | `POST /api/security-tickets/{id}/transitions` | same, `toStatus: "OPEN"` |
+| Shell | `ticket-status.sh close --id N --comment …` / `my-tickets.sh close …` | `reopen --id N --comment …` |
+
+A closed ticket stays readable by id and key, appears under `status: CLOSED`
+and keeps `closedAt` and every event. Comments are still accepted on it and queue no mail. In
+tests, fixtures are retired the same way, and the isolated runner drops its database afterwards.
+
+Guards: `McpToolPermissionsTest` fails if the ticket tool set changes or any tool name contains
+`delete`, `purge` or `remove`; `CyberdefTicketControllerContractTest` fails if the controller
+gains a `@Delete` mapping; the E2E and `ticket-smoke.sh` check the live tool list. Adding a delete
+is a product decision: change the documentation and those tests together.
 
 ## Submitting
 
@@ -383,17 +405,70 @@ cursor before that event. A crash between the handler's work and the cursor writ
 the event, so deduplicate downstream writes by event ID. Use a separate cursor file per
 environment and consumer. See the [shell reference](../scripts/cyberdef/README.md) for all flags.
 
+## Testing over MCP
+
+Create, query and retire a ticket as plain JSON-RPC. The request carries the API key header and
+the delegated user; `scripts/cyberdef/*.sh --print-request` prints the exact shape without
+sending anything. The API key needs User Delegation, the delegated user must be one the key is
+bound to (`allowedDelegateUserIds`) on an allowed domain, and the key needs `TICKETS_SUBMIT`
+for the defender tools or `TICKETS_RESPOND` for the `*_my_*` tools. Bodies below use synthetic
+data; results are abridged.
+
+```json
+{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"create_cyberdef_ticket","arguments":{
+  "ticket":{"externalReference":"demo-0001","awsAccountId":"123456789012","title":"Public bucket",
+            "severity":"HIGH","description":"Synthetic finding.",
+            "resources":[{"type":"S3_BUCKET","identifier":"arn:aws:s3:::demo-bucket"}]},
+  "delivery":{"dryRun":true}}}}
+```
+
+| Step | Call | Expect |
+|---|---|---|
+| Preview | `create_cyberdef_ticket` with `delivery.dryRun: true` | `outcome: WOULD_CREATE`, no `ticketKey`, nothing stored or mailed |
+| Create | the same without `dryRun` | `CREATED`, `ticketKey` like `CD-2026-000042`, `recipients` = the account owners |
+| Repeat | the same `externalReference` again | `DUPLICATE` with the original key; no second row, no second mail |
+| Query | `get_cyberdef_ticket` by `id`, `ticketKey` or `externalReference` | one ticket, `status: OPEN`, `allowedTransitions` |
+| Filter | `list_cyberdef_tickets {status, severity, awsAccountId, q, createdByMe}` | a page; `size` above 200 is clamped to 200 |
+| Retire | `set_cyberdef_ticket_status {toStatus: "CLOSED", comment, expectedVersion}` | `status: CLOSED`, `closedAt` set |
+| Verify | `get_cyberdef_ticket` again | still readable, history keeps the change |
+| Conflict | the same close with an old `expectedVersion` | error starting `VERSION_CONFLICT`; nothing changed |
+
+Behaviour worth knowing before you write a test against it:
+
+- A caller without `CYBERDEF`/`ADMIN` is refused by the MCP permission layer (`No permission for
+  tool …`) or by the role guard (`FORBIDDEN`). Both refuse; do not assert on one wording.
+- `get_my_security_ticket` for another team's ticket, and for an id that does not exist, answer
+  `NOT_FOUND` alike, and the message carries no title.
+- `get_cyberdef_ticket_updates` withholds events younger than five seconds. A poller that reads
+  right after a write sees nothing yet; wait, then read.
+- A delegated user must be one the key is bound to. The runner's shared test key is bound to the
+  admin, so a driver that acts as fixture users creates its own key listing their ids.
+- `POST /api/user-mappings` maps the **caller's** address and ignores `email`. To map another
+  user's account use `POST /api/user-mappings/bulk`.
+- A non-numeric `id` with no key finds nothing (`NOT_FOUND`) instead of raising `VALIDATION_ERROR`.
+  This is observed, not guaranteed; do not build on it.
+
 ## Tests and samples
 
-| Checked-in file or directory | Purpose |
-|---|---|
-| [`examples/ticket.json`](../scripts/cyberdef/examples/ticket.json) | One finding with an AWS ARN, remediation and a reference link. |
-| [`examples/tickets.json`](../scripts/cyberdef/examples/tickets.json) | Two findings for separate AWS accounts. Due dates use the configured SLA. The same array can be pasted into the browser's bulk import. |
-| [`examples/on-event.sh`](../scripts/cyberdef/examples/on-event.sh) | Reads event JSON from stdin and appends it to `CYBERDEF_EVENT_LOG` or the default state directory's `events.jsonl`. Prints owner actions and suggested follow-ups. |
-| [`cyberdef-scripts-test.sh`](../scripts/test/cyberdef-scripts-test.sh) | Loopback MCP stub checks request construction, overrides, dry runs, batching, cursor handling and errors with fixture credentials. |
-| [Backend ticket tests](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/) | Unit coverage for arguments, input, ARN parsing, routing, submission, access, state transitions and the mailer. [`CyberdefTicketIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/CyberdefTicketIntegrationTest.kt) exercises persistence, mail outbox records, the event cursor and scoped reads. |
-| [`McpDelegationTicketPermissionTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/McpDelegationTicketPermissionTest.kt) | Covers role-to-permission mapping and the MCP key's permission cap. |
-| [`securityTicketLogic.test.ts`](../src/frontend/src/services/securityTicketLogic.test.ts) | Covers form payloads, parsing, previews, field errors, due dates, and JSON/CSV bulk input. |
+| Layer | File | What it proves | Run |
+|---|---|---|---|
+| Unit | [`service/cyberdef/*Test.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/) | arguments, input, ARN parsing, routing, submission, access, workflow, mailer | `./scripts/runbackendtests.sh --tests 'com.secman.service.cyberdef.*'` |
+| Service + database | [`CyberdefTicketIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/CyberdefTicketIntegrationTest.kt) | persistence, outbox, event cursor, scoped reads | same |
+| MCP tools + database | [`CyberdefTicketMcpLifecycleIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/tools/CyberdefTicketMcpLifecycleIntegrationTest.kt) | create, duplicate, dry run, batch, get by id/key/reference, filters, owner scope, close and reopen from both sides, comments on closed tickets, the update feed | `./scripts/runbackendtests.sh --tests 'com.secman.mcp.tools.CyberdefTicket*'` |
+| MCP authorization | [`CyberdefTicketMcpAuthorizationTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/tools/CyberdefTicketMcpAuthorizationTest.kt) | delegation required, non-defenders refused, outsiders get `NOT_FOUND`, stable error codes | same |
+| Contract | [`McpToolPermissionsTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/McpToolPermissionsTest.kt), [`CyberdefTicketControllerContractTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerContractTest.kt) | exactly ten ticket tools, none that deletes, no `@Delete` on the controller | `./scripts/runbackendtests.sh --tests '*McpToolPermissionsTest' --tests '*CyberdefTicketControllerContractTest'` |
+| Role mapping | [`McpDelegationTicketPermissionTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/McpDelegationTicketPermissionTest.kt) | role-to-permission mapping, the key's permission cap | `./scripts/runbackendtests.sh --tests 'com.secman.service.McpDelegationTicketPermissionTest'` |
+| End to end | [`test-e2e-mcp-cyberdef-ticket-lifecycle.sh`](../scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh) | create, query and retire over real JSON-RPC on a disposable stack, 41 assertions; skill `/mcp-cyberdef-ticket-lifecycle` | `caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh` |
+| Shell clients | [`cyberdef-scripts-test.sh`](../scripts/test/cyberdef-scripts-test.sh) | request construction, overrides, dry runs, batching, cursor, error codes, `--secrets aws`, the smoke check; loopback stub, no stack | `./scripts/test/cyberdef-scripts-test.sh` |
+| Credentials | [`mcp-credentials-test.sh`](../scripts/test/mcp-credentials-test.sh) | pass and AWS resolution, precedence, loop guard, no secret in argv or messages | `./scripts/test/mcp-credentials-test.sh` |
+| Live host | [`ticket-smoke.sh`](../scripts/cyberdef/ticket-smoke.sh) | tool list, no delete tool, list, dry-run create and status preview; read-only | `./scripts/cyberdef/ticket-smoke.sh --account 123456789012` |
+| Frontend | [`securityTicketLogic.test.ts`](../src/frontend/src/services/securityTicketLogic.test.ts) | form payloads, parsing, previews, field errors, due dates, bulk input | see below |
+
+Samples: [`examples/ticket.json`](../scripts/cyberdef/examples/ticket.json) (one finding with an
+ARN, remediation and a reference), [`examples/tickets.json`](../scripts/cyberdef/examples/tickets.json)
+(two findings for separate accounts; the array also pastes into the browser's bulk import) and
+[`examples/on-event.sh`](../scripts/cyberdef/examples/on-event.sh) (an event handler to adapt).
+Credentials for the scripts, including AWS Secrets Manager, are in [MCP test scripts](MCP_TEST_SCRIPTS.md).
 
 Run the shell self-test with `bash`, `curl`, `jq` and `python3` available. It also runs
 ShellCheck when installed. Use the [isolated backend wrapper](../scripts/runbackendtests.sh)
