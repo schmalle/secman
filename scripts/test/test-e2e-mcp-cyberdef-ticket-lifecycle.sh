@@ -32,7 +32,8 @@ source "$SCRIPT_DIR/lib/mcp-rpc.sh"
 unset SECMAN_MCP_KEY
 
 TAG="$(openssl rand -hex 4)"
-PASSWORD="E2eTkt!$(openssl rand -hex 8)"
+PASSWORD_SUFFIX="$(openssl rand -hex 8)"
+PASSWORD="E2eTkt!${PASSWORD_SUFFIX}"   # generated per run; never stored
 DEFENCE="cd-$TAG@e2e.test"; OWNER="own-$TAG@e2e.test"; OUTSIDER="out-$TAG@e2e.test"
 ACCOUNT="$(printf '1%011d' $(( (RANDOM << 15) | RANDOM )))"
 UNROUTABLE="000000000000"

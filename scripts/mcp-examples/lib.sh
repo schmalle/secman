@@ -7,12 +7,21 @@
 #   SECMAN_MCP_USER_EMAIL  email of the assigned user the key delegates to
 #   SECMAN_INSECURE=1      optional: skip TLS verification (self-signed hosts only)
 #
+#   SECMAN_SECRET_BACKEND=aws  optional: read the three values above from AWS Secrets Manager
+#                          (secret SECMAN_AWS_SECRET_ID, default secman/dev; keys SECMAN_HOST,
+#                          SECMAN_MCP_KEY, SECMAN_MCP_USER_EMAIL) instead of the environment
+#
 # The key never appears on a command line; it is passed to curl via a
 # mode-600 temporary header file.
 
 for _bin in curl jq; do
   command -v "$_bin" >/dev/null || { echo "$_bin is required" >&2; exit 2; }
 done
+if [[ "${SECMAN_SECRET_BACKEND:-}" == "aws" ]]; then
+  # shellcheck source=../lib/mcp-credentials.sh
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/mcp-credentials.sh"
+  secman_mcp_ensure_credentials "$0" "SECMAN_HOST SECMAN_MCP_KEY SECMAN_MCP_USER_EMAIL"
+fi
 : "${SECMAN_HOST:?SECMAN_HOST is not set}"
 : "${SECMAN_MCP_KEY:?SECMAN_MCP_KEY is not set}"
 : "${SECMAN_MCP_USER_EMAIL:?SECMAN_MCP_USER_EMAIL is not set}"

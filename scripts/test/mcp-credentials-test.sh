@@ -101,6 +101,20 @@ run_probe -- --secrets
 run_probe STUB_PASS_SETS=0 -- --secrets pass
 [[ $RC == 1 && "$(calls pass-cli)" == 1 ]] && pass "the re-exec loop guard stops after one attempt" || fail "loop guard ($RC, $(calls pass-cli) calls): $OUT"
 
+# mcp-examples: environment-variable form. Nothing listens on the loopback address, so a run that
+# got past credential resolution fails at the HTTP call, not at "is not set".
+mkdir -p "$WORK/repo/scripts/mcp-examples"
+cp "$REPO_ROOT/scripts/mcp-examples/lib.sh" "$REPO_ROOT/scripts/mcp-examples/get-assets.sh" "$WORK/repo/scripts/mcp-examples/"
+printf '{"SECMAN_HOST":"http://127.0.0.1:9","SECMAN_MCP_KEY":"%s","SECMAN_MCP_USER_EMAIL":"me@example.test"}' "$KEY" > "$WORK/secret-sample.json"
+sample() { RC=0; OUT="$(env -u SECMAN_HOST -u SECMAN_MCP_KEY -u SECMAN_MCP_USER_EMAIL SECMAN_SECRET_BACKEND=aws \
+    STUB_AWS_SECRET="$1" "$WORK/repo/scripts/mcp-examples/get-assets.sh" 2>&1)" || RC=$?; }
+sample "$WORK/secret-sample.json"
+[[ $RC != 0 && "$OUT" == *"initialize failed"* && "$OUT" != *"is not set"* ]] \
+    && pass "mcp-examples: SECMAN_SECRET_BACKEND=aws resolves the three values" || fail "sample did not resolve credentials ($RC): $OUT"
+sample "$WORK/secret-no-email.json"
+[[ $RC == 1 && "$OUT" == *"SECMAN_MCP_USER_EMAIL"* && "$OUT" != *"$KEY"* ]] \
+    && pass "mcp-examples: a missing secret key is named, its value is not" || fail "missing key not named ($RC): $OUT"
+
 if grep -q -- "$KEY" "$STUB_LOG"; then fail "the API key reached a command line"; else pass "the API key never appears in a stub's argv"; fi
 
 (( failures == 0 )) && { echo "all mcp-credentials checks passed"; exit 0; }

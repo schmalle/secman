@@ -36,6 +36,7 @@ Delivery:
   --allow-unrouted       create the ticket even if nobody is allocated to the account
   --dry-run              let SecMan validate and resolve recipients; store and send nothing
   --print-request        print the MCP request and exit; no network, no credentials needed
+  --secrets              pass|aws: where missing credentials come from (default pass)
   --as EMAIL             delegated user (default: SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL)
   -h, --help
 

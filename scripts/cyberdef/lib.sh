@@ -7,6 +7,8 @@
 #   SECMAN_CYBERDEF_EMAIL  delegated user (must hold CYBERDEF or ADMIN for the
 #                          defender scripts); falls back to SECMAN_ADMIN_EMAIL
 #   SECMAN_INSECURE=true   skip TLS verification (local development only)
+#   --secrets pass|aws     where missing credentials come from (default pass); also
+#                          SECMAN_SECRET_BACKEND. aws reads secret SECMAN_AWS_SECRET_ID (secman/dev).
 #
 # Exit codes used by every script:
 #   0 success   1 runtime or MCP error   2 usage error   3 ticket(s) rejected
@@ -17,6 +19,12 @@ CYBERDEF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CYBERDEF_DIR/../.." && pwd)"
 PRINT_REQUEST=false
 DELEGATE_EMAIL=""
+
+# Every script sources this file straight after capturing its arguments, so `$@` here is the
+# caller's. Strip --secrets once for all of them; the caller's own parser never sees it.
+source "$REPO_ROOT/scripts/lib/mcp-credentials.sh"
+secman_mcp_split_args "$@"
+set -- ${SECMAN_MCP_ARGS[@]+"${SECMAN_MCP_ARGS[@]}"}
 
 die() { echo "$*" >&2; exit 1; }
 usage_error() { echo "$*" >&2; exit 2; }
@@ -29,20 +37,14 @@ require_tools() {
     done
 }
 
-# Re-executes the calling script under `pass-cli run` when credentials are missing.
-# Printing a request needs no credentials, so it never re-executes.
+# Fetches credentials when they are missing: from Proton Pass (default) or AWS Secrets Manager.
+# Printing a request needs no credentials, so it never fetches. The backend comes from
+# `--secrets pass|aws` or SECMAN_SECRET_BACKEND; see scripts/lib/mcp-credentials.sh.
 # Usage: ensure_credentials "$SCRIPT_PATH" "${ORIGINAL_ARGS[@]}"
 ensure_credentials() {
-    local script="$1"; shift
+    local script="$1"
     [[ "$PRINT_REQUEST" == true ]] && return 0
-    if [[ -n "${SECMAN_BACKEND_URL:-}" && -n "${SECMAN_MCP_KEY:-}" ]]; then
-        return 0
-    fi
-    [[ -z "${CYBERDEF_PASS_REEXEC:-}" ]] || die "SECMAN_BACKEND_URL and SECMAN_MCP_KEY are still unset after pass-cli"
-    command -v pass-cli >/dev/null || die "Set SECMAN_BACKEND_URL and SECMAN_MCP_KEY, or install pass-cli"
-    [[ -f "$REPO_ROOT/secmanpp.env" ]] || die "Missing Proton Pass environment file: $REPO_ROOT/secmanpp.env"
-    export CYBERDEF_PASS_REEXEC=1
-    exec pass-cli run --env-file "$REPO_ROOT/secmanpp.env" -- "$script" "$@"
+    secman_mcp_ensure_credentials "$script" "SECMAN_BACKEND_URL SECMAN_MCP_KEY"
 }
 
 # Who the MCP call acts as: --as wins, then SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL.

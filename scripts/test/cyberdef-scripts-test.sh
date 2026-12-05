@@ -154,6 +154,32 @@ expect "owners use the owner tool as themselves" \
            and .body.params.arguments.toStatus == "OPEN"' <<<"$(last_request)"
 expect "owners must comment when closing" test "$(exit_code "$DIR/my-tickets.sh" close --id 7)" = 2
 
+# --- credentials from AWS Secrets Manager (--secrets aws) ---------------------------------
+# A stub `aws` serves the secret. HOME is moved so aws-secrets.sh finds the stub first on its PATH.
+AWS_HOME="$WORK/awshome"
+mkdir -p "$AWS_HOME/.local/bin"
+printf '#!/usr/bin/env bash\ncat "%s"\n' "$WORK/aws-secret.json" >"$AWS_HOME/.local/bin/aws"
+chmod +x "$AWS_HOME/.local/bin/aws"
+jq -n --arg url "$SECMAN_BACKEND_URL" '{SECMAN_BACKEND_BASE_URL:$url, SECMAN_MCP_KEY:"aws-key-not-a-secret",
+    SECMAN_ADMIN_EMAIL:"soc-aws@example.test"}' >"$WORK/aws-secret.json"
+without_credentials() { env -u SECMAN_BACKEND_URL -u SECMAN_MCP_KEY -u SECMAN_CYBERDEF_EMAIL -u SECMAN_ADMIN_EMAIL \
+    HOME="$AWS_HOME" PATH="$AWS_HOME/.local/bin:$PATH" "$@"; }
+out="$(without_credentials "$DIR/send-ticket.sh" --secrets aws --file "$DIR/examples/ticket.json" --dry-run)"
+expect "--secrets aws sends the request with the secret's key and delegated user"     jq -e '.key == "aws-key-not-a-secret" and .user == "soc-aws@example.test"
+           and .body.params.arguments.delivery.dryRun == true' <<<"$(last_request)"
+expect "--secrets aws leaves the ticket result intact" jq -e '.outcome == "WOULD_CREATE"' <<<"$out"
+without_credentials "$DIR/ticket-status.sh" --secrets aws list --status OPEN >/dev/null
+expect "--secrets works for the other scripts too" \
+    jq -e '.body.params.name == "list_cyberdef_tickets"' <<<"$(last_request)"
+jq 'del(.SECMAN_MCP_KEY)' "$WORK/aws-secret.json" >"$WORK/aws-secret-nokey.json"
+printf '#!/usr/bin/env bash\ncat "%s"\n' "$WORK/aws-secret-nokey.json" >"$AWS_HOME/.local/bin/aws"
+before="$(wc -l <"$WORK/requests.jsonl" | tr -d ' ')"
+expect "a secret without the key exits 1" \
+    test "$(exit_code without_credentials "$DIR/send-ticket.sh" --secrets aws --file "$DIR/examples/ticket.json")" = 1
+expect "and names the missing secret key" grep -q "SECMAN_MCP_KEY" "$WORK/err"
+expect "and sends nothing" test "$(wc -l <"$WORK/requests.jsonl" | tr -d ' ')" = "$before"
+expect "an unknown backend is a usage error" test "$(exit_code "$DIR/send-ticket.sh" --secrets vault --file "$DIR/examples/ticket.json")" = 2
+
 # --- static checks -----------------------------------------------------------------------
 for script in "$DIR"/*.sh "$DIR"/examples/*.sh; do
     expect "bash -n $(basename "$script")" bash -n "$script"

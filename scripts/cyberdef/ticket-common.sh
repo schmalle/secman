@@ -21,6 +21,7 @@ Options for close/reopen:
 
 Common:
   --print-request         print the MCP request and exit; no network, no credentials needed
+  --secrets               pass|aws: where missing credentials come from (default pass)
   --as EMAIL              delegated user (default: SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL)
   -h, --help
 
