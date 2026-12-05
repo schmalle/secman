@@ -90,23 +90,40 @@ print_request() {
         '{method:"POST",url:$url,headers:{"X-MCP-API-Key":"***","X-MCP-User-Email":$user},body:$body}'
 }
 
-# Calls one MCP tool and prints its JSON result on stdout.
-# On a tool error it prints "<tool>: <CODE>: <message>" to stderr and returns 1.
-mcp_call() {
-    local tool="$1" arguments="$2" request response email
-    [[ "$PRINT_REQUEST" != true ]] || die "internal: mcp_call in --print-request mode"
-    request="$(mcp_request "$tool" "$arguments")"
-    email="$(delegate_email)"
-    local tls=()
+# Posts one JSON-RPC body (stdin) to /mcp as the delegated user and prints the response.
+# The key reaches curl through a process-substitution header file, never on argv.
+mcp_post() {
+    local email="$1" tls=()
     case "$(printf '%s' "${SECMAN_INSECURE:-false}" | tr '[:upper:]' '[:lower:]')" in
         true|1|yes) tls=(-k) ;;
     esac
-    # The key is handed to curl through a process-substitution header file, never on argv.
-    response="$(printf '%s' "$request" | curl "${tls[@]}" -sS --fail-with-body -X POST "${SECMAN_BACKEND_URL%/}/mcp" \
+    curl ${tls[@]+"${tls[@]}"} -sS --fail-with-body -X POST "${SECMAN_BACKEND_URL%/}/mcp" \
         -H 'Content-Type: application/json' \
         -H @<(printf 'X-MCP-API-Key: %s\n' "$SECMAN_MCP_KEY") \
         -H "X-MCP-User-Email: ${email}" \
-        --data-binary @-)" || { echo "${tool}: HTTP request failed" >&2; return 1; }
+        --data-binary @-
+}
+
+# Prints the names of the tools the delegated user may call, one per line.
+mcp_list_tools() {
+    local response
+    response="$(printf '%s' '{"jsonrpc":"2.0","id":"cyberdef-tools","method":"tools/list","params":{}}' \
+        | mcp_post "$(delegate_email)")" || { echo "tools/list: HTTP request failed" >&2; return 1; }
+    printf '%s' "$response" | jq -er '.result.tools | map(.name) | .[]' 2>/dev/null || {
+        printf '%s' "$response" | jq -r '"tools/list: \(.error.message // "unexpected response")"' >&2 \
+            || echo "tools/list: unreadable response" >&2
+        return 1
+    }
+}
+
+# Calls one MCP tool and prints its JSON result on stdout.
+# On a tool error it prints "<tool>: <CODE>: <message>" to stderr and returns 1.
+mcp_call() {
+    local tool="$1" arguments="$2" request response
+    [[ "$PRINT_REQUEST" != true ]] || die "internal: mcp_call in --print-request mode"
+    request="$(mcp_request "$tool" "$arguments")"
+    response="$(printf '%s' "$request" | mcp_post "$(delegate_email)")" \
+        || { echo "${tool}: HTTP request failed" >&2; return 1; }
     if ! printf '%s' "$response" | jq -e '.error == null and .result.isError != true' >/dev/null 2>&1; then
         # Ticket tools lead the message with their stable code, e.g. "VERSION_CONFLICT: ...".
         printf '%s' "$response" | jq -r --arg tool "$tool" \

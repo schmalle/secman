@@ -20,7 +20,7 @@ for tool in curl jq python3; do command -v "$tool" >/dev/null || { echo "skip: $
 
 # --- stub MCP server -----------------------------------------------------------------
 cat >"$WORK/stub.py" <<'PY'
-import json, sys
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG = sys.argv[1]
@@ -53,6 +53,12 @@ def tool_result(name, args):
         return {"events": page, "nextCursor": last, "hasMore": any(e["id"] > last for e in EVENTS)}
     if name == "set_cyberdef_ticket_status" and args.get("expectedVersion") == 99:
         return None
+    if name == "list_cyberdef_tickets":
+        return {"content": [{"id": 7, "ticketKey": "CD-2026-000007", "status": "OPEN", "version": 3}], "totalElements": 1}
+    if name == "get_cyberdef_ticket":
+        return {"ticket": {"id": 7, "ticketKey": args.get("ticketKey", "CD-2026-000007"), "status": "OPEN", "version": 3}}
+    if name == "set_cyberdef_ticket_status" and args.get("dryRun"):
+        return {"ticketId": args["id"], "wouldNotify": ["owner@example.test"], "dryRun": True}
     return {"echo": args}
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,6 +68,17 @@ class Handler(BaseHTTPRequestHandler):
         with open(LOG, "a") as f:
             f.write(json.dumps({"key": self.headers.get("X-MCP-API-Key"), "user": self.headers.get("X-MCP-User-Email"),
                                 "body": body}) + "\n")
+        if body.get("method") == "tools/list":
+            names = ["create_cyberdef_ticket", "create_cyberdef_tickets", "list_cyberdef_tickets", "get_cyberdef_ticket",
+                     "get_cyberdef_ticket_updates", "set_cyberdef_ticket_status", "add_cyberdef_ticket_comment",
+                     "list_my_security_tickets", "get_my_security_ticket", "update_my_security_ticket_status"]
+            if os.path.exists(LOG + ".extra-tool"):
+                names.append(open(LOG + ".extra-tool").read().strip())
+            reply = {"jsonrpc": "2.0", "id": body["id"], "result": {"tools": [{"name": n} for n in names]}}
+            data = json.dumps(reply).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            return
         name, args = body["params"]["name"], body["params"]["arguments"]
         result = tool_result(name, args)
         if result is None:
@@ -153,6 +170,26 @@ expect "owners use the owner tool as themselves" \
     jq -e '.user == "owner@example.test" and .body.params.name == "update_my_security_ticket_status"
            and .body.params.arguments.toStatus == "OPEN"' <<<"$(last_request)"
 expect "owners must comment when closing" test "$(exit_code "$DIR/my-tickets.sh" close --id 7)" = 2
+
+# --- ticket-smoke: read-only against any host ----------------------------------------------
+: >"$WORK/requests.jsonl"
+expect "smoke passes against the stub" test "$(exit_code "$DIR/ticket-smoke.sh" --account 123456789012)" = 0
+expect "smoke reports no failed check" bash -c "! grep -q FAIL '$WORK/out'"
+expect "smoke performed the create, get and status checks" jq -e -s '
+    ([.[].body.params.name] | contains(["list_cyberdef_tickets","create_cyberdef_ticket","get_cyberdef_ticket","set_cyberdef_ticket_status"]))' \
+    "$WORK/requests.jsonl"
+expect "every write the smoke check sent is a dry run" jq -e -s '
+    [.[] | select(.body.params.name == "create_cyberdef_ticket" or .body.params.name == "set_cyberdef_ticket_status")
+         | ((.body.params.arguments.delivery.dryRun // .body.params.arguments.dryRun) == true)] | (length > 0 and all)' \
+    "$WORK/requests.jsonl"
+expect "smoke never posts a comment or a batch" bash -c "! grep -qE 'add_cyberdef_ticket_comment|create_cyberdef_tickets' '$WORK/requests.jsonl'"
+expect "smoke without --account skips the create check and passes" test "$(exit_code "$DIR/ticket-smoke.sh")" = 0
+expect "smoke --print-request needs no credentials" \
+    test "$(exit_code env -u SECMAN_BACKEND_URL -u SECMAN_MCP_KEY "$DIR/ticket-smoke.sh" --print-request --account 123456789012)" = 0
+echo delete_cyberdef_ticket >"$WORK/requests.jsonl.extra-tool"
+expect "smoke fails with exit 3 when a ticket delete tool is exposed" test "$(exit_code "$DIR/ticket-smoke.sh")" = 3
+expect "and names the tool" grep -q delete_cyberdef_ticket "$WORK/out"
+rm -f "$WORK/requests.jsonl.extra-tool"
 
 # --- credentials from AWS Secrets Manager (--secrets aws) ---------------------------------
 # A stub `aws` serves the secret. HOME is moved so aws-secrets.sh finds the stub first on its PATH.
