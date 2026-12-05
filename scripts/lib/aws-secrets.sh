@@ -142,6 +142,9 @@ secman_aws_export_envfile() {
   secman_aws_export SECMAN_ADMIN_NAME             SECMAN_ADMIN_NAME
   secman_aws_export SECMAN_ADMIN_PASS             SECMAN_ADMIN_PASS
   secman_aws_export SECMAN_ADMIN_EMAIL            SECMAN_ADMIN_EMAIL
+  # Optional: the user an MCP key delegates to. Scripts fall back to SECMAN_ADMIN_EMAIL.
+  secman_aws_export SECMAN_CYBERDEF_EMAIL         SECMAN_CYBERDEF_EMAIL
+  secman_aws_export SECMAN_MCP_USER_EMAIL         SECMAN_MCP_USER_EMAIL
   secman_aws_export SECMAN_USER_NAME              SECMAN_USER_NAME
   secman_aws_export SECMAN_USER_PASS              SECMAN_USER_PASS
 
