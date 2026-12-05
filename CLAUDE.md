@@ -14,7 +14,7 @@ Security requirement, vulnerability and risk management platform.
 
 ## Roles (RBAC)
 
-`USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA`, `CYBERDEF`. BETA is additive feature eligibility only; ADMIN and SECCHAMPION are implicitly eligible. CYBERDEF submits and tracks account tickets and grants no asset or vulnerability visibility of its own (`docs/CYBERDEF_TICKETS.md`). Existing object scopes still apply.
+`USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA`, `CYBERDEF`, `DPMANAGER`. BETA is additive feature eligibility only; ADMIN and SECCHAMPION are implicitly eligible. CYBERDEF submits and tracks account tickets and grants no asset or vulnerability visibility of its own (`docs/CYBERDEF_TICKETS.md`). DPMANAGER is assignable only and grants no permissions yet. Existing object scopes still apply.
 
 ## Tooling Conventions (canonical, do not deviate)
 

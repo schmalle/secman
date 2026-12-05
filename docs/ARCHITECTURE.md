@@ -102,7 +102,7 @@ aws_account_sharing, identity_providers, oauth_states, maintenance_banners, app_
 
 ## Access control
 
-Roles: `USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA` (additive feature eligibility), `CYBERDEF` (account-ticket submission and tracking only).
+Roles: `USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA` (additive feature eligibility), `CYBERDEF` (account-ticket submission and tracking only), `DPMANAGER` (data protection manager; assignable, grants no rights yet).
 
 Asset access (any of):
 1. ADMIN **or SECCHAMPION** role (universal access)
