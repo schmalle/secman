@@ -12,6 +12,7 @@ mcp/package-lock.json
 # Build outputs
 build/
 dist/
+specs/
 out/
 output/
 .kotlin/
