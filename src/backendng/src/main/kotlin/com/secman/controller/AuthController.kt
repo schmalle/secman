@@ -113,7 +113,6 @@ open class AuthController(
      */
     private fun clientAddress(request: HttpRequest<*>): String {
         val forwarded = request.headers.get("X-Forwarded-For")?.takeIf { it.length <= 256 }
-        logger.warn("DBGXFF fwd={} peer={} trusted={}", forwarded, request.remoteAddress.address, trustedProxyResolver.isTrusted(request.remoteAddress.address))
         return trustedProxyResolver.resolveClientAddress(request.remoteAddress.address, forwarded)
     }
 

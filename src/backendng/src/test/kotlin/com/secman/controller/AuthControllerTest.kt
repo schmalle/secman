@@ -158,6 +158,7 @@ class AuthControllerTest : BaseIntegrationTest() {
         }
     }
 
+    /** Client addresses are simulated with X-Forwarded-For, which the loopback test peer is trusted to set. */
     @Nested
     @DisplayName("Login Rate Limit Tests")
     inner class LoginRateLimitTests {
@@ -210,15 +211,15 @@ class AuthControllerTest : BaseIntegrationTest() {
 
         @Test
         fun `successful login does not reset the address budget`() = withUsers(9) { users ->
-            val ip = "198.51.100.30"
+            val clientIp = "198.51.100.30"
             val sprayed = users.take(8)
             repeat(29) { i ->
-                assertThat(attempt(sprayed[i % 8].username, "wrong-password", ip)).isEqualTo(HttpStatus.UNAUTHORIZED)
+                assertThat(attempt(sprayed[i % 8].username, "wrong-password", clientIp)).isEqualTo(HttpStatus.UNAUTHORIZED)
             }
             val own = users.last()
-            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, ip)).isEqualTo(HttpStatus.OK)
-            assertThat(attempt(sprayed[0].username, "wrong-password", ip)).isEqualTo(HttpStatus.UNAUTHORIZED)
-            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, ip)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, clientIp)).isEqualTo(HttpStatus.OK)
+            assertThat(attempt(sprayed[0].username, "wrong-password", clientIp)).isEqualTo(HttpStatus.UNAUTHORIZED)
+            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, clientIp)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
         }
     }
 
