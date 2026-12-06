@@ -1,0 +1,46 @@
+{
+  "mode": "pqc",
+  "targetUrl": "https://www.example.com/",
+  "awsAccountNumber": null,
+  "runKey": "secman-web-check-direct-v1:0000000000000000000000000000000000000000000000000000000000000000",
+  "status": "SUCCESS",
+  "completeCoverage": true,
+  "startedAt": "2026-12-06T10:00:00Z",
+  "completedAt": "2026-12-06T10:00:05Z",
+  "metadataJson": "{\"profile\":\"pqc-only\"}",
+  "findings": [
+    {
+      "externalId": "WEB-TLS-PQC-KEX-MISSING:https://www.example.com/",
+      "legacyIds": [],
+      "severity": "MEDIUM",
+      "title": "TLS key exchange is not post-quantum ready",
+      "description": "The server negotiated TLS 1.3 without a hybrid ML-KEM group.",
+      "recommendation": "Enable X25519MLKEM768 in the TLS terminator.",
+      "evidence": "hybrid ML-KEM groups rejected (handshake_failure) [203.0.113.10]",
+      "filePath": null,
+      "lineRange": null,
+      "url": "https://www.example.com/",
+      "confidence": 0.9,
+      "engine": "secman-web-check",
+      "model": null,
+      "commitSha": null,
+      "issueUrl": null,
+      "fixPrUrl": null,
+      "attachments": []
+    }
+  ],
+  "inventory": null,
+  "pqc": {
+    "endpoint": "https://www.example.com:443/",
+    "status": "CLASSICAL_ONLY",
+    "ip": "203.0.113.10",
+    "tls13": true,
+    "pqGroup": null,
+    "preferredGroup": "x25519",
+    "draftKyber": false,
+    "reason": "hybrid ML-KEM groups rejected (handshake_failure)",
+    "certificateKey": "RSA-2048",
+    "certificateSignature": "sha256WithRSAEncryption",
+    "certificateQuantumVulnerable": true
+  }
+}

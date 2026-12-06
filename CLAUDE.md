@@ -99,7 +99,8 @@ See `docs/AUTHORIZATION_REWORK.md` for assessment assignments, contribution hist
 | Chat Notifications | `GET /api/notification-events` (event catalogue); `GET/PUT /api/slack/settings`, `POST .../test`; `GET/PUT /api/telegram/settings`, `POST .../test` (self-scoped); `GET/PUT /api/slack/config`, `POST .../test`, `GET/PUT /api/telegram/config` (ADMIN) | mixed |
 | CLI | `POST /api/vulnerabilities/cli-add` (ADMIN/VULN; auto-creates asset) | ADMIN/VULN |
 | Overdue Notifications | `GET /api/overdue-notifications/users?email=&days=` (`show-notified-users`), `POST /api/overdue-notifications/send` (`notify-users-overdue`); workgroup paths only — `docs/OVERDUE_NOTIFICATIONS.md` | ADMIN |
-| Integrations | `/api/integrations/v1`: `GET /summary`, `/findings[/{id}[/attachments/{attachmentId}]]`, `/runs[/{id}]` (asset-scoped); web inventory `GET /web-exposure/summary`, `/web-exposures`, `/web-components` (ADMIN/VULN/SECCHAMPION, asset-scoped); `POST /runs` (assigned service user + asset access); `/scanners` configuration and target binding (ADMIN). MCP mirrors subject/run, findings, exposure, and component reads; `docs/INTEGRATION_RESULTS.md` | mixed |
+| Integrations | `/api/integrations/v1`: `GET /summary`, `/findings[/{id}[/attachments/{attachmentId}]]`, `/runs[/{id}]` (asset-scoped); web inventory `GET /web-exposure/summary`, `/web-exposures`, `/web-components` (ADMIN/VULN/SECCHAMPION, asset-scoped); `POST /runs` (assigned service user + asset access; rejects system scanners); `POST /direct-runs` (ADMIN/VULN, no scanner registration: `mode` picks an internal system scanner, the `targetUrl` host resolves to one accessible asset, ADMIN auto-creates a missing one, 404 for others, 409 when ambiguous; `docs/contracts/integration-direct-run-v1.json`); `/scanners` configuration and target binding (ADMIN). MCP mirrors subject/run, findings, exposure, and component reads; `docs/INTEGRATION_RESULTS.md` | mixed |
+| PQC readiness | `GET /api/pqc/summary`, `GET /api/pqc/observations?page&size&status&search` (ADMIN/VULN/SECCHAMPION, stored-record asset scope, paged at the query). Latest post-quantum TLS observation per asset endpoint from the optional `pqc` block of `WEB_SECURITY` runs; statuses `PQ_PREFERRED`, `PQ_SUPPORTED`, `CLASSICAL_ONLY`, `NO_TLS13`, `INCONCLUSIVE`; asset deletion removes the rows — `docs/INTEGRATION_RESULTS.md` | ADMIN/VULN/SECCHAMPION |
 | AI Buddy | `GET /api/ai-buddy/capabilities`; `POST /api/ai-buddy/assets/{assetId}/jobs`; `GET .../{jobId}` and `.../{jobId}/report`; `DELETE .../{jobId}`. Authenticated entry points; live BETA eligibility, job ownership, and asset access are enforced in the service. Setup preflight is `POST /api/translation-config/ai-buddy/setup` (ADMIN). See `docs/AI_BUDDY.md` | mixed |
 | Account Onboarding | `GET/POST/PUT/DELETE /api/account-onboarding/questions[/{id}[/choices[/{cid}]]]`, `.../rules[/{id}]`, `GET .../rules/{coverage,matrix}`, `POST .../rules/preview`, `POST .../simulate` (ADMIN/SECCHAMPION); public single-use token `GET/POST /api/public/account-onboarding/{token}` | ADMIN/SECCHAMPION + public |
 | Welcome email test | `POST /api/account-onboarding/welcome-test` (`recipient`, `accountIds`): one sample, no import or production notification writes | ADMIN |
@@ -310,7 +311,7 @@ Always rediscover the surface; a written list means a newly added call gets chec
 ```bash
 grep -rnE '/api/|"/mcp"|X-MCP-User-Email' extensions --include='*.py' --exclude-dir=.venv
 ```
-As of 2026-09-30: legacy calls remain `POST /api/auth/login`, `POST /api/vulnerabilities/cli-add`, `PUT /api/assets/import`, and `POST /api/scan/upload-nmap`. Version 1 uses `GET /api/integrations/v1/scanners/{id}/subjects` and `POST /api/integrations/v1/runs`; see `docs/INTEGRATION_RESULTS.md`.
+As of 2026-12-06: legacy calls remain `POST /api/auth/login`, `POST /api/vulnerabilities/cli-add`, `PUT /api/assets/import`, and `POST /api/scan/upload-nmap`. Version 1 uses `GET /api/integrations/v1/scanners/{id}/subjects`, `POST /api/integrations/v1/runs` and `POST /api/integrations/v1/direct-runs` (web checker, no scanner registration); see `docs/INTEGRATION_RESULTS.md`.
 
 When you change any of those endpoints, verify all five dimensions against the client: **path, HTTP method, request field names, response fields the client reads, and `@Secured` roles / required headers**. Field names matter most — Jackson drops unknown keys without error, so a rename makes the client "succeed" while sending nothing. Update the client's `tests/` too; a test asserting the old shape is drift.
 
@@ -347,14 +348,14 @@ Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`,
 
 ---
 
-*Last updated: 2026-12-05*
+*Last updated: 2026-12-06*
 
 ## Recent Changes
 
 Summaries of the three newest only. Every entry is written **verbatim** to `docs/CHANGELOG.md` when it happens — grep there for the full detail.
 
+- **Direct web-check import and PQC readiness (2026-12-06)** — `POST /api/integrations/v1/direct-runs` (`ADMIN`/`VULN`) imports web-check results without registering a scanner: `mode` (`security`, `security-extended`, `visual`, `pqc`) selects an internal system scanner (`integration_scanner.system_key`, V314), the host of `targetUrl` is matched to an accessible asset (optionally narrowed by `awsAccountNumber`; 409 when ambiguous, 404 for non-ADMIN when none) and ADMIN callers auto-create a missing asset like `cli-add`. `POST /runs` now rejects system scanners; a disabled system scanner rejects direct runs. An optional additive `pqc` block on `WEB_SECURITY` runs upserts the latest post-quantum TLS observation per `(asset, host, port)` into `pqc_observation` (newer `completedAt` wins), read through `GET /api/pqc/{summary,observations}` (`ADMIN`/`VULN`/`SECCHAMPION`, asset-scoped, paged at the query). Asset deletion removes the rows. Fixture `docs/contracts/integration-direct-run-v1.json`. See `docs/INTEGRATION_RESULTS.md`.
+
 - **Dependency refresh (2026-12-05)** — Kotlin 2.5.0, Micronaut 5.2.9 (application plugin 5.1.0), KSP 2.3.15, Gradle 9.9.3, Micronaut Security 5.5.4, AWS SDK 2.60.0, mockk 1.14.13, webauthn4j 0.32.1; frontend Astro 7.4.14, axios 1.22.0, DOMPurify 3.5.1, react-chartjs-2 6.0.0, ESLint 10.16.0, with `minimatch` 11.0.10 and `cross-spawn` 7.1.2 pinned through npm overrides to clear advisories; `mcp-remote` 0.17.4. Pre-releases (JUnit 6.2.0-M1, AssertJ 4.0.0-M1, OGNL 3.5.0-BETA10, Angus Mail 2.1.0-M1, log4j 3.0.0-beta2) were skipped.
 
 - **DPMANAGER role (2026-12-05)** — assignable only: it grants no permissions, no ticket access and no visibility. Added to `User.Role`, the admin role list and `add_user`; no migration, because the roles column is varchar.
-
-- **Ticket MCP test suite and dual credential backends (2026-12-05)** — creating, querying and retiring (closing) tickets over MCP is covered by tool integration tests, a contract test that pins the ten-tool set and the absence of any delete, and `test-e2e-mcp-cyberdef-ticket-lifecycle.sh` under the isolated runner (`/mcp-cyberdef-ticket-lifecycle`). There is still no ticket deletion. MCP client scripts take `--secrets pass|aws` through `scripts/lib/mcp-credentials.sh`, and `scripts/cyberdef/ticket-smoke.sh` is a read-only check for any host. See `docs/MCP_TEST_SCRIPTS.md` and `docs/CYBERDEF_TICKETS.md`.

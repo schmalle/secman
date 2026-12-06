@@ -34,6 +34,20 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         val COMPONENT_CATEGORIES = setOf("JAVASCRIPT_LIBRARY", "CSS_LIBRARY", "WEB_SERVER")
         val REACHABILITY = setOf("REACHABLE", "UNREACHABLE", "UNKNOWN")
         val EVIDENCE_TYPES = setOf("RESOURCE_URL", "HTTP_HEADER")
+        val PQC_STATUSES = setOf("PQ_PREFERRED", "PQ_SUPPORTED", "CLASSICAL_ONLY", "NO_TLS13", "INCONCLUSIVE")
+        private val GROUP_NAME = Regex("[A-Za-z0-9_]{1,64}")
+        private val IPV4 = Regex("(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}")
+        private val IPV6_CHARS = Regex("[0-9A-Fa-f:.]{2,45}")
+        /** Normalized (lower-case host, port defaulting to 443) key of a validated https endpoint, or null if invalid. */
+        fun pqcEndpointOrNull(value: String): Pair<String, Int>? {
+            if (value.isBlank() || value.length > 2048 || value.any(Char::isISOControl)) return null
+            val uri = try { URI(value) } catch (_: Exception) { return null }
+            val host = uri.host?.lowercase()
+            val port = if (uri.port == -1) 443 else uri.port
+            if (uri.scheme != "https" || host.isNullOrBlank() || host.length > 255 || uri.rawUserInfo != null ||
+                uri.rawQuery != null || uri.rawFragment != null || port !in 1..65535) return null
+            return host to port
+        }
         const val MAX_ATTACHMENT_BYTES = 1024 * 1024
         const val MAX_RUN_BYTES = 5 * MAX_ATTACHMENT_BYTES
     }
@@ -61,18 +75,37 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
             }
         }
         total += request.inventory?.let(::validateInventory) ?: 0
+        request.pqc?.let(::validatePqc)
         check(total <= MAX_RUN_BYTES, "Evidence exceeds 5 MiB")
         // Hash the fixed DTO representation, so HTTP and MCP retries share a digest.
-        val digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(request))
-            .joinToString("") { "%02x".format(it) }
         return ValidatedIntegrationRun(
             request,
-            digest,
+            digest(request),
             mapper.writeValueAsString(request.findings.map { it.copy(attachments = emptyList()) }),
             mapper.writeValueAsString(request.inventory),
             attachments
         )
     }
+
+    /** Replay digest over the fixed DTO representation; direct runs recompute it once the real IDs are known. */
+    fun digest(request: IntegrationRunRequest): String =
+        MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(request))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun validatePqc(pqc: PqcObservationInput) {
+        pqcEndpoint(pqc.endpoint)
+        check(pqc.status in PQC_STATUSES, "Invalid PQC status")
+        pqc.ip?.let { check(it.length <= 45 && (IPV4.matches(it) || validIpv6(it)), "Invalid PQC address") }
+        listOf(pqc.pqGroup, pqc.preferredGroup).forEach { check(it == null || GROUP_NAME.matches(it), "Invalid PQC group") }
+        listOf(pqc.certificateKey, pqc.certificateSignature).forEach {
+            check(it == null || (it.length <= 100 && it.none(Char::isISOControl)), "Invalid PQC certificate field")
+        }
+        check(pqc.reason == null || pqc.reason.length <= 500, "PQC reason exceeds limit")
+    }
+
+    /** Literal-only parse: the character allowlist keeps InetAddress from ever resolving a hostname. */
+    private fun validIpv6(value: String): Boolean = ':' in value && IPV6_CHARS.matches(value) &&
+        try { java.net.InetAddress.getByName(value) is java.net.Inet6Address } catch (_: Exception) { false }
 
     private fun validateInventory(inventory: WebInventoryInput): Long {
         check(inventory.components.size <= 500, "At most 500 components are allowed")
@@ -178,6 +211,8 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         } catch (e: HttpStatusException) { throw e
         } catch (_: Exception) { invalid("Invalid image") }
     }
+
+    private fun pqcEndpoint(value: String): Pair<String, Int> = pqcEndpointOrNull(value) ?: invalid("Invalid PQC endpoint")
 
     private fun parseJson(value: String): com.fasterxml.jackson.databind.JsonNode = try {
         mapper.readerFor(com.fasterxml.jackson.databind.JsonNode::class.java)

@@ -50,6 +50,7 @@ test('grouping the vulnerability rail dropped no destination', () => {
     '/installed-products',
     '/outdated-assets',
     '/vulnerabilities/eol',
+    '/vulnerabilities/pqc',
     '/github-repos',
     '/account-finding-age',
     '/vulnerabilities/exceptions',
@@ -84,4 +85,13 @@ test('the admin rail filters and folds rather than unrolling every entry', () =>
   assert.match(source, /aria-label="Filter admin menu"/);
   // One group open at a time: toggling sets the key, it does not add to a set.
   assert.match(source, /setOpenAdminGroup\(\s*openAdminGroup === group\.key \? null : group\.key,?\s*\)/);
+});
+
+test('PQC readiness is gated to ADMIN, VULN and SECCHAMPION', () => {
+  const source = readFileSync(new URL('./Sidebar.tsx', import.meta.url), 'utf8');
+
+  assert.match(
+    source,
+    /userRoles\.includes\('ADMIN'\) \|\| userRoles\.includes\('VULN'\) \|\| userRoles\.includes\('SECCHAMPION'\)\) && \(\s*<li>\s*<a href="\/vulnerabilities\/pqc"[\s\S]*?bi-shield-lock[\s\S]*?PQC readiness/,
+  );
 });

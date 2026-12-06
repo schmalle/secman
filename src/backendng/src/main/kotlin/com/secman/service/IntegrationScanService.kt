@@ -40,11 +40,12 @@ open class IntegrationRunWriter(
         access.requireAsset(subject.assetId, auth)
     }
 
+    /** Applies one validated snapshot atomically: findings, inventory, PQC observation and subject state. */
     @Transactional
-    open fun apply(validated: ValidatedIntegrationRun, auth: Authentication): IntegrationRunAck {
+    open fun apply(validated: ValidatedIntegrationRun, auth: Authentication, direct: Boolean = false): IntegrationRunAck {
         val request = validated.request
         val scanner = repository.scannerForSubmission(request.scannerId) ?: access.notFound()
-        access.requireWriter(scanner, auth)
+        if (direct) access.requireDirectWriter(scanner, auth) else access.requireWriter(scanner, auth)
         val subject = repository.lock(IntegrationSubject::class.java, request.subjectId) ?: access.notFound()
         if (subject.scannerId != scanner.id) access.notFound()
         access.requireAsset(subject.assetId, auth)
@@ -55,16 +56,8 @@ open class IntegrationRunWriter(
         if (!IntegrationLifecycle.isNewer(request, subject.lastScanAt)) conflict("A newer or simultaneous snapshot already exists")
         // Also serialize adoption across different scanners bound to the same asset.
         val asset = repository.lock(Asset::class.java, subject.assetId) ?: access.notFound()
-        if (request.inventory != null && scanner.source != "WEB_SECURITY")
-            invalid("Component inventory is only accepted from WEB_SECURITY scanners")
-        if (scanner.source == "SOURCE_CODE" && request.completeCoverage)
-            invalid("Source reviews cannot resolve findings by absence")
-        val run = IntegrationRun(scannerId = request.scannerId, subjectId = request.subjectId, runKey = request.runKey,
-            contentDigest = validated.digest, status = request.status, completeCoverage = request.completeCoverage,
-            startedAt = request.startedAt, completedAt = request.completedAt, metadataJson = request.metadataJson,
-            findingsJson = validated.findingsJson, inventoryJson = validated.inventoryJson,
-            accepted = request.findings.size)
-        repository.persist(run)
+        requireSupportedBlocks(scanner, request)
+        val run = newRun(validated).also(repository::persist)
         request.findings.forEachIndexed { index, input ->
             observe(scanner.source, subject, asset, run, input, validated.attachments[index])
         }
@@ -86,20 +79,66 @@ open class IntegrationRunWriter(
             } while (batch.size == 500)
         }
         request.inventory?.let { applyInventory(subject, run, it, request.status) }
+        if (request.status != "FAILED" && request.status != "SKIPPED") request.pqc?.let { applyPqc(asset, run, it) }
         if (request.status == "SUCCESS" &&
             (scanner.source != "WEB_SECURITY" || request.inventory?.exposure?.reachability == "REACHABLE")) {
             asset.recordObservation(LocalDateTime.ofInstant(request.completedAt, ZoneOffset.UTC))
             repository.invalidateCurrentInventoryCaches()
         }
-        subject.lastScanAt = request.completedAt
-        subject.lastStatus = request.status
-        if (request.status == "SUCCESS") subject.lastSuccessfulScanAt = request.completedAt
-        repository.flush()
+        recordSubjectOutcome(subject, request)
         exceptions.recomputeForAsset(asset.id!!)
         log.info("Integration run accepted: actorId={} scannerId={} subjectId={} runId={} accepted={} resolved={} components={} inventoryComplete={}",
             scanner.serviceUserId, scanner.id, subject.id, run.id, run.accepted, run.resolved,
             request.inventory?.components?.size ?: 0, request.inventory?.completeCoverage ?: false)
         return ack(run, false)
+    }
+
+    private fun newRun(validated: ValidatedIntegrationRun): IntegrationRun {
+        val request = validated.request
+        return IntegrationRun(scannerId = request.scannerId, subjectId = request.subjectId, runKey = request.runKey,
+            contentDigest = validated.digest, status = request.status, completeCoverage = request.completeCoverage,
+            startedAt = request.startedAt, completedAt = request.completedAt, metadataJson = request.metadataJson,
+            findingsJson = validated.findingsJson, inventoryJson = validated.inventoryJson,
+            accepted = request.findings.size)
+    }
+
+    private fun recordSubjectOutcome(subject: IntegrationSubject, request: IntegrationRunRequest) {
+        subject.lastScanAt = request.completedAt
+        subject.lastStatus = request.status
+        if (request.status == "SUCCESS") subject.lastSuccessfulScanAt = request.completedAt
+        repository.flush()
+    }
+
+    /** Rejects inventory, PQC or complete-coverage claims that the scanner's source cannot make. */
+    private fun requireSupportedBlocks(scanner: IntegrationScanner, request: IntegrationRunRequest) {
+        if (request.inventory != null && scanner.source != "WEB_SECURITY")
+            invalid("Component inventory is only accepted from WEB_SECURITY scanners")
+        if (request.pqc != null && scanner.source != "WEB_SECURITY")
+            invalid("PQC observations are only accepted from WEB_SECURITY scanners")
+        if (scanner.source == "SOURCE_CODE" && request.completeCoverage)
+            invalid("Source reviews cannot resolve findings by absence")
+    }
+
+    /** Latest observation wins: an older or equal run (e.g. from the other direct mode) never overwrites. */
+    private fun applyPqc(asset: Asset, run: IntegrationRun, input: PqcObservationInput) {
+        val (host, port) = IntegrationRunValidator.pqcEndpointOrNull(input.endpoint) ?: invalid("Invalid PQC endpoint")
+        val stored = repository.pqcObservation(asset.id!!, host, port)
+        if (stored != null && run.completedAt <= stored.observedAt) return
+        val observation = stored ?: PqcObservation(assetId = asset.id!!, host = host, port = port, firstSeenAt = run.completedAt)
+        observation.scannerId = run.scannerId
+        observation.lastRunId = run.id!!
+        observation.status = input.status
+        observation.ipAddress = input.ip
+        observation.tls13 = input.tls13
+        observation.pqGroup = input.pqGroup
+        observation.preferredGroup = input.preferredGroup
+        observation.draftKyber = input.draftKyber
+        observation.reason = input.reason?.filterNot { it.isISOControl() }
+        observation.certificateKey = input.certificateKey
+        observation.certificateSignature = input.certificateSignature
+        observation.certificateQuantumVulnerable = input.certificateQuantumVulnerable
+        observation.observedAt = run.completedAt
+        if (observation.id == null) repository.persist(observation)
     }
 
     private fun applyInventory(

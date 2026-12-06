@@ -65,6 +65,33 @@ class IntegrationRepository(private val em: EntityManager) {
         em.createQuery("FROM WebExposure x WHERE x.subjectId = :subject", WebExposure::class.java)
             .setParameter("subject", subjectId).resultList.singleOrNull()
 
+    fun pqcObservation(assetId: Long, host: String, port: Int): PqcObservation? =
+        em.createQuery("FROM PqcObservation x WHERE x.assetId = :asset AND x.host = :host AND x.port = :port", PqcObservation::class.java)
+            .setParameter("asset", assetId).setParameter("host", host).setParameter("port", port).resultList.singleOrNull()
+
+    fun pqcStatusCounts(unscoped: Boolean, assetIds: Set<Long>): Map<String, Long> = em.createQuery(
+        "SELECT x.status, COUNT(x) FROM PqcObservation x WHERE (:unscoped = true OR x.assetId IN :assets) GROUP BY x.status")
+        .setParameter("unscoped", unscoped).setParameter("assets", assetIds.ifEmpty { setOf(-1L) }).resultList
+        .associate { row -> val values = row as Array<*>; (values[0] as String) to (values[1] as Long) }
+
+    fun pqcVulnerableCertificates(unscoped: Boolean, assetIds: Set<Long>): Long = em.createQuery(
+        "SELECT COUNT(x) FROM PqcObservation x WHERE x.certificateQuantumVulnerable = true AND (:unscoped = true OR x.assetId IN :assets)",
+        Long::class.javaObjectType).setParameter("unscoped", unscoped).setParameter("assets", assetIds.ifEmpty { setOf(-1L) }).singleResult
+
+    fun pqcLastObserved(unscoped: Boolean, assetIds: Set<Long>): Instant? = em.createQuery(
+        "SELECT MAX(x.observedAt) FROM PqcObservation x WHERE (:unscoped = true OR x.assetId IN :assets)", Instant::class.java)
+        .setParameter("unscoped", unscoped).setParameter("assets", assetIds.ifEmpty { setOf(-1L) }).singleResult
+
+    /** Candidate asset IDs by exact (case-insensitive collation) name, optionally narrowed by AWS account; bounded. */
+    fun assetIdsByName(name: String, cloudAccountId: String?): List<Long> = em.createQuery(
+        "SELECT a.id FROM Asset a WHERE a.name = :name AND (:account IS NULL OR a.cloudAccountId = :account) ORDER BY a.id",
+        Long::class.javaObjectType).setParameter("name", name).setParameter("account", cloudAccountId)
+        .setMaxResults(50).resultList
+
+    fun scannerBySystemKey(key: String): IntegrationScanner? = em.createQuery(
+        "FROM IntegrationScanner s WHERE s.systemKey = :key", IntegrationScanner::class.java
+    ).setParameter("key", key).resultList.singleOrNull()
+
     fun webComponent(subjectId: Long, componentKey: String): WebComponent? =
         em.createQuery("FROM WebComponent x WHERE x.subjectId = :subject AND x.componentKey = :key", WebComponent::class.java)
             .setParameter("subject", subjectId).setParameter("key", componentKey).resultList.singleOrNull()

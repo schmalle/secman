@@ -1,5 +1,6 @@
 package com.secman.dto
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.micronaut.serde.annotation.Serdeable
 import java.time.Instant
 
@@ -10,8 +11,40 @@ import java.time.Instant
     val scannerId: Long, val subjectId: Long, val runKey: String, val status: String,
     val completeCoverage: Boolean, val startedAt: Instant, val completedAt: Instant,
     val metadataJson: String = "{}", val findings: List<IntegrationFindingInput> = emptyList(),
-    val inventory: WebInventoryInput? = null
+    val inventory: WebInventoryInput? = null,
+    // Omitted from the digest input when null so pre-existing run keys keep replaying identically.
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val pqc: PqcObservationInput? = null
 )
+@Serdeable data class PqcObservationInput(
+    val endpoint: String, val status: String, val ip: String? = null, val tls13: Boolean? = null,
+    val pqGroup: String? = null, val preferredGroup: String? = null, val draftKyber: Boolean? = null,
+    val reason: String? = null, val certificateKey: String? = null, val certificateSignature: String? = null,
+    val certificateQuantumVulnerable: Boolean? = null
+)
+@Serdeable data class DirectIntegrationRunRequest(
+    val mode: String, val targetUrl: String, val awsAccountNumber: String? = null, val runKey: String,
+    val status: String, val completeCoverage: Boolean, val startedAt: Instant, val completedAt: Instant,
+    val metadataJson: String = "{}", val findings: List<IntegrationFindingInput> = emptyList(),
+    val inventory: WebInventoryInput? = null, val pqc: PqcObservationInput? = null
+)
+@Serdeable data class DirectIntegrationRunAck(
+    val runId: Long, val scannerId: Long, val subjectId: Long, val assetId: Long, val assetCreated: Boolean,
+    val status: String, val accepted: Int, val resolved: Int, val replayed: Boolean
+)
+@Serdeable data class PqcSummaryDto(
+    val total: Long, val byStatus: Map<String, Long>, val quantumVulnerableCertificates: Long, val lastObservedAt: Instant?
+)
+@Serdeable data class PqcObservationDto(
+    val id: Long, val assetId: Long, val assetName: String, val host: String, val port: Int, val status: String,
+    val ip: String?, val tls13: Boolean?, val pqGroup: String?, val preferredGroup: String?, val draftKyber: Boolean?,
+    val reason: String?, val certificateKey: String?, val certificateSignature: String?,
+    val certificateQuantumVulnerable: Boolean?, val firstSeenAt: Instant, val observedAt: Instant
+)
+@Serdeable data class PqcObservationPage(
+    val content: List<PqcObservationDto>, val page: Int, val size: Int, val totalElements: Long, val totalPages: Int
+)
+/** Optional status and substring filters for the PQC observation list. */
+data class PqcObservationFilter(val status: String? = null, val search: String? = null)
 @Serdeable data class IntegrationFindingInput(
     val externalId: String, val legacyIds: List<String> = emptyList(), val severity: String, val title: String,
     val description: String? = null, val recommendation: String? = null, val evidence: String? = null,
