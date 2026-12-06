@@ -129,6 +129,15 @@ mcp_call() {
         printf '%s' "$response" | jq -r --arg tool "$tool" \
             '"\($tool): \(.error.message // .result.content[0].text // "unknown MCP error")"' >&2 \
             || echo "${tool}: unreadable MCP response" >&2
+        if printf '%s' "$response" | grep -q "No permission for tool"; then
+            cat >&2 <<HINT
+Hint: $(delegate_email) is not allowed to call ${tool}. Effective rights are the intersection of
+  1. the delegated user's roles (CYBERDEF or ADMIN for the ticket tools), and
+  2. the permissions of the MCP key (SECMAN_MCP_KEY), which needs "Submit Account Tickets"
+     (TICKETS_SUBMIT) plus User Delegation.
+Fix the user's roles or the key's permissions in SecMan, or pass another user with --as EMAIL.
+HINT
+        fi
         return 1
     fi
     printf '%s' "$response" | jq -c '

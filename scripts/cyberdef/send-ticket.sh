@@ -7,9 +7,13 @@ ORIGINAL_ARGS=("$@")
 # shellcheck source=lib.sh
 source "$(dirname "$SCRIPT_PATH")/lib.sh"
 
+# Name shown in help and errors; wrappers such as ticket-create.sh export CYBERDEF_PROG.
+PROG="${CYBERDEF_PROG:-$(basename "$0")}"
+
 # --help text; also printed on a usage error.
 usage() {
-    cat <<'EOF'
+    sed -e "s|scripts/cyberdef/send-ticket\.sh|$CYBERDEF_DIR/$PROG|g" \
+        -e "s|scripts/cyberdef/examples|$CYBERDEF_DIR/examples|g" -e "s|send-ticket\.sh|$PROG|g" <<'EOF'
 Usage: scripts/cyberdef/send-ticket.sh [options]
 
 Creates one ticket and mails the people allocated to the AWS account.
@@ -43,6 +47,25 @@ Delivery:
 Output: the ticket result as JSON (outcome CREATED, DUPLICATE, WOULD_CREATE, or REJECTED with
 field-keyed errors).
 Exit codes: 0 ok, 1 error, 2 usage, 3 rejected.
+
+Examples:
+  # Smallest valid ticket: the four required fields. --dry-run stores and mails nothing.
+  scripts/cyberdef/send-ticket.sh --dry-run \
+      --account 123456789012 --severity HIGH \
+      --title "Publicly exposed RDS snapshot" \
+      --description "Snapshot db-prod is shared with all AWS accounts."
+
+  # Fuller ticket, mailed to you instead of the account owners
+  scripts/cyberdef/send-ticket.sh --to you@example.com --ref SOC-4711 --source guardduty \
+      --account 123456789012 --severity CRITICAL --title "Open security group" \
+      --description-file finding.md --action "Restrict ingress to the VPN range" \
+      --cve CVE-2026-1234 --resource HOSTNAME=web01.example.com --link https://example.com/advisory
+
+  # Everything from a file; flags override file values
+  scripts/cyberdef/send-ticket.sh --file scripts/cyberdef/examples/ticket.json --severity MEDIUM
+
+  # Preview the MCP request without network or credentials
+  scripts/cyberdef/send-ticket.sh --file scripts/cyberdef/examples/ticket.json --print-request
 EOF
 }
 
@@ -113,10 +136,26 @@ TICKET="$(jq -c \
     | set("resources"; $resources)
     ' <<<"$BASE")"
 
+declare -A FIELD_FLAG=([awsAccountId]="--account ID" [title]="--title TEXT" [severity]="--severity LEVEL"
+    [description]="--description TEXT (or --description-file FILE)")
+MISSING=()
 for field in awsAccountId title severity description; do
     jq -e --arg f "$field" '.[$f] | type == "string" and length > 0' <<<"$TICKET" >/dev/null \
-        || usage_error "Missing required field: $field (flag or --file)"
+        || MISSING+=("  ${FIELD_FLAG[$field]}")
 done
+if (( ${#MISSING[@]} > 0 )); then
+    {
+        echo "Missing required input (give a flag, or put the field in --file):"
+        printf '%s\n' "${MISSING[@]}"
+        echo
+        echo "Example:"
+        echo "  $CYBERDEF_DIR/$PROG --account 123456789012 --severity HIGH --title \"Short summary\" \\"
+        echo "      --description \"What is wrong and why it matters\" --dry-run"
+        echo
+        echo "Run $PROG --help for all options and more examples."
+    } >&2
+    exit 2
+fi
 jq -e '.awsAccountId | test("^[0-9]{12}$")' <<<"$TICKET" >/dev/null || usage_error "AWS account id must be 12 digits"
 
 DELIVERY="$(jq -nc --argjson dry "$DRY_RUN" --argjson unrouted "$ALLOW_UNROUTED" --argjson to "$RECIPIENT_JSON" '

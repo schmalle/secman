@@ -38,6 +38,8 @@ open class EmailService(
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val RETRY_DELAY_SECONDS = 2L
         private const val EMAIL_TIMEOUT_SECONDS = 30L
+        private const val LOGO_CID = "secman-logo"
+        private const val LOGO_RESOURCE = "/email-templates/SecManLogo.png"
     }
     
     /**
@@ -146,6 +148,31 @@ open class EmailService(
         }
     }
 
+    private val logoImage: Pair<ByteArray, String>? by lazy {
+        try {
+            javaClass.getResourceAsStream(LOGO_RESOURCE)?.use { it.readAllBytes() to "image/png" }
+        } catch (e: Exception) {
+            log.warn("Failed to load SecManLogo.png: {}", e.message)
+            null
+        }
+    }
+
+    private fun referencesLogo(htmlContent: String) = htmlContent.contains("cid:$LOGO_CID")
+
+    /**
+     * Guarantees that a mail referencing the logo by CID also carries it, whichever send path
+     * the caller used. A template that points at `cid:secman-logo` without the attached part
+     * renders as a broken-image box in the recipient's client.
+     */
+    private fun withReferencedLogo(
+        htmlContent: String,
+        inlineImages: Map<String, Pair<ByteArray, String>>
+    ): Map<String, Pair<ByteArray, String>> {
+        if (!referencesLogo(htmlContent) || inlineImages.containsKey(LOGO_CID)) return inlineImages
+        val logo = logoImage ?: return inlineImages
+        return inlineImages + (LOGO_CID to logo)
+    }
+
     /**
      * Send email using specific configuration with inline image support.
      * MIME structure: multipart/related [ multipart/alternative [ text, html ], image1, image2, ... ]
@@ -164,6 +191,7 @@ open class EmailService(
         sensitive: Boolean = false
     ): Boolean {
         return try {
+            val inlineImages = withReferencedLogo(htmlContent, inlineImages)
             if (!sensitive) log.debug("Sending email with {} inline image(s) to {}", inlineImages.size, to)
 
             val properties = createMailProperties(config)
@@ -308,6 +336,9 @@ open class EmailService(
         textContent: String,
         htmlContent: String
     ): Boolean {
+        if (referencesLogo(htmlContent)) {
+            return sendEmailWithConfigAndImages(config, to, subject, textContent, htmlContent, emptyMap())
+        }
         return try {
             log.debug("Sending email to {} using SMTP {}:{}", to, config.smtpHost, config.smtpPort)
             log.debug("Email config - TLS: {}, SSL: {}, Auth: {}", config.smtpTls, config.smtpSsl, config.hasAuthentication())
@@ -681,6 +712,9 @@ open class EmailService(
         textContent: String,
         htmlContent: String
     ): Boolean = withContext(Dispatchers.IO) {
+        if (referencesLogo(htmlContent)) {
+            return@withContext sendEmailWithConfigAndImages(config, to, subject, textContent, htmlContent, emptyMap())
+        }
         try {
             log.debug("Sending email to {} using SMTP {}:{}", to, config.smtpHost, config.smtpPort)
 
