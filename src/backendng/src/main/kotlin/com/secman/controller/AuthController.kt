@@ -10,6 +10,7 @@ import com.secman.service.ActiveUserTracker
 import com.secman.service.AssetFilterService
 import com.secman.service.AuthCookieService
 import com.secman.service.InputValidationService
+import com.secman.service.TrustedProxyResolver
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.*
@@ -40,13 +41,17 @@ open class AuthController(
     private val inputValidationService: InputValidationService,
     private val authCookieService: AuthCookieService,
     private val activeUserTracker: ActiveUserTracker,
-    private val profilePictureRepository: UserProfilePictureRepository
+    private val profilePictureRepository: UserProfilePictureRepository,
+    private val trustedProxyResolver: TrustedProxyResolver
 ) {
 
     private val passwordEncoder = BCryptPasswordEncoder()
     private val logger = LoggerFactory.getLogger(AuthController::class.java)
 
-    // Login rate limiting: track failed attempts per username with automatic TTL eviction.
+    // Login rate limiting with automatic TTL eviction. Two counters: failures per
+    // (username, client address) pair, so a remote caller cannot lock out someone else's
+    // account, and failures per client address, so one address cannot spray passwords across
+    // many usernames.
     // Uses Caffeine cache to prevent unbounded memory growth and ensure entries expire
     // after the lockout window, even under sustained enumeration attacks.
     private data class LoginAttemptRecord(val count: Int, val firstAttemptAt: Instant)
@@ -54,38 +59,62 @@ open class AuthController(
         .expireAfterWrite(15, TimeUnit.MINUTES)
         .maximumSize(10_000)
         .build<String, LoginAttemptRecord>()
+    private val clientLoginAttempts = Caffeine.newBuilder()
+        .expireAfterWrite(15, TimeUnit.MINUTES)
+        .maximumSize(10_000)
+        .build<String, LoginAttemptRecord>()
     private val maxLoginAttempts = 5
+    private val maxFailedLoginsPerClient = 30
     private val lockoutDurationSeconds = 900L // 15 minutes
 
-    private fun isLoginLocked(key: String): Boolean {
-        val record = loginAttempts.getIfPresent(key) ?: return false
-        if (record.count >= maxLoginAttempts) {
+    private fun isLoginLocked(
+        key: String,
+        cache: com.github.benmanes.caffeine.cache.Cache<String, LoginAttemptRecord>,
+        limit: Int
+    ): Boolean {
+        val record = cache.getIfPresent(key) ?: return false
+        if (record.count >= limit) {
             val elapsed = java.time.Duration.between(record.firstAttemptAt, Instant.now()).seconds
             if (elapsed < lockoutDurationSeconds) {
                 return true
             }
             // Lockout expired, reset
-            loginAttempts.invalidate(key)
+            cache.invalidate(key)
         }
         return false
     }
 
-    private fun recordFailedLogin(key: String) {
-        val existing = loginAttempts.getIfPresent(key)
+    private fun recordFailedLogin(key: String, cache: com.github.benmanes.caffeine.cache.Cache<String, LoginAttemptRecord>) {
+        val existing = cache.getIfPresent(key)
         if (existing == null) {
-            loginAttempts.put(key, LoginAttemptRecord(1, Instant.now()))
+            cache.put(key, LoginAttemptRecord(1, Instant.now()))
         } else {
             val elapsed = java.time.Duration.between(existing.firstAttemptAt, Instant.now()).seconds
             if (elapsed >= lockoutDurationSeconds) {
-                loginAttempts.put(key, LoginAttemptRecord(1, Instant.now()))
+                cache.put(key, LoginAttemptRecord(1, Instant.now()))
             } else {
-                loginAttempts.put(key, LoginAttemptRecord(existing.count + 1, existing.firstAttemptAt))
+                cache.put(key, LoginAttemptRecord(existing.count + 1, existing.firstAttemptAt))
             }
         }
     }
 
     private fun clearFailedLogins(key: String) {
         loginAttempts.invalidate(key)
+    }
+
+    private fun recordFailedLogin(accountKey: String, clientIp: String) {
+        recordFailedLogin(accountKey, loginAttempts)
+        recordFailedLogin(clientIp, clientLoginAttempts)
+    }
+
+    /**
+     * Client address for login throttling only, never for authorization. X-Forwarded-For is
+     * believed only when the TCP peer is a trusted proxy (see [TrustedProxyResolver]).
+     */
+    private fun clientAddress(request: HttpRequest<*>): String {
+        val forwarded = request.headers.get("X-Forwarded-For")?.takeIf { it.length <= 256 }
+        logger.warn("DBGXFF fwd={} peer={} trusted={}", forwarded, request.remoteAddress.address, trustedProxyResolver.isTrusted(request.remoteAddress.address))
+        return trustedProxyResolver.resolveClientAddress(request.remoteAddress.address, forwarded)
     }
 
     @Serdeable
@@ -138,7 +167,7 @@ open class AuthController(
     @Post("/login")
     @Secured(SecurityRule.IS_ANONYMOUS)
     @Transactional
-    open fun login(@Valid @Body loginRequest: LoginRequest): HttpResponse<*> {
+    open fun login(@Valid @Body loginRequest: LoginRequest, request: HttpRequest<*>): HttpResponse<*> {
         if (loginRequest.username.isBlank() || loginRequest.password.isBlank()) {
             return HttpResponse.badRequest(mapOf("error" to "Username and password are required"))
         }
@@ -161,10 +190,17 @@ open class AuthController(
             return HttpResponse.unauthorized<Any>().body(mapOf("error" to "Invalid credentials"))
         }
 
-        // Rate limiting: check if login is locked for this username
-        val rateLimitKey = loginRequest.username.lowercase()
-        if (isLoginLocked(rateLimitKey)) {
-            logger.warn("Login rate limit exceeded for user: {}", loginRequest.username)
+        // Rate limiting: per (username, client address) pair and per client address
+        val clientIp = clientAddress(request)
+        val rateLimitKey = "${loginRequest.username.lowercase()}|$clientIp"
+        val accountLocked = isLoginLocked(rateLimitKey, loginAttempts, maxLoginAttempts)
+        val clientLocked = isLoginLocked(clientIp, clientLoginAttempts, maxFailedLoginsPerClient)
+        if (accountLocked || clientLocked) {
+            logger.warn(
+                "Login rate limit exceeded: outcome=rejected limit={} client={} user={}",
+                if (accountLocked) "account" else "client", clientIp,
+                loginRequest.username.replace(Regex("[\\r\\n]"), "_")
+            )
             return HttpResponse.status<Any>(io.micronaut.http.HttpStatus.TOO_MANY_REQUESTS)
                 .body(mapOf("error" to "Too many failed login attempts. Please try again later."))
         }
@@ -172,14 +208,14 @@ open class AuthController(
         val userOptional = userRepository.findByUsername(loginRequest.username)
         
         if (userOptional.isEmpty) {
-            recordFailedLogin(rateLimitKey)
+            recordFailedLogin(rateLimitKey, clientIp)
             return HttpResponse.unauthorized<Any>().body(mapOf("error" to "Invalid credentials"))
         }
 
         val user = userOptional.get()
         
         if (!user.enabled || !passwordEncoder.matches(loginRequest.password, user.passwordHash)) {
-            recordFailedLogin(rateLimitKey)
+            recordFailedLogin(rateLimitKey, clientIp)
             return HttpResponse.unauthorized<Any>().body(mapOf("error" to "Invalid credentials"))
         }
 

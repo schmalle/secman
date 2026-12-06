@@ -18,6 +18,7 @@ Resolution order (Micronaut): system properties → env vars → `application.ym
 | `SECMAN_ENCRYPTION_PASSWORD` | dev default | for sensitive fields (OAuth secrets, API keys). `openssl rand -hex 32`. **Never rotate**: orphans encrypted data. |
 | `SECMAN_ENCRYPTION_SALT` | dev default | exactly 16 hex chars. `openssl rand -hex 8`. Same warning. |
 | `SECMAN_AUTH_COOKIE_SECURE` | `true` | set `false` only for local HTTP dev |
+| `SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS` | `127.0.0.1/32,::1/128` | Comma-separated CIDRs of proxies whose `X-Forwarded-For` is believed; the only setting that makes that header trusted. Used for onboarding questionnaire and login rate limiting (5 failures per account and address, 30 per address, per 15 minutes). Behind an AWS ALB (`docker/aws`: ALB -> nginx -> backend) it MUST include the ALB/VPC subnet. Otherwise every client resolves to the ALB's address and shares one login budget, so 30 failures from anyone block password login for everyone for 15 minutes. |
 
 ### URLs
 | Var | Default | Notes |
