@@ -159,6 +159,70 @@ class AuthControllerTest : BaseIntegrationTest() {
     }
 
     @Nested
+    @DisplayName("Login Rate Limit Tests")
+    inner class LoginRateLimitTests {
+
+        private fun attempt(username: String, password: String, ip: String): HttpStatus =
+            try {
+                client.toBlocking().exchange(
+                    HttpRequest.POST("/api/auth/login", LoginRequest(username, password))
+                        .header("X-Forwarded-For", ip),
+                    String::class.java
+                ).status
+            } catch (e: HttpClientResponseException) {
+                e.status
+            }
+
+        private fun newUser(tag: String): User {
+            val name = "rl-$tag-${System.nanoTime()}"
+            return userRepository.save(TestDataFactory.createRegularUser(username = name, email = "$name@example.test"))
+        }
+
+        private fun withUsers(count: Int, block: (List<User>) -> Unit) {
+            val users = (1..count).map { newUser("u$it") }
+            try {
+                block(users)
+            } finally {
+                users.forEach { userRepository.deleteById(it.id!!) }
+            }
+        }
+
+        @Test
+        fun `account lockout applies to the offending address only`() = withUsers(1) { (victim) ->
+            repeat(5) {
+                assertThat(attempt(victim.username, "wrong-password", "203.0.113.10")).isEqualTo(HttpStatus.UNAUTHORIZED)
+            }
+            assertThat(attempt(victim.username, "wrong-password", "203.0.113.10")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+            assertThat(attempt(victim.username, TestDataFactory.DEFAULT_PASSWORD, "203.0.113.11")).isEqualTo(HttpStatus.OK)
+        }
+
+        @Test
+        fun `one address cannot spray passwords across many usernames`() = withUsers(9) { users ->
+            val victims = users.take(8)
+            // 30 failures, at most 4 per username, so no account pair is locked
+            repeat(30) { i ->
+                assertThat(attempt(victims[i % 8].username, "wrong-password", "198.51.100.20")).isEqualTo(HttpStatus.UNAUTHORIZED)
+            }
+            val fresh = users.last()
+            assertThat(attempt(fresh.username, TestDataFactory.DEFAULT_PASSWORD, "198.51.100.20")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+            assertThat(attempt(fresh.username, TestDataFactory.DEFAULT_PASSWORD, "198.51.100.21")).isEqualTo(HttpStatus.OK)
+        }
+
+        @Test
+        fun `successful login does not reset the address budget`() = withUsers(9) { users ->
+            val ip = "198.51.100.30"
+            val sprayed = users.take(8)
+            repeat(29) { i ->
+                assertThat(attempt(sprayed[i % 8].username, "wrong-password", ip)).isEqualTo(HttpStatus.UNAUTHORIZED)
+            }
+            val own = users.last()
+            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, ip)).isEqualTo(HttpStatus.OK)
+            assertThat(attempt(sprayed[0].username, "wrong-password", ip)).isEqualTo(HttpStatus.UNAUTHORIZED)
+            assertThat(attempt(own.username, TestDataFactory.DEFAULT_PASSWORD, ip)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+        }
+    }
+
+    @Nested
     @DisplayName("Status Endpoint Tests")
     inner class StatusTests {
 

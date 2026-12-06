@@ -22,6 +22,7 @@ open class TrustedProxyResolver(
     @Value("\${secman.account-onboarding.trusted-proxy-cidrs:127.0.0.1/32,::1/128}")
     cidrs: String
 ) {
+    init { System.err.println("DBGCIDRS=[" + cidrs + "]") }
     private val networks: List<Pair<InetAddress, Int>> = cidrs.split(',')
         .map { it.trim() }
         .filter { it.isNotEmpty() }
