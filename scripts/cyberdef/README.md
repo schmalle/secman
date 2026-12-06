@@ -17,6 +17,7 @@ the environment.
 | `ticket-close.sh` | Both | Use case: close by `--id` or `--key`, comment required — [docs](../../docs/cyberdef-ticket-scripts/close.md) |
 | `ticket-delete.sh` | Both | Use case: "delete" = retire (close with reason); SecMan has no real delete — [docs](../../docs/cyberdef-ticket-scripts/delete.md) |
 | `user-create.sh` | ADMIN | Use case: create a user by email via `add_user` — [docs](../../docs/cyberdef-ticket-scripts/user-create.md) |
+| `user-aws-accounts.sh` | ADMIN | Use case: list the AWS accounts a user (by email) can access, via `get_user_access_overview`; read-only |
 | `account-create.sh` | ADMIN | Use case: map an AWS account to an email via `import_user_mappings` — [docs](../../docs/cyberdef-ticket-scripts/account-create.md) |
 | `examples/` | — | `ticket.json`, `tickets.json`, and `on-event.sh` (a handler to adapt) |
 
