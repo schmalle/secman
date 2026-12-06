@@ -12,6 +12,12 @@ the environment.
 | `ticket-status.sh` | Cyber Defence | `list`, `get`, `close`, `reopen`, `comment` on any ticket |
 | `my-tickets.sh` | Account owner | List, inspect and comment in the caller's read scope. Close and reopen as an owner. |
 | `ticket-smoke.sh` | Cyber Defence | Read-only check of the ticket tools against any host; every write is a dry run |
+| `ticket-create.sh` | Cyber Defence | Use case: create a ticket (wraps `send-ticket.sh`) — [docs](../../docs/cyberdef-ticket-scripts/create.md) |
+| `ticket-list-open.sh` | Both | Use case: table of OPEN tickets — [docs](../../docs/cyberdef-ticket-scripts/list-open.md) |
+| `ticket-close.sh` | Both | Use case: close by `--id` or `--key`, comment required — [docs](../../docs/cyberdef-ticket-scripts/close.md) |
+| `ticket-delete.sh` | Both | Use case: "delete" = retire (close with reason); SecMan has no real delete — [docs](../../docs/cyberdef-ticket-scripts/delete.md) |
+| `user-create.sh` | ADMIN | Use case: create a user by email via `add_user` — [docs](../../docs/cyberdef-ticket-scripts/user-create.md) |
+| `account-create.sh` | ADMIN | Use case: map an AWS account to an email via `import_user_mappings` — [docs](../../docs/cyberdef-ticket-scripts/account-create.md) |
 | `examples/` | — | `ticket.json`, `tickets.json`, and `on-event.sh` (a handler to adapt) |
 
 ## Credentials

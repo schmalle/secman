@@ -82,6 +82,8 @@ A closed ticket stays readable by id and key, appears under `status: CLOSED`
 and keeps `closedAt` and every event. Comments are still accepted on it and queue no mail. In
 tests, fixtures are retired the same way, and the isolated runner drops its database afterwards.
 
+One script per use case (create, list open, close, retire): [ticket-script pages](cyberdef-ticket-scripts/README.md).
+
 Guards: `McpToolPermissionsTest` fails if the ticket tool set changes or any tool name contains
 `delete`, `purge` or `remove`; `CyberdefTicketControllerContractTest` fails if the controller
 gains a `@Delete` mapping; the E2E and `ticket-smoke.sh` check the live tool list. Adding a delete
