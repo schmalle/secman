@@ -53,6 +53,20 @@ async function read<T>(response: Response): Promise<ApiResult<T>> {
   return { ok: false, status: response.status, error };
 }
 
+/** Micronaut may omit an empty collection from a serialized detail; restore them so views can read `.length`. */
+function withDetailDefaults(result: ApiResult<TicketDetail>): ApiResult<TicketDetail> {
+  if (!result.ok || !result.data || typeof result.data !== 'object') return result;
+  const d = result.data;
+  return {
+    ...result,
+    data: {
+      ...d,
+      cves: d.cves ?? [], resources: d.resources ?? [], references: d.references ?? [], events: d.events ?? [],
+      allowedTransitions: d.allowedTransitions ?? [], commentRequiredFor: d.commentRequiredFor ?? [],
+    },
+  };
+}
+
 export const securityTicketService = {
   meta: async () => read<TicketMeta>(await authenticatedGet(`${BASE}/meta`)),
 
@@ -87,11 +101,11 @@ export const securityTicketService = {
 
   summary: async () => read<TicketCounts>(await authenticatedGet(`${BASE}/summary`)),
 
-  get: async (id: number) => read<TicketDetail>(await authenticatedGet(`${BASE}/${id}`)),
+  get: async (id: number) => withDetailDefaults(await read<TicketDetail>(await authenticatedGet(`${BASE}/${id}`))),
 
   transition: async (id: number, toStatus: TicketStatus, comment: string, expectedVersion: number) =>
-    read<TicketDetail>(await authenticatedPost(`${BASE}/${id}/transitions`, { toStatus, comment: comment || undefined, expectedVersion })),
+    withDetailDefaults(await read<TicketDetail>(await authenticatedPost(`${BASE}/${id}/transitions`, { toStatus, comment: comment || undefined, expectedVersion }))),
 
   comment: async (id: number, comment: string) =>
-    read<TicketDetail>(await authenticatedPost(`${BASE}/${id}/comments`, { comment })),
+    withDetailDefaults(await read<TicketDetail>(await authenticatedPost(`${BASE}/${id}/comments`, { comment }))),
 };
