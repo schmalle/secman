@@ -268,7 +268,7 @@ class IntegrationDirectRunIntegrationTest {
                 attachments = listOf(IntegrationAttachmentInput("evidence.txt", "text/plain", "ZXZpZGVuY2U=")))),
             inventory = WebInventoryInput(true,
                 WebExposureInput("https://$host/", "https://$host/", "REACHABLE", 200, 0, "local"),
-                listOf(WebComponentInput("nginx", "WEB_SERVER", "nginx", "1.0", 0.9, "HEADER", "Server: nginx"))))
+                listOf(WebComponentInput("nginx", "WEB_SERVER", "nginx", "1.0", 0.9, "HTTP_HEADER", "Server: nginx"))))
         val goneAck = post(token, full(gone))
         val keptAck = post(token, full(kept))
         val tables = listOf("integration_subject", "integration_run", "integration_finding", "web_exposure", "web_component")
