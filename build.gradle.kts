@@ -1,11 +1,11 @@
 plugins {
-    id("org.jetbrains.kotlin.jvm") version "2.4.21" apply false
-    id("org.jetbrains.kotlin.plugin.allopen") version "2.4.21" apply false
-    id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21" apply false
-    id("com.google.devtools.ksp") version "2.3.14" apply false
-    id("io.micronaut.application") version "5.0.2" apply false
-    id("io.micronaut.library") version "5.0.2" apply false
-    id("io.micronaut.aot") version "5.0.2" apply false
+    id("org.jetbrains.kotlin.jvm") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.allopen") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.jpa") version "2.5.0" apply false
+    id("com.google.devtools.ksp") version "2.3.15" apply false
+    id("io.micronaut.application") version "5.1.0" apply false
+    id("io.micronaut.library") version "5.1.0" apply false
+    id("io.micronaut.aot") version "5.1.0" apply false
     id("com.gradleup.shadow") version "9.6.1" apply false
 }
 
@@ -20,8 +20,8 @@ subprojects {
 
 // Common dependency versions
 ext {
-    set("kotlinVersion", "2.4.21")
-    set("micronautVersion", "5.2.7")
+    set("kotlinVersion", "2.5.0")
+    set("micronautVersion", "5.2.9")
     set("jvmTarget", "25")
     set("picocliVersion", "4.7.7")
 }

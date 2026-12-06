@@ -81,6 +81,7 @@ Implied per role:
 | `RISK` | `ASSESSMENTS_READ/WRITE/EXECUTE` |
 | `SECCHAMPION` | `INTEGRATIONS_READ/WRITE`, `REQUIREMENTS_READ/WRITE/DELETE`, `ASSESSMENTS_READ/WRITE`, `ASSETS_READ/WRITE`, `VULNERABILITIES_READ`, `SCANS_READ`, `NOTIFICATIONS_SEND` |
 | `CYBERDEF` | `TICKETS_SUBMIT` only — no asset or vulnerability permission |
+| `DPMANAGER` | none (assignable role, no rights yet) |
 
 Every delegated user additionally receives `PERSONAL_INVENTORY_READ` and `TICKETS_RESPOND` before the intersection: the tools behind them scope every result to the caller's own accounts. The API key still caps both.
 
@@ -530,7 +531,7 @@ access to the bound asset.
 
 ### Account tickets (CYBERDEF)
 
-Cyber Defence submits findings about AWS accounts; account owners answer. Workflow, mail, limits and error codes: [CYBERDEF account tickets](CYBERDEF_TICKETS.md).
+Cyber Defence submits findings about AWS accounts; account owners answer. Workflow, mail, limits and error codes: [CYBERDEF account tickets](CYBERDEF_TICKETS.md). There is no delete tool; a finding is retired by closing it ([why and how](CYBERDEF_TICKETS.md#retiring-a-ticket)). To exercise the tools, see [Testing over MCP](CYBERDEF_TICKETS.md#testing-over-mcp) and [MCP test scripts](MCP_TEST_SCRIPTS.md).
 
 | Tool | Arguments | Roles | Deleg. |
 |---|---|---|---|

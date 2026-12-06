@@ -4,17 +4,17 @@ Security requirement, vulnerability and risk management platform.
 
 ## Stack
 
-- Backend: Kotlin 2.4.21 / Java 25, Micronaut 5.2.7, Hibernate JPA → `src/backendng/`
-- Frontend: Astro 7.4.13 + React 19 islands, Axios, JWT in the HttpOnly `secman_auth` cookie → `src/frontend/`
+- Backend: Kotlin 2.5.0 / Java 25, Micronaut 5.2.9, Hibernate JPA → `src/backendng/`
+- Frontend: Astro 7.4.14 + React 19 islands, Axios, JWT in the HttpOnly `secman_auth` cookie → `src/frontend/`
 - CLI: Kotlin + Picocli 4.7.7, AWS SDK v2 → `src/cli/`
 - Mobile relay: Go 1.24, **zero third-party dependencies** (stdlib only, incl. its own RFC 8555 ACME client) → `src/relay/`
 - DB: MariaDB 11.4, Flyway + Hibernate auto-migration
-- Build: Gradle 9.9.2 (Kotlin DSL)
+- Build: Gradle 9.9.3 (Kotlin DSL)
 - MCP: Streamable HTTP / JSON-RPC 2.0. `X-MCP-User-Email` header is **mandatory** on `tools/list` and `tools/call` (only `initialize` and `ping` exempt).
 
 ## Roles (RBAC)
 
-`USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA`, `CYBERDEF`. BETA is additive feature eligibility only; ADMIN and SECCHAMPION are implicitly eligible. CYBERDEF submits and tracks account tickets and grants no asset or vulnerability visibility of its own (`docs/CYBERDEF_TICKETS.md`). Existing object scopes still apply.
+`USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA`, `CYBERDEF`, `DPMANAGER`. BETA is additive feature eligibility only; ADMIN and SECCHAMPION are implicitly eligible. CYBERDEF submits and tracks account tickets and grants no asset or vulnerability visibility of its own (`docs/CYBERDEF_TICKETS.md`). DPMANAGER is assignable only and grants no permissions yet. Existing object scopes still apply.
 
 ## Tooling Conventions (canonical, do not deviate)
 
@@ -126,6 +126,8 @@ cd src/frontend && npm test                              # frontend unit tier (n
 ./scripts/owasp-check.sh                                 # static OWASP gate, diff-scoped (--all audits, --verbose shows lines)
 ./scripts/test/owasp-check-test.sh                       # self-test for the gate above (fires-when-vulnerable, silent-when-correct)
 ./scripts/test/cyberdef-scripts-test.sh                  # scripts/cyberdef/ against a stub MCP server (no stack, no credentials)
+./scripts/test/mcp-credentials-test.sh                   # --secrets pass|aws resolver with stub pass-cli/aws (no vault, no AWS, no stack)
+caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh  # ticket create/query/retire over MCP (/mcp-cyberdef-ticket-lifecycle)
 ./scripts/humanizer-scan.sh                              # code hygiene gate: length, comments, names (diff-scoped; --all audits)
 ./scripts/test/humanizer-scan-test.sh                    # self-test for the gate above (fires-when-violating, silent-when-clean)
 ./scripts/optimizer-scan.sh                              # performance + copy-paste gate: unbounded/in-memory queries, N+1, txn-held-across-IO, serial awaits, duplicated blocks (diff-scoped; --all audits)
@@ -345,15 +347,14 @@ Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`,
 
 ---
 
-*Last updated: 2026-11-29*
+*Last updated: 2026-12-05*
 
 ## Recent Changes
 
 Summaries of the three newest only. Every entry is written **verbatim** to `docs/CHANGELOG.md` when it happens — grep there for the full detail.
 
-- **CYBERDEF account tickets (2026-11-26)** — submit AWS findings through `create_cyberdef_ticket[s]`, `POST /api/security-tickets[/batch]`, or `/cyberdef/new`. Submissions are idempotent by `externalReference` and support dry-run previews.
-  Owners review and respond through `/security-tickets` or the `*_my_security_ticket*` MCP tools. Access is checked against live account grants. See `docs/CYBERDEF_TICKETS.md`.
+- **Dependency refresh (2026-12-05)** — Kotlin 2.5.0, Micronaut 5.2.9 (application plugin 5.1.0), KSP 2.3.15, Gradle 9.9.3, Micronaut Security 5.5.4, AWS SDK 2.60.0, mockk 1.14.13, webauthn4j 0.32.1; frontend Astro 7.4.14, axios 1.22.0, DOMPurify 3.5.1, react-chartjs-2 6.0.0, ESLint 10.16.0, with `minimatch` 11.0.10 and `cross-spawn` 7.1.2 pinned through npm overrides to clear advisories; `mcp-remote` 0.17.4. Pre-releases (JUnit 6.2.0-M1, AssertJ 4.0.0-M1, OGNL 3.5.0-BETA10, Angus Mail 2.1.0-M1, log4j 3.0.0-beta2) were skipped.
 
-- **CrowdStrike overdue age (2026-11-21)** — starts with the earliest detection on the affected system. V304 preserves the host detection independently of patch and CVE publication dates. See `docs/CROWDSTRIKE_IMPORT.md` for migration and exception-review behavior.
+- **DPMANAGER role (2026-12-05)** — assignable only: it grants no permissions, no ticket access and no visibility. Added to `User.Role`, the admin role list and `add_user`; no migration, because the roles column is varchar.
 
-- **SLA anchor = max(first detection, patch date) (2026-11-13)** — overdue timing now uses `max(first CrowdStrike detection, patch date)` across backend lookups, imports, and CLI age reporting. V299 re-anchors affected rows; refresh the outdated-assets view after deployment. See `docs/CROWDSTRIKE_IMPORT.md` §SLA anchor.
+- **Ticket MCP test suite and dual credential backends (2026-12-05)** — creating, querying and retiring (closing) tickets over MCP is covered by tool integration tests, a contract test that pins the ten-tool set and the absence of any delete, and `test-e2e-mcp-cyberdef-ticket-lifecycle.sh` under the isolated runner (`/mcp-cyberdef-ticket-lifecycle`). There is still no ticket deletion. MCP client scripts take `--secrets pass|aws` through `scripts/lib/mcp-credentials.sh`, and `scripts/cyberdef/ticket-smoke.sh` is a read-only check for any host. See `docs/MCP_TEST_SCRIPTS.md` and `docs/CYBERDEF_TICKETS.md`.

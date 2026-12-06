@@ -17,3 +17,17 @@ test('ticket pages reject malformed rows', async (t) => {
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.error, 'INVALID_RESPONSE');
 });
+
+test('ticket details restore omitted empty collections', async (t) => {
+  const detail = { ticket: { id: 7 }, description: 'd', recommendedAction: null, recipientCount: 2, closedAt: null,
+    canComment: true, canManageDelivery: false };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(detail));
+
+  const result = await securityTicketService.get(7);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    for (const key of ['cves', 'resources', 'references', 'events', 'allowedTransitions', 'commentRequiredFor'] as const) {
+      assert.deepEqual(result.data[key], []);
+    }
+  }
+});

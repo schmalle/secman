@@ -7,6 +7,8 @@
 #   SECMAN_CYBERDEF_EMAIL  delegated user (must hold CYBERDEF or ADMIN for the
 #                          defender scripts); falls back to SECMAN_ADMIN_EMAIL
 #   SECMAN_INSECURE=true   skip TLS verification (local development only)
+#   --secrets pass|aws     where missing credentials come from (default pass); also
+#                          SECMAN_SECRET_BACKEND. aws reads secret SECMAN_AWS_SECRET_ID (secman/dev).
 #
 # Exit codes used by every script:
 #   0 success   1 runtime or MCP error   2 usage error   3 ticket(s) rejected
@@ -17,6 +19,12 @@ CYBERDEF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CYBERDEF_DIR/../.." && pwd)"
 PRINT_REQUEST=false
 DELEGATE_EMAIL=""
+
+# Every script sources this file straight after capturing its arguments, so `$@` here is the
+# caller's. Strip --secrets once for all of them; the caller's own parser never sees it.
+source "$REPO_ROOT/scripts/lib/mcp-credentials.sh"
+secman_mcp_split_args "$@"
+set -- ${SECMAN_MCP_ARGS[@]+"${SECMAN_MCP_ARGS[@]}"}
 
 die() { echo "$*" >&2; exit 1; }
 usage_error() { echo "$*" >&2; exit 2; }
@@ -29,20 +37,14 @@ require_tools() {
     done
 }
 
-# Re-executes the calling script under `pass-cli run` when credentials are missing.
-# Printing a request needs no credentials, so it never re-executes.
+# Fetches credentials when they are missing: from Proton Pass (default) or AWS Secrets Manager.
+# Printing a request needs no credentials, so it never fetches. The backend comes from
+# `--secrets pass|aws` or SECMAN_SECRET_BACKEND; see scripts/lib/mcp-credentials.sh.
 # Usage: ensure_credentials "$SCRIPT_PATH" "${ORIGINAL_ARGS[@]}"
 ensure_credentials() {
-    local script="$1"; shift
+    local script="$1"
     [[ "$PRINT_REQUEST" == true ]] && return 0
-    if [[ -n "${SECMAN_BACKEND_URL:-}" && -n "${SECMAN_MCP_KEY:-}" ]]; then
-        return 0
-    fi
-    [[ -z "${CYBERDEF_PASS_REEXEC:-}" ]] || die "SECMAN_BACKEND_URL and SECMAN_MCP_KEY are still unset after pass-cli"
-    command -v pass-cli >/dev/null || die "Set SECMAN_BACKEND_URL and SECMAN_MCP_KEY, or install pass-cli"
-    [[ -f "$REPO_ROOT/secmanpp.env" ]] || die "Missing Proton Pass environment file: $REPO_ROOT/secmanpp.env"
-    export CYBERDEF_PASS_REEXEC=1
-    exec pass-cli run --env-file "$REPO_ROOT/secmanpp.env" -- "$script" "$@"
+    secman_mcp_ensure_credentials "$script" "SECMAN_BACKEND_URL SECMAN_MCP_KEY"
 }
 
 # Who the MCP call acts as: --as wins, then SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL.
@@ -88,28 +90,54 @@ print_request() {
         '{method:"POST",url:$url,headers:{"X-MCP-API-Key":"***","X-MCP-User-Email":$user},body:$body}'
 }
 
-# Calls one MCP tool and prints its JSON result on stdout.
-# On a tool error it prints "<tool>: <CODE>: <message>" to stderr and returns 1.
-mcp_call() {
-    local tool="$1" arguments="$2" request response email
-    [[ "$PRINT_REQUEST" != true ]] || die "internal: mcp_call in --print-request mode"
-    request="$(mcp_request "$tool" "$arguments")"
-    email="$(delegate_email)"
-    local tls=()
+# Posts one JSON-RPC body (stdin) to /mcp as the delegated user and prints the response.
+# The key reaches curl through a process-substitution header file, never on argv.
+mcp_post() {
+    local email="$1" tls=()
     case "$(printf '%s' "${SECMAN_INSECURE:-false}" | tr '[:upper:]' '[:lower:]')" in
         true|1|yes) tls=(-k) ;;
     esac
-    # The key is handed to curl through a process-substitution header file, never on argv.
-    response="$(printf '%s' "$request" | curl "${tls[@]}" -sS --fail-with-body -X POST "${SECMAN_BACKEND_URL%/}/mcp" \
+    curl ${tls[@]+"${tls[@]}"} -sS --fail-with-body -X POST "${SECMAN_BACKEND_URL%/}/mcp" \
         -H 'Content-Type: application/json' \
         -H @<(printf 'X-MCP-API-Key: %s\n' "$SECMAN_MCP_KEY") \
         -H "X-MCP-User-Email: ${email}" \
-        --data-binary @-)" || { echo "${tool}: HTTP request failed" >&2; return 1; }
+        --data-binary @-
+}
+
+# Prints the names of the tools the delegated user may call, one per line.
+mcp_list_tools() {
+    local response
+    response="$(printf '%s' '{"jsonrpc":"2.0","id":"cyberdef-tools","method":"tools/list","params":{}}' \
+        | mcp_post "$(delegate_email)")" || { echo "tools/list: HTTP request failed" >&2; return 1; }
+    printf '%s' "$response" | jq -er '.result.tools | map(.name) | .[]' 2>/dev/null || {
+        printf '%s' "$response" | jq -r '"tools/list: \(.error.message // "unexpected response")"' >&2 \
+            || echo "tools/list: unreadable response" >&2
+        return 1
+    }
+}
+
+# Calls one MCP tool and prints its JSON result on stdout.
+# On a tool error it prints "<tool>: <CODE>: <message>" to stderr and returns 1.
+mcp_call() {
+    local tool="$1" arguments="$2" request response
+    [[ "$PRINT_REQUEST" != true ]] || die "internal: mcp_call in --print-request mode"
+    request="$(mcp_request "$tool" "$arguments")"
+    response="$(printf '%s' "$request" | mcp_post "$(delegate_email)")" \
+        || { echo "${tool}: HTTP request failed" >&2; return 1; }
     if ! printf '%s' "$response" | jq -e '.error == null and .result.isError != true' >/dev/null 2>&1; then
         # Ticket tools lead the message with their stable code, e.g. "VERSION_CONFLICT: ...".
         printf '%s' "$response" | jq -r --arg tool "$tool" \
             '"\($tool): \(.error.message // .result.content[0].text // "unknown MCP error")"' >&2 \
             || echo "${tool}: unreadable MCP response" >&2
+        if printf '%s' "$response" | grep -q "No permission for tool"; then
+            cat >&2 <<HINT
+Hint: $(delegate_email) is not allowed to call ${tool}. Effective rights are the intersection of
+  1. the delegated user's roles (CYBERDEF or ADMIN for the ticket tools), and
+  2. the permissions of the MCP key (SECMAN_MCP_KEY), which needs "Submit Account Tickets"
+     (TICKETS_SUBMIT) plus User Delegation.
+Fix the user's roles or the key's permissions in SecMan, or pass another user with --as EMAIL.
+HINT
+        fi
         return 1
     fi
     printf '%s' "$response" | jq -c '

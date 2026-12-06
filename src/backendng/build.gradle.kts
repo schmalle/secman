@@ -41,12 +41,12 @@ dependencies {
 	runtimeOnly("org.flywaydb:flyway-mysql:13.13.0")
 
     // Security
-    implementation("io.micronaut.security:micronaut-security-jwt:5.5.3")
-    implementation("io.micronaut.security:micronaut-security-oauth2:5.5.3")
+    implementation("io.micronaut.security:micronaut-security-jwt:5.5.4")
+    implementation("io.micronaut.security:micronaut-security-oauth2:5.5.4")
 
     // WebAuthn/Passkey support
-    implementation("com.webauthn4j:webauthn4j-core:0.32.0.RELEASE")
-    implementation("com.webauthn4j:webauthn4j-metadata:0.32.0.RELEASE")
+    implementation("com.webauthn4j:webauthn4j-core:0.32.1.RELEASE")
+    implementation("com.webauthn4j:webauthn4j-metadata:0.32.1.RELEASE")
 
     // Validation
     implementation("io.micronaut.validation:micronaut-validation")
@@ -134,7 +134,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-params:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
     testImplementation("io.micronaut.test:micronaut-test-junit5:5.2.0")
-    testImplementation("io.mockk:mockk:1.14.12")
+    testImplementation("io.mockk:mockk:1.14.13")
     // Tests assert on log output via Logback's ListAppender; main code stays
     // slf4j-only (logback-classic is runtimeOnly above).
     testImplementation("ch.qos.logback:logback-classic:1.6.8")
@@ -180,7 +180,7 @@ allOpen {
 
 graalvmNative.toolchainDetection.set(false)
 micronaut {
-    version("5.2.7")
+    version("5.2.9")
     runtime("netty")
     processing {
         incremental(true)

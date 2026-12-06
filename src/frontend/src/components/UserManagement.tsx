@@ -41,7 +41,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 const roleLabel = (role: string): string => ROLE_LABELS[role] ?? role;
 
-const AVAILABLE_ROLES = ['USER', 'ADMIN', 'VULN', 'RISK', 'REQ', 'REQADMIN', 'SECCHAMPION', 'RELEASE_MANAGER', 'REPORT', 'BETA', 'CYBERDEF'];
+const AVAILABLE_ROLES = ['USER', 'ADMIN', 'VULN', 'RISK', 'REQ', 'REQADMIN', 'SECCHAMPION', 'RELEASE_MANAGER', 'REPORT', 'BETA', 'CYBERDEF', 'DPMANAGER'];
 
 const UserManagement = () => {
     const [isAdmin, setIsAdmin] = useState(false);

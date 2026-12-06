@@ -1,0 +1,20 @@
+Security ticket {ticketKey} is overdue
+================================================================
+
+Security ticket {ticketKey} for AWS account {awsAccountLabel} is still open
+and was due on {dueDate} ({daysOverdue} days ago).
+
+  Ticket:    {ticketKey}
+  Severity:  {severity}
+  Due:       {dueDate}
+  Title:     {title}
+
+{ifSummary}{summary}
+
+{/ifSummary}Please fix the finding and close the ticket with a note on what you did. If
+it cannot be fixed, comment on the ticket so Cyber Defence can decide:
+{ticketUrl}
+
+---
+You are receiving this because you are an owner of this AWS account in SecMan.
+You will be reminded again until the ticket is closed.

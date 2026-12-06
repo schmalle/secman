@@ -18,7 +18,7 @@
         [CLI] ─── HTTPS ──► Backend REST API
 ```
 
-Stack: Kotlin 2.4.21 / Java 25 · Micronaut 5.2.7 · Hibernate JPA · Astro 7.4.13 + React 19 · Bootstrap 5.3 · MariaDB 11.4 · Gradle 9.9.2 · Picocli 4.7.7 · AWS SDK v2.
+Stack: Kotlin 2.5.0 / Java 25 · Micronaut 5.2.9 · Hibernate JPA · Astro 7.4.14 + React 19 · Bootstrap 5.3 · MariaDB 11.4 · Gradle 9.9.3 · Picocli 4.7.7 · AWS SDK v2.
 
 ## Backend (`src/backendng/`)
 
@@ -102,7 +102,7 @@ aws_account_sharing, identity_providers, oauth_states, maintenance_banners, app_
 
 ## Access control
 
-Roles: `USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA` (additive feature eligibility), `CYBERDEF` (account-ticket submission and tracking only).
+Roles: `USER`, `ADMIN`, `VULN`, `RELEASE_MANAGER`, `REQ`, `REQADMIN`, `RISK`, `SECCHAMPION`, `REPORT`, `BETA` (additive feature eligibility), `CYBERDEF` (account-ticket submission and tracking only), `DPMANAGER` (data protection manager; assignable, grants no rights yet).
 
 Asset access (any of):
 1. ADMIN **or SECCHAMPION** role (universal access)

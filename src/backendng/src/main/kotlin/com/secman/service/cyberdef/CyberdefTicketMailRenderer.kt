@@ -4,6 +4,8 @@ import com.secman.domain.CyberdefTicket
 import com.secman.domain.CyberdefTicketEvent
 import com.secman.service.EmailTemplateRenderer
 import jakarta.inject.Singleton
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -25,12 +27,22 @@ open class CyberdefTicketMailRenderer(
 
     /** The mail for one outbox row of [kind]; [event] names the status change for updates. */
     open fun single(kind: String, ticket: CyberdefTicket, event: CyberdefTicketEvent?): Mail {
-        val template = templates.requireAllowed(if (kind == CyberdefTicketWriter.KIND_CREATED) TEMPLATE_CREATED else TEMPLATE_UPDATE)
+        val template = templates.requireAllowed(
+            when (kind) {
+                CyberdefTicketWriter.KIND_CREATED -> TEMPLATE_CREATED
+                CyberdefTicketWriter.KIND_OVERDUE_REMINDER -> TEMPLATE_REMINDER
+                else -> TEMPLATE_UPDATE
+            }
+        )
         val values = values(ticket, event?.toStatus?.name ?: ticket.status.name, event?.actorUsername.orEmpty(), event?.comment.orEmpty())
         fun prepare(raw: String) = templates.renderConditionalBlock(
             templates.renderConditionalBlock(raw, "ifSummary", settings.mailIncludesSummary), "ifDue", ticket.dueAt != null)
         val title = CyberdefTicketInput.cleanSingleLine(ticket.title).take(SUBJECT_TITLE_MAX)
-        val prefix = if (kind == CyberdefTicketWriter.KIND_CREATED) "[${ticket.severity}] New security ticket" else "Security ticket update"
+        val prefix = when (kind) {
+            CyberdefTicketWriter.KIND_CREATED -> "[${ticket.severity}] New security ticket"
+            CyberdefTicketWriter.KIND_OVERDUE_REMINDER -> "[${ticket.severity}] Overdue security ticket"
+            else -> "Security ticket update"
+        }
         return Mail(
             subject = "$prefix ${ticket.ticketKey} for AWS account ${ticket.awsAccountId}: $title",
             text = templates.render(prepare(templates.readText(template)), values, escape = false),
@@ -88,6 +100,7 @@ open class CyberdefTicketMailRenderer(
             "severity" to ticket.severity.name,
             "status" to status.replace('_', ' '),
             "dueDate" to (ticket.dueAt?.let { DUE_FORMAT.format(it) } ?: ""),
+            "daysOverdue" to (ticket.dueAt?.let { Duration.between(it, Instant.now()).toDays().coerceAtLeast(0) } ?: 0).toString(),
             "actor" to actor,
             "comment" to (if (settings.mailIncludesSummary) comment else ""),
             "summary" to (if (settings.mailIncludesSummary) ticket.description.take(SUMMARY_MAX) else ""),
@@ -98,6 +111,7 @@ open class CyberdefTicketMailRenderer(
         const val TEMPLATE_CREATED = "cyberdef-ticket-created"
         const val TEMPLATE_UPDATE = "cyberdef-ticket-update"
         const val TEMPLATE_DIGEST = "cyberdef-ticket-digest"
+        const val TEMPLATE_REMINDER = "cyberdef-ticket-reminder"
         private const val SUMMARY_MAX = 2_000
         private const val SUBJECT_TITLE_MAX = 120
         private val DUE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)

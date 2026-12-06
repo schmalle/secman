@@ -4,9 +4,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
-ORIGINAL_ARGS=("$@")
+
+# shellcheck source=lib/mcp-credentials.sh
+source "$SCRIPT_DIR/lib/mcp-credentials.sh"
+secman_mcp_split_args "$@"
+set -- ${SECMAN_MCP_ARGS[@]+"${SECMAN_MCP_ARGS[@]}"}
 
 USER_EMAIL=""
 USERNAME=""
@@ -32,6 +35,9 @@ Options:
   --use-case-name NAME       Defaults to "AWS account <ID>"
   --requirement-text TEXT    Defaults to an account-specific review requirement
   --deadline-days DAYS       Assessment deadline, 1..3650 (default: 7)
+  --secrets pass|aws         Where missing credentials come from (default: pass;
+                             also SECMAN_SECRET_BACKEND). aws reads secret
+                             SECMAN_AWS_SECRET_ID (default: secman/dev)
   -h, --help                 Show this help
 
 The password is always read twice from standard input and is never accepted as
@@ -52,17 +58,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "${SECMAN_BACKEND_URL:-}" || -z "${SECMAN_MCP_KEY:-}" || -z "${SECMAN_ADMIN_EMAIL:-}" ]]; then
-    command -v pass-cli >/dev/null || {
-        echo "pass-cli is required to resolve SecMan credentials" >&2
-        exit 1
-    }
-    [[ -f "$REPO_ROOT/secmanpp.env" ]] || {
-        echo "Missing Proton Pass environment file: $REPO_ROOT/secmanpp.env" >&2
-        exit 1
-    }
-    exec pass-cli run --env-file "$REPO_ROOT/secmanpp.env" -- "$SCRIPT_PATH" "${ORIGINAL_ARGS[@]}"
-fi
+secman_mcp_ensure_credentials "$SCRIPT_PATH" "SECMAN_BACKEND_URL SECMAN_MCP_KEY SECMAN_ADMIN_EMAIL"
 
 for command_name in curl jq; do
     command -v "$command_name" >/dev/null || {

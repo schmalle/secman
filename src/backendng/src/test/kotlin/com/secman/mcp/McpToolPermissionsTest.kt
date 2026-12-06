@@ -289,4 +289,28 @@ class McpToolPermissionsTest {
                 .containsExactlyInAnyOrderElementsOf(submit + respond + "add_cyberdef_ticket_comment")
         }
     }
+
+    private val ticketTools = setOf(
+        "create_cyberdef_ticket", "create_cyberdef_tickets", "list_cyberdef_tickets",
+        "get_cyberdef_ticket", "get_cyberdef_ticket_updates", "set_cyberdef_ticket_status",
+        "add_cyberdef_ticket_comment", "list_my_security_tickets", "get_my_security_ticket",
+        "update_my_security_ticket_status",
+    )
+
+    @Test
+    fun `ticket tool set is exactly the documented ten in both tables`() {
+        for (table in listOf(McpToolPermissions.LISTING, McpToolPermissions.CALLING)) {
+            assertThat(table.keys.filter { Regex("cyberdef|security_ticket").containsMatchIn(it) }.toSet())
+                .describedAs("docs/CYBERDEF_TICKETS.md lists exactly these MCP tools")
+                .isEqualTo(ticketTools)
+        }
+    }
+
+    @Test
+    fun `no ticket tool offers deletion`() {
+        for (name in ticketTools) {
+            assertThat(name).describedAs("docs/CYBERDEF_TICKETS.md: closing is the only way to retire a ticket")
+                .doesNotContainPattern("delete|purge|remove")
+        }
+    }
 }

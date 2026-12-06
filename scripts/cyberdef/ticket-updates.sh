@@ -23,6 +23,7 @@ Usage: scripts/cyberdef/ticket-updates.sh [options]
   --follow           keep polling instead of exiting when caught up
   --interval SEC     seconds between polls with --follow (default 60)
   --print-request    print the first MCP request and exit; no network, no credentials
+  --secrets          pass|aws: where missing credentials come from (default pass)
   --as EMAIL         delegated user (default: SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL)
   -h, --help
 

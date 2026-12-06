@@ -35,12 +35,12 @@ dependencies {
     implementation("org.apache.commons:commons-csv:1.14.1")
 
     // AWS SDK for S3 (Feature 065 - S3 User Mapping Import)
-    implementation(platform("software.amazon.awssdk:bom:2.59.10"))
+    implementation(platform("software.amazon.awssdk:bom:2.60.0"))
     implementation("software.amazon.awssdk:s3")
     
     // Kotlin
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.5.0")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0")
     
     // Logging
     runtimeOnly("ch.qos.logback:logback-classic:1.6.8")
@@ -53,7 +53,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:6.1.3")
     testImplementation("org.junit.jupiter:junit-jupiter-engine:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
-    testImplementation("io.mockk:mockk:1.14.12")
+    testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")
 }
 

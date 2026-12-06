@@ -20,6 +20,7 @@ They need `curl` and `jq`.
 | `SECMAN_MCP_KEY` | MCP API key (`ASSETS_READ` and/or `VULNERABILITIES_READ`) |
 | `SECMAN_MCP_USER_EMAIL` | Email of the user the key delegates to; results follow that user's access |
 | `SECMAN_INSECURE=1` | Optional: skip TLS verification (self-signed certificates only) |
+| `SECMAN_SECRET_BACKEND=aws` | Optional: read the three values above from AWS Secrets Manager instead ([details](../../docs/MCP_TEST_SCRIPTS.md)) |
 
 ## Usage
 

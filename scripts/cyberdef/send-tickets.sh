@@ -23,6 +23,7 @@ already created instead of creating them twice.
                        ticket of the run (repeatable, max 20)
   --dry-run            let SecMan validate and resolve every ticket; store and send nothing
   --print-request      print the first MCP request and exit; no network, no credentials
+  --secrets            pass|aws: where missing credentials come from (default pass)
   --as EMAIL           delegated user (default: SECMAN_CYBERDEF_EMAIL, then SECMAN_ADMIN_EMAIL)
   -h, --help
 

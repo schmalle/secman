@@ -12,6 +12,7 @@ mcp/package-lock.json
 # Build outputs
 build/
 dist/
+specs/
 out/
 output/
 .kotlin/
@@ -144,3 +145,6 @@ extensions/secman_source/
 review.cloudfile.txt
 review.cov.txt
 /docs/plans
+/.e2e-logs
+/.e2e-logs
+/.gradle/configuration-cache

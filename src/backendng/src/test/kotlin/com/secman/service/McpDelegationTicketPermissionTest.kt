@@ -34,6 +34,13 @@ class McpDelegationTicketPermissionTest {
     }
 
     @Test
+    fun `DPMANAGER implies no MCP permissions of its own`() {
+        assertThat(service.getUserImpliedPermissions(user(User.Role.DPMANAGER))).isEmpty()
+        assertThat(service.computeEffectivePermissions(user(User.Role.DPMANAGER), fullKey)).containsExactlyInAnyOrder(
+            McpPermission.TICKETS_RESPOND, McpPermission.PERSONAL_INVENTORY_READ)
+    }
+
+    @Test
     fun `the API key still caps ticket permissions`() {
         val readOnlyKey = mockk<McpApiKey>().also { every { it.getPermissionSet() } returns setOf(McpPermission.ASSETS_READ) }
         assertThat(service.computeEffectivePermissions(user(User.Role.CYBERDEF), readOnlyKey)).isEmpty()

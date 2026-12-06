@@ -155,6 +155,26 @@ open class CyberdefTicketWriter(
         CyberdefActorKind.SYSTEM -> emptyList()
     }
 
+    /**
+     * Queues one overdue reminder per recipient for [reminderRound] of [ticketId], skipping
+     * addresses that already have a row for that round. The round is part of the unique event
+     * key, so a rerun or a restart the same night cannot send the same reminder twice.
+     */
+    @Transactional
+    open fun queueReminders(ticketId: Long, emails: List<String>, reminderRound: Long): List<Long> {
+        val now = Instant.now()
+        val rows = emails.distinct()
+            .map { it to eventKey(ticketId, -reminderRound, KIND_OVERDUE_REMINDER, it) }
+            .filterNot { (_, key) -> notifications.existsByEventKey(key) }
+            .map { (email, key) ->
+                CyberdefTicketNotification(
+                    ticketId = ticketId, recipientEmail = email, kind = KIND_OVERDUE_REMINDER,
+                    eventKey = key, createdAt = now, updatedAt = now
+                )
+            }
+        return if (rows.isEmpty()) emptyList() else notifications.saveAll(rows).mapNotNull { it.id }
+    }
+
     private fun queue(ticketId: Long, eventId: Long, kind: String, emails: List<String>, now: Instant, batchKey: String? = null): List<Long> {
         if (emails.isEmpty()) return emptyList()
         val rows = emails.distinct().map { email ->
@@ -170,6 +190,7 @@ open class CyberdefTicketWriter(
         const val KIND_CREATED = "CREATED"
         const val KIND_STATUS_CHANGED = "STATUS_CHANGED"
         const val KIND_DEFENDER_UPDATE = "DEFENDER_UPDATE"
+        const val KIND_OVERDUE_REMINDER = "OVERDUE_REMINDER"
 
         fun eventKey(ticketId: Long, eventId: Long, kind: String, email: String): String =
             MessageDigest.getInstance("SHA-256")

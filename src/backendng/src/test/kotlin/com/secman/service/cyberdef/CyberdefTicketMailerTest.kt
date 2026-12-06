@@ -42,6 +42,17 @@ class CyberdefTicketMailerTest {
     }
 
     @Test
+    fun `an overdue reminder names the days overdue and links to the ticket`() {
+        val due = java.time.Instant.now().minus(java.time.Duration.ofDays(3)).minusSeconds(60)
+        val mail = CyberdefTicketMailRenderer(templates, testSettings())
+            .single(CyberdefTicketWriter.KIND_OVERDUE_REMINDER, ticket(10).also { it.dueAt = due }, null)
+
+        assertThat(mail.subject).startsWith("[HIGH] Overdue security ticket")
+        assertThat(mail.text).contains("3 days ago").doesNotContain("SECRET-DETAIL")
+        assertThat(mail.html).contains("https://secman.example.test/security-tickets/10")
+    }
+
+    @Test
     fun `a row another dispatcher claimed is not sent again`() {
         stub(listOf(row(5, 10)), ticket(10))
         every { notifications.claim(5, CyberdefTicketNotification.STATUS_PENDING, any()) } returns 0
