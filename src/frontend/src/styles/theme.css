@@ -161,3 +161,35 @@
   --scand-transition-normal: 200ms ease;
   --scand-transition-slow: 300ms ease;
 }
+
+/* Workspace tabs in the header: navigation links, not a tablist. */
+.workspace-tabs .navbar-nav {
+  flex-direction: row;
+  gap: 0.5rem;
+}
+
+.workspace-tab {
+  color: var(--scand-text-secondary);
+  border-bottom: 3px solid transparent;
+  padding-bottom: calc(0.5rem - 3px);
+  transition: color var(--scand-transition-fast), border-color var(--scand-transition-fast);
+}
+
+.workspace-tab:hover,
+.workspace-tab:focus-visible {
+  color: var(--scand-text-primary);
+}
+
+.workspace-tab.active,
+.workspace-tab[aria-current="page"] {
+  color: var(--scand-text-primary);
+  border-bottom-color: var(--scand-primary);
+}
+
+/* Narrow screens: the tabs sit inside the navbar toggler and stack. */
+@media (max-width: 991.98px) {
+  .workspace-tabs .navbar-nav {
+    flex-direction: column;
+    gap: 0;
+  }
+}
