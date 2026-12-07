@@ -15,6 +15,11 @@ interface IsmsReviewParticipantRepository : JpaRepository<IsmsReviewParticipant,
 
     fun findByReviewIdAndUserId(reviewId: Long, userId: Long): Optional<IsmsReviewParticipant>
 
+    /** The existing rows of one review for a set of recipients, so an invitation round reads them in one query. */
+    fun findByReviewIdAndUserIdIn(reviewId: Long, userIds: Collection<Long>): List<IsmsReviewParticipant>
+
+    fun findByIdIn(ids: Collection<Long>): List<IsmsReviewParticipant>
+
     fun existsByReviewIdAndUserId(reviewId: Long, userId: Long): Boolean
 
     fun deleteByReviewId(reviewId: Long)

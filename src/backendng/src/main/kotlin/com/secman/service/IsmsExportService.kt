@@ -5,11 +5,13 @@ import com.secman.repository.IsmsAuditFindingRepository
 import com.secman.repository.IsmsAuditRepository
 import com.secman.repository.IsmsControlRepository
 import com.secman.repository.IsmsCorrectiveActionRepository
+import com.secman.repository.IsmsDocumentAiReviewRepository
 import com.secman.repository.IsmsDocumentRepository
 import com.secman.repository.IsmsManagementReviewRepository
 import com.secman.util.ExcelSanitizer
 import io.micronaut.data.model.Page
 import io.micronaut.data.model.Pageable
+import io.micronaut.data.model.Sort
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
 import org.apache.poi.ss.usermodel.CellStyle
@@ -37,12 +39,16 @@ open class IsmsExportService(
     private val auditService: IsmsAuditService,
     private val contextService: IsmsContextService,
     private val planningService: IsmsPlanningService,
-    private val reviewRepository: IsmsManagementReviewRepository
+    private val reviewRepository: IsmsManagementReviewRepository,
+    private val aiReviewRepository: IsmsDocumentAiReviewRepository,
+    private val aiReviewService: IsmsAiReviewService
 ) {
     private val log = LoggerFactory.getLogger(IsmsExportService::class.java)
 
     companion object {
         const val MAX_ROWS = 50_000
+        /** Below the 32,767-character limit of an Excel cell. */
+        private const val MAX_CELL = 32_000
         private const val PAGE = 500
         private const val SERVICE_PAGE = IsmsInput.MAX_PAGE_SIZE
     }
@@ -140,7 +146,8 @@ open class IsmsExportService(
     open fun registerSheets(): List<Sheet> = listOf(
         scopeSheet(), issueSheet(), partySheet(), responsibilitySheet(), documentSheet().renamed("Documents"),
         soaSheet(), treatmentSheet(), objectiveSheet(), awarenessSheet(), auditSheet(),
-        findingSheet().renamed("Audit findings"), reviewSheet(), correctiveSheet().renamed("Corrective actions")
+        findingSheet().renamed("Audit findings"), reviewSheet(), correctiveSheet().renamed("Corrective actions"),
+        aiReviewSheet()
     )
 
     private fun Sheet.renamed(name: String) = Sheet(name, headers, rows)
@@ -228,6 +235,23 @@ open class IsmsExportService(
         }
         val headers = listOf("Title", "Date", "Status", "Attendees", "Discussion", "Decisions", "Finalized by", "Finalized at")
         return Sheet("Management reviews", headers, rows)
+    }
+
+    /** Every stored AI review, oldest first, so an auditor sees how a document's assessment evolved. */
+    private fun aiReviewSheet(): Sheet {
+        val rows = readPaged({ aiReviewRepository.findAll(Pageable.from(it.number, it.size, Sort.of(Sort.Order.asc("id")))) }) { page ->
+            val codes = documentRepository.findByIdIn(page.map { it.documentId }.toSet()).associate { it.id to it.docCode }
+            page.map { r ->
+                val review = aiReviewService.toDto(r)
+                val gaps = review.gaps.joinToString("\n") { g -> "${g.severity}${g.clause?.let { c -> " [$c]" } ?: ""}: ${g.finding}" }
+                listOf(
+                    codes[r.documentId] ?: "#${r.documentId}", r.versionLabel, r.createdAt?.toString(), r.requestedBy, r.model,
+                    r.score.toString(), r.verdict.name, r.summary, gaps.take(MAX_CELL)
+                )
+            }
+        }
+        val headers = listOf("Document", "Version", "Reviewed at", "Requested by", "Model", "Score", "Verdict", "Summary", "Gaps")
+        return Sheet("Document AI reviews", headers, rows)
     }
 
     /** Reads an IsmsPage-returning service list page by page, bounded by [MAX_ROWS]. */

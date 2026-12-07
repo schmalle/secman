@@ -100,28 +100,30 @@ open class IsmsReviewMailService(
         userIds: List<Long>,
         kind: IsmsReviewMailKind,
         responseDueDate: java.time.LocalDate?
-    ): Map<Long, Long> =
-        userIds.associateWith { userId ->
-            val row = participantRepository.findByReviewIdAndUserId(reviewId, userId).orElse(null)
-                ?: IsmsReviewParticipant(reviewId = reviewId, userId = userId)
-            row.lastMailKind = kind
-            row.delivered = false
-            if (responseDueDate != null) row.responseDueDate = responseDueDate
-            val saved = if (row.id == null) participantRepository.save(row) else participantRepository.update(row)
-            saved.id!!
+    ): Map<Long, Long> {
+        val existing = participantRepository.findByReviewIdAndUserIdIn(reviewId, userIds).associateBy { it.userId }
+        val rows = userIds.map { userId ->
+            (existing[userId] ?: IsmsReviewParticipant(reviewId = reviewId, userId = userId)).apply {
+                lastMailKind = kind
+                delivered = false
+                if (responseDueDate != null) this.responseDueDate = responseDueDate
+            }
         }
+        val (fresh, known) = rows.partition { it.id == null }
+        val saved = participantRepository.saveAll(fresh) + participantRepository.updateAll(known)
+        return saved.associate { it.userId to it.id!! }
+    }
 
     /** Writes the outcome of each mail attempt in one short transaction. */
     @Transactional
     open fun recordDelivery(rowIds: Map<Long, Long>, delivered: Map<Long, Boolean>) {
         val now = Instant.now()
-        rowIds.forEach { (userId, rowId) ->
-            participantRepository.findById(rowId).ifPresent { row ->
-                row.delivered = delivered[userId] == true
-                row.lastSentAt = now
-                participantRepository.update(row)
-            }
+        val rows = participantRepository.findByIdIn(rowIds.values)
+        rows.forEach { row ->
+            row.delivered = delivered[row.userId] == true
+            row.lastSentAt = now
         }
+        participantRepository.updateAll(rows)
     }
 
     /** Participants of a review with their delivery state and answers. */

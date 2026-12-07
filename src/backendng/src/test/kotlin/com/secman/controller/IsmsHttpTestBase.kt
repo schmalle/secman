@@ -15,7 +15,7 @@ import jakarta.inject.Inject
 import org.junit.jupiter.api.BeforeEach
 
 /**
- * Shared HTTP plumbing of the audit package and review mail integration tests: one ISMS
+ * Shared HTTP plumbing of the ISMS audit package, review mail and AI integration tests: one ISMS
  * manager, one security champion and one plain user, and per-call authentication.
  */
 abstract class IsmsHttpTestBase(private val prefix: String) : BaseIntegrationTest() {

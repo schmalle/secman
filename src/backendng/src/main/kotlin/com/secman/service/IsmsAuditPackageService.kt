@@ -142,6 +142,7 @@ open class IsmsAuditPackageService(
         val versions = versionRepository.findByDocumentIdOrderByUploadedAtDesc(document.id!!)
             .filter { scope == IsmsAuditDocumentScope.ALL || it.versionLabel == document.currentVersion }
         for (version in versions) {
+            // One blob per query on purpose: loading a page of blobs at once would hold them all in memory.
             // The declared size is checked first so an oversized blob is never read.
             sink.checkRoom(version.sizeBytes)
             val bytes = fileRepository.findByVersionId(version.id!!).orElse(null)?.content

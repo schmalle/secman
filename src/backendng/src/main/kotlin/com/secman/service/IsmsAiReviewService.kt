@@ -192,6 +192,9 @@ open class IsmsAiReviewService(
 
     /** Runs the model and stores the review. Called from a job, outside any transaction. */
     open fun run(plan: IsmsAiReviewPlan, actor: String): IsmsDocumentAiReview {
+        // Checked again here: the document may have been reclassified while the job waited in the queue.
+        val document = documentRepository.findById(plan.documentId).orElseThrow { IsmsNotFoundException("Document") }
+        availability.requireShareable(document.classification)
         val file = fileRepository.findByVersionId(plan.versionId).orElseThrow { IsmsNotFoundException("Document file") }
         val isPdf = plan.filename.substringAfterLast('.', "").lowercase() == "pdf"
         val body = if (isPdf) null else IsmsAiTextExtractor.extract(plan.filename, file.content, config.maxInputChars)

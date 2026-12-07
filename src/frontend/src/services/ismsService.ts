@@ -387,7 +387,9 @@ export const ismsApi = {
   aiReviewVersion: (documentId: number, versionId: number, focus?: string) =>
     post<AiJobDto>(`/documents/${documentId}/versions/${versionId}/ai-review`, { focus }, 'Could not start the review'),
   aiJobs: (f: PageParams = {}) => get<Paged<AiJobDto> | AiJobDto[]>(`/ai/jobs${qs(f)}`, 'Failed to load AI jobs'),
-  aiDocumentReviews: (documentId: number) => get<AiReviewDto[]>(`/documents/${documentId}/ai-reviews`, 'Failed to load AI reviews'),
+  // Paged on the server; the newest 50 reviews of one document are plenty for the panel.
+  aiDocumentReviews: (documentId: number) =>
+    get<Partial<Paged<AiReviewDto>>>(`/documents/${documentId}/ai-reviews?size=50`, 'Failed to load AI reviews').then((p) => p.items ?? []),
   aiRaiseGapAction: (reviewId: number, index: number) =>
     post<CorrectiveActionDto>(`/ai/reviews/${reviewId}/gaps/${index}/corrective-action`, undefined, 'Could not raise the corrective action'),
   aiAnalysis: () => get<unknown>('/ai/analysis', 'Failed to load the analysis'),

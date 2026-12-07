@@ -52,9 +52,13 @@ class IsmsReviewMailServiceTest {
         every { dashboard.dashboard() } returns emptyDashboard()
         every { users.findByIdIn(any()) } answers { listOf(manager, admin, disabledManager).filter { it.id in firstArg<Collection<Long>>() } }
         every { participants.findByReviewIdAndUserId(any(), any()) } returns Optional.empty()
-        every { participants.save(any()) } answers { firstArg<IsmsReviewParticipant>().also { it.id = 100L + it.userId } }
-        every { participants.findById(any()) } answers {
-            Optional.of(IsmsReviewParticipant(id = firstArg(), reviewId = 5, userId = firstArg<Long>() - 100))
+        every { participants.findByReviewIdAndUserIdIn(any(), any()) } returns emptyList()
+        every { participants.saveAll(any<Iterable<IsmsReviewParticipant>>()) } answers {
+            firstArg<Iterable<IsmsReviewParticipant>>().onEach { it.id = 100L + it.userId }.toList()
+        }
+        every { participants.updateAll(any<Iterable<IsmsReviewParticipant>>()) } answers { firstArg<Iterable<IsmsReviewParticipant>>().toList() }
+        every { participants.findByIdIn(any()) } answers {
+            firstArg<Collection<Long>>().map { IsmsReviewParticipant(id = it, reviewId = 5, userId = it - 100) }
         }
         every { participants.update(any()) } answers { firstArg() }
     }

@@ -14,6 +14,7 @@ import com.secman.repository.IsmsDocumentFileRepository
 import com.secman.repository.IsmsDocumentRepository
 import com.secman.repository.IsmsDocumentVersionRepository
 import io.mockk.every
+import io.mockk.verify
 import io.mockk.mockk
 import io.mockk.slot
 import org.assertj.core.api.Assertions.assertThat
@@ -60,6 +61,15 @@ class IsmsAiReviewServiceTest {
         document.classification = IsmsClassification.RESTRICTED
         assertThatThrownBy { service().prepare(1, 5, null) }.isInstanceOf(IsmsValidationException::class.java)
         assertThat(service(allowConfidential = true).prepare(1, 5, null).documentId).isEqualTo(1)
+    }
+
+    @Test
+    fun `a document reclassified while the job waited is not sent`() {
+        val svc = service()
+        val plan = svc.prepare(1, 5, null)
+        document.classification = IsmsClassification.CONFIDENTIAL
+        assertThatThrownBy { svc.run(plan, "bob") }.isInstanceOf(IsmsValidationException::class.java)
+        verify(exactly = 0) { client.complete(any()) }
     }
 
     @Test

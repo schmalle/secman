@@ -16,13 +16,25 @@ import java.util.zip.ZipInputStream
 @MicronautTest(environments = ["test"], transactional = false)
 class IsmsAuditPackageIntegrationTest : IsmsHttpTestBase("ap") {
 
+    private companion object {
+        /** Test packages are tiny; anything larger means the decompressed size is unbounded. */
+        const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
+    }
+
     private fun zipEntries(user: com.secman.domain.User, query: String): Pair<Map<String, ByteArray>, io.micronaut.http.HttpResponse<ByteArray>> {
         val response = client.toBlocking().exchange(
             HttpRequest.GET<Any>("/api/isms/audit-package$query").bearerAuth(token(user)), ByteArray::class.java
         )
         val entries = linkedMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(response.body()!!)).use { zip ->
-            generateSequence { zip.nextEntry }.forEach { entries[it.name] = zip.readBytes() }
+            generateSequence { zip.nextEntry }.forEach { entry ->
+                // The archive goes to external auditors: no entry may climb out of the extraction folder.
+                assertThat(entry.name.split('/')).`as`("unsafe entry ${entry.name}").doesNotContain("..", ".", "")
+                assertThat(entry.name).doesNotStartWith("/").doesNotContain("\\")
+                val bytes = zip.readNBytes(MAX_ENTRY_BYTES + 1)
+                assertThat(bytes.size).isLessThanOrEqualTo(MAX_ENTRY_BYTES)
+                entries[entry.name] = bytes
+            }
         }
         return entries to response
     }
@@ -61,7 +73,8 @@ class IsmsAuditPackageIntegrationTest : IsmsHttpTestBase("ap") {
             val names = (0 until wb.numberOfSheets).map { wb.getSheetName(it) }
             assertThat(names).containsExactly(
                 "Scope", "Context issues", "Interested parties", "Responsibilities", "Documents", "Statement of Applicability",
-                "Risk treatments", "Objectives", "Awareness", "Audits", "Audit findings", "Management reviews", "Corrective actions"
+                "Risk treatments", "Objectives", "Awareness", "Audits", "Audit findings", "Management reviews", "Corrective actions",
+                "Document AI reviews"
             )
         }
 
