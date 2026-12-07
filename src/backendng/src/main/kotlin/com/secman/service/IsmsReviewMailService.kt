@@ -162,7 +162,7 @@ open class IsmsReviewMailService(
     open fun myInvitations(actor: String): List<IsmsMyInvitationDto> {
         val userId = userRepository.findByUsername(actor).orElse(null)?.id ?: return emptyList()
         val rows = participantRepository.findOpenByUserId(userId, Pageable.from(0, MAX_RECIPIENTS))
-        val reviews = reviewRepository.findAllById(rows.map { it.reviewId }).associateBy { it.id }
+        val reviews = participantRepository.findReviewsByIds(rows.map { it.reviewId }.ifEmpty { listOf(-1L) }).associateBy { it.id }
         return rows.mapNotNull { r ->
             val review = reviews[r.reviewId] ?: return@mapNotNull null
             IsmsMyInvitationDto(review.id!!, review.title, review.reviewDate, r.responseDueDate, r.decision)
@@ -198,7 +198,7 @@ open class IsmsReviewMailService(
         val stored = review.inputsSnapshot
         if (!stored.isNullOrBlank()) {
             try {
-                return jsonMapper.readValue(stored, IsmsDashboardDto::class.java)
+                jsonMapper.readValue(stored, IsmsDashboardDto::class.java)?.let { return it }
             } catch (e: Exception) {
                 log.warn("ISMS management review {} input snapshot unreadable ({}); using the live dashboard", review.id, e.javaClass.simpleName)
             }

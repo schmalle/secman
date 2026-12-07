@@ -1,5 +1,6 @@
 package com.secman.repository
 
+import com.secman.domain.IsmsManagementReview
 import com.secman.domain.IsmsReviewParticipant
 import io.micronaut.data.annotation.Query
 import io.micronaut.data.annotation.Repository
@@ -27,4 +28,8 @@ interface IsmsReviewParticipantRepository : JpaRepository<IsmsReviewParticipant,
         """
     )
     fun findOpenByUserId(userId: Long, pageable: Pageable): List<IsmsReviewParticipant>
+
+    /** Batch lookup of the reviews behind a page of participant rows. */
+    @Query("SELECT r FROM IsmsManagementReview r WHERE r.id IN :ids")
+    fun findReviewsByIds(ids: Collection<Long>): List<IsmsManagementReview>
 }
