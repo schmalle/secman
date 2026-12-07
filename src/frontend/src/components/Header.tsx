@@ -1,4 +1,15 @@
 import React, { useState, useEffect } from 'react';
+import {
+    WORKSPACE_LABELS,
+    availableWorkspaces,
+    navContextFromUser,
+    readStoredWorkspace,
+    resolveWorkspace,
+    showWorkspaceTabs,
+    storeWorkspace,
+    workspaceLanding,
+    type WorkspaceId,
+} from './workspaceNav';
 
 interface User {
     id: number;
@@ -7,10 +18,44 @@ interface User {
     roles: string[];
     hasProfilePicture?: boolean;
     profilePictureUpdatedAt?: string | null;
+    workgroupCount?: number;
+    accountVulnsAvailable?: boolean;
+    awsAccountCount?: number;
+    domainCount?: number;
 }
 
 // Window.currentUser is declared globally in src/utils/auth-init.ts.
 // dispatchEvent is built into lib.dom.d.ts and doesn't need re-declaring.
+
+type WorkspaceLinkProps = { href: string; onClick: () => void; 'aria-current': 'page' | undefined };
+
+/** Navigation links (not a tablist) for the domain workspaces; the badge mirrors pending exceptions. */
+const WorkspaceTabs = ({ tabs, workspace, pendingExceptions, linkFor }: {
+    tabs: WorkspaceId[];
+    workspace: WorkspaceId | null;
+    pendingExceptions: number;
+    linkFor: (id: WorkspaceId) => WorkspaceLinkProps;
+}) => (
+    <nav aria-label="Workspaces" className="workspace-tabs">
+        <ul className="navbar-nav">
+            {tabs.map((id) => (
+                <li className="nav-item" key={id}>
+                    <a className={'nav-link workspace-tab' + (workspace === id ? ' active' : '')} {...linkFor(id)}>
+                        {WORKSPACE_LABELS[id]}
+                        {id === 'vulnerabilities' && pendingExceptions > 0 && (
+                            <span
+                                className="badge bg-danger ms-2"
+                                title={`${pendingExceptions} exception${pendingExceptions > 1 ? 's' : ''} pending approval`}
+                            >
+                                {pendingExceptions}
+                            </span>
+                        )}
+                    </a>
+                </li>
+            ))}
+        </ul>
+    </nav>
+);
 
 const Header = () => {
     const [user, setUser] = useState<User | null | undefined>(undefined); // undefined initially, null if not logged in, User if logged in
@@ -18,6 +63,34 @@ const Header = () => {
     // common path this never fires: the avatar is only requested when hasProfilePicture is true,
     // so users without a picture produce no request and therefore no 404.
     const [avatarFailed, setAvatarFailed] = useState(false);
+
+    const [workspace, setWorkspace] = useState<WorkspaceId | null>(null);
+    // Mirrors the count the sidebar streams; the header opens no connection of its own.
+    const [pendingExceptions, setPendingExceptions] = useState<number>(0);
+
+    const navCtx = navContextFromUser(user);
+    const available = availableWorkspaces(navCtx);
+    const tabsShown = showWorkspaceTabs(available);
+    const tabs = available.filter((id) => id !== 'administration');
+    const rolesKey = navCtx.roles.join(',');
+
+    useEffect(() => {
+        if (!user) return;
+        setWorkspace(resolveWorkspace(window.location.pathname, available, readStoredWorkspace()));
+    }, [rolesKey, user === undefined]);
+
+    useEffect(() => {
+        const onCount = (event: Event) => setPendingExceptions(Number((event as CustomEvent).detail) || 0);
+        setPendingExceptions(Number((window as any).secmanPendingExceptions) || 0);
+        window.addEventListener('secman:pending-exceptions', onCount);
+        return () => window.removeEventListener('secman:pending-exceptions', onCount);
+    }, []);
+
+    const workspaceLink = (id: WorkspaceId) => ({
+        href: workspaceLanding(id, navCtx),
+        onClick: () => storeWorkspace(id),
+        'aria-current': workspace === id ? ('page' as const) : undefined,
+    });
 
     const handleLogout = async () => {
         try {
@@ -99,7 +172,22 @@ const Header = () => {
                     <span className="navbar-toggler-icon"></span>
                 </button>
                 <div className="collapse navbar-collapse" id="navbarNavDropdown">
-                    <ul className="navbar-nav ms-auto">
+                    {tabsShown && (
+                        <WorkspaceTabs tabs={tabs} workspace={workspace} pendingExceptions={pendingExceptions} linkFor={workspaceLink} />
+                    )}
+                    <ul className="navbar-nav ms-auto align-items-lg-center">
+                        {tabsShown && available.includes('administration') && (
+                            <li className="nav-item">
+                                <a
+                                    className={'nav-link workspace-tab workspace-gear' + (workspace === 'administration' ? ' active' : '')}
+                                    title="Administration"
+                                    aria-label="Administration"
+                                    {...workspaceLink('administration')}
+                                >
+                                    <i className="bi bi-gear-fill"></i>
+                                </a>
+                            </li>
+                        )}
                         {user ? (
                             <li className="nav-item dropdown">
                                 <a className="nav-link dropdown-toggle" href="#" id="navbarDropdownMenuLink" role="button" data-bs-toggle="dropdown" aria-expanded="false">
