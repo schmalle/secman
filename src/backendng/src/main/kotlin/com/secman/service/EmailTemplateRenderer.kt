@@ -59,6 +59,7 @@ open class EmailTemplateRenderer {
             "account-onboarding-reminder",
             "workgroup-overdue-notification",
             "inactive-account-warning",
+            "isms-management-review",
             "cyberdef-ticket-created",
             "cyberdef-ticket-update",
             "cyberdef-ticket-digest",

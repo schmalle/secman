@@ -14,6 +14,7 @@ import com.secman.dto.IsmsReviewRequest
 import com.secman.exception.IsmsNotFoundException
 import com.secman.exception.IsmsValidationException
 import com.secman.repository.IsmsManagementReviewRepository
+import com.secman.repository.IsmsReviewParticipantRepository
 import io.micronaut.data.model.Sort
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
@@ -27,6 +28,7 @@ import java.time.Instant
 @Singleton
 open class IsmsReviewService(
     private val repository: IsmsManagementReviewRepository,
+    private val participantRepository: IsmsReviewParticipantRepository,
     private val dashboardService: IsmsDashboardService,
     private val correctiveService: IsmsCorrectiveActionService,
     private val jsonMapper: JsonMapper
@@ -58,7 +60,10 @@ open class IsmsReviewService(
     /** Only a DRAFT review can be deleted. */
     @Transactional
     open fun delete(id: Long, actor: String) {
-        repository.delete(findDraft(id))
+        val review = findDraft(id)
+        // Participants go first: schemas built by hbm2ddl have no ON DELETE CASCADE (V317 adds it in production).
+        participantRepository.deleteByReviewId(id)
+        repository.delete(review)
         log.info("ISMS management review {} deleted by {}", id, IsmsInput.forLog(actor))
     }
 

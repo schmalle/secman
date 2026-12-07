@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { ManagementReviewDto, ManagementReviewRequest, ReviewActionRequest } from '../../services/ismsService';
 import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { SendEmailModal, ParticipantsPanel } from './IsmsReviewMail';
+import { parseReviewParam } from './ismsAiLogic';
 import { flattenSnapshot, isDraftReview, safeParseJson } from './ismsLogic';
 
 const SIZE = 25;
@@ -54,8 +56,8 @@ function ReviewActionModal({ action, setAction, error, busy, onSave, onClose }: 
 }
 
 /** Status row with the draft-only buttons: refresh inputs, finalize (needs saved decisions) and add action. */
-function ReviewToolbar({ review, busy, onRefresh, onFinalize, onAddAction }: {
-  review: ManagementReviewDto; busy: boolean; onRefresh: () => void; onFinalize: () => void; onAddAction: () => void;
+function ReviewToolbar({ review, busy, onRefresh, onFinalize, onAddAction, onEmail }: {
+  review: ManagementReviewDto; busy: boolean; onRefresh: () => void; onFinalize: () => void; onAddAction: () => void; onEmail: () => void;
 }) {
   const draft = isDraftReview(review.status);
   const hasDecisions = !!(review.decisions ?? '').trim();
@@ -67,6 +69,7 @@ function ReviewToolbar({ review, busy, onRefresh, onFinalize, onAddAction }: {
         {draft && <button className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={onRefresh}>Refresh inputs</button>}
         {draft && <button className="btn btn-sm btn-success" disabled={busy || !hasDecisions} title={hasDecisions ? '' : 'Save decisions first'} onClick={onFinalize}>Finalize</button>}
         <button className="btn btn-sm btn-outline-primary" onClick={onAddAction}>Add action</button>
+        <button className="btn btn-sm btn-outline-primary" onClick={onEmail}><i className="bi bi-envelope me-1"></i>Send by email</button>
       </div>
     </div>
   );
@@ -80,6 +83,8 @@ function DetailModal({ id, onClose, onChanged }: { id: number; onClose: () => vo
   const [notice, setNotice] = useState<string | null>(null);
   const [form, setForm] = useState<ManagementReviewRequest | null>(null);
   const [action, setAction] = useState<ReviewActionRequest | null>(null);
+  const [emailing, setEmailing] = useState(false);
+  const [mailKey, setMailKey] = useState(0);
   const review = state.data;
   const draft = !!review && isDraftReview(review.status);
   const current = form ?? (review ? { title: review.title, reviewDate: review.reviewDate, attendees: review.attendees ?? '', discussion: review.discussion ?? '', decisions: review.decisions ?? '' } : null);
@@ -98,13 +103,15 @@ function DetailModal({ id, onClose, onChanged }: { id: number; onClose: () => vo
       {review && current && (
         <>
           <ReviewToolbar review={review} busy={act.busy} onRefresh={() => act.run(() => ismsApi.refreshReviewInputs(id))} onFinalize={finalize}
-            onAddAction={() => { act.setError(null); setAction(blankAction); }} />
+            onAddAction={() => { act.setError(null); setAction(blankAction); }} onEmail={() => setEmailing(true)} />
           <h6>Inputs (frozen snapshot)</h6>
           <div className="border rounded p-2 mb-3" style={{ maxHeight: '220px', overflow: 'auto' }}><Snapshot text={review.inputsSnapshot} /></div>
           <ReviewFields current={current} draft={draft} set={set} />
           {draft && <button className="btn btn-primary btn-sm" onClick={save} disabled={act.busy || form === null}>Save changes</button>}
+          <ParticipantsPanel reviewId={id} status={review.status} refreshKey={mailKey} />
         </>
       )}
+      {emailing && review && <SendEmailModal reviewId={id} status={review.status} onClose={() => setEmailing(false)} onSent={() => setMailKey((k) => k + 1)} />}
       {action && <ReviewActionModal action={action} setAction={setAction} error={act.error} busy={act.busy} onSave={addAction} onClose={() => setAction(null)} />}
     </Modal>
   );
@@ -161,6 +168,8 @@ const IsmsManagementReviews = () => {
   const [creating, setCreating] = useState<ManagementReviewRequest | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const act = useAction(state.reload);
+  // The invitation mail links here with ?review=<id>; open that review once on load.
+  useEffect(() => { setDetailId(parseReviewParam(window.location.search)); }, []);
 
   const create = async () => { if (creating && await act.run(() => ismsApi.createManagementReview(creating))) setCreating(null); };
   const remove = async (review: ManagementReviewDto) => { if (window.confirm(`Delete review "${review.title}"?`)) await act.run(() => ismsApi.deleteManagementReview(review.id)); };

@@ -224,6 +224,67 @@ export interface CorrectiveActionDto extends CorrectiveActionRequest {
   effectivenessNote: string | null; auditFindingId: number | null; managementReviewId: number | null; createdAt: string; updatedAt: string;
 }
 
+// ---- AI assistance, auditor export and review mail --------------------------
+
+/** Which documents the auditor ZIP contains: only the current approved versions, or every stored version. */
+export type AuditPackageScope = 'approved' | 'all';
+
+/** Runtime switches of the OpenRouter integration; `configured` only means an API key is present. */
+export interface AiStatusDto { enabled: boolean; configured: boolean; model: string | null; allowConfidential: boolean }
+/** Standard document set entry; `documentId` is null while no document with that code exists. */
+export interface AiCatalogueEntryDto {
+  code: string; docCode: string; title: string; docType: string; clause: string; mandatory: boolean; purpose: string;
+  documentId: number | null; documentStatus: string | null;
+}
+/** Exactly one of `catalogueCode`, `documentId` or (`title` + `docType`) is expected by the server. */
+export interface AiGenerationRequest { catalogueCode?: string; documentId?: number; title?: string; docType?: string; guidance?: string }
+/** Lifecycle of an asynchronous AI job. */
+export type AiJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+/** One background generation or review job; `error` is already a generic message. */
+export interface AiJobDto {
+  id: number; kind: 'GENERATE' | 'GENERATE_ALL' | 'REVIEW'; status: AiJobStatus; documentId: number | null; versionId: number | null;
+  catalogueCode: string | null; model: string | null; requestedBy: string | null; progressTotal: number | null; progressDone: number | null;
+  resultVersionId: number | null; resultReviewId: number | null; error: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
+}
+/** Severity of one review gap. */
+export type GapSeverity = 'HIGH' | 'MEDIUM' | 'LOW';
+/** Review verdict of a document against ISO/IEC 27001. */
+export type AiVerdict = 'ADEQUATE' | 'NEEDS_IMPROVEMENT' | 'INADEQUATE';
+/** One finding of an AI review; `correctiveActionId` is set once a CAPA was raised from it. */
+export interface AiGapDto { severity: GapSeverity; clause: string | null; finding: string; recommendation: string; correctiveActionId: number | null }
+/** Stored AI review of one document version. */
+export interface AiReviewDto {
+  id: number; documentId: number; versionId: number; versionLabel: string | null; model: string | null; score: number; verdict: AiVerdict;
+  summary: string; strengths: string[]; gaps: AiGapDto[]; controlRefs: string[]; requestedBy: string | null; createdAt: string;
+}
+/** Cross-document analysis computed locally by the server; fields may arrive flat or grouped, see `normalizeAnalysis`. */
+export interface AiAnalysisDto {
+  catalogueTotal: number; mandatoryTotal: number; mandatoryPresent: number; mandatoryApproved: number;
+  missingMandatory: Array<{ code: string; title: string; clause: string }>;
+  documentsTotal: number; documentsReviewed: number; documentsNeverReviewed: Array<{ id: number; docCode: string; title: string }>;
+  averageScore: number | null; verdictCounts: Partial<Record<AiVerdict, number>>;
+  lowestScored: Array<{ documentId: number; docCode: string; title: string; score: number; verdict: AiVerdict; reviewId: number }>;
+  gapsBySeverity: Partial<Record<GapSeverity, number>>; gapsByClause: Array<{ clause: string; count: number }>;
+}
+
+/** ISMS manager who may receive review mail. */
+export interface ReviewRecipientDto { userId: number; username: string; email: string }
+/** Which mail to send: the invitation while DRAFT, the minutes once FINAL. */
+export type ReviewMailKind = 'INVITATION' | 'MINUTES';
+/** Body for sending a review mail; omitting `recipientUserIds` means all ISMS managers. */
+export interface ReviewEmailRequest { kind: ReviewMailKind; recipientUserIds?: number[]; message?: string; responseDueDate?: string }
+/** Outcome of a send: counts plus the delivery flag per recipient. */
+export interface ReviewEmailResult { sent: number; failed: number; recipients: Array<{ userId: number; username: string; delivered: boolean }> }
+/** Participant answer to a review invitation. */
+export type ReviewDecision = 'ACKNOWLEDGED' | 'CHANGES_REQUESTED';
+/** Invited manager with mail delivery state and their answer, if any. */
+export interface ReviewParticipantDto {
+  userId: number; username: string; email: string; invitedAt: string | null; lastMailKind: ReviewMailKind | null; lastSentAt: string | null;
+  delivered: boolean | null; decision: ReviewDecision | null; comment: string | null; respondedAt: string | null;
+}
+/** Draft review the caller was invited to. */
+export interface MyInvitationDto { reviewId: number; title: string; reviewDate: string | null; responseDueDate: string | null; decision: ReviewDecision | null }
+
 // ---- Calls ----------------------------------------------------------------
 
 export const ismsApi = {
@@ -316,6 +377,27 @@ export const ismsApi = {
   deleteCorrectiveAction: (id: number) => del(`/corrective-actions/${id}`),
   transitionCorrectiveAction: (id: number, to: string, note?: string) => post<CorrectiveActionDto>(`/corrective-actions/${id}/transition`, { to, note }),
   exportCorrectiveActions: () => download('/corrective-actions/export', 'isms-corrective-actions.xlsx'),
+
+  auditPackage: (documents: AuditPackageScope) => download(`/audit-package${qs({ documents })}`, 'isms_audit_package.zip'),
+
+  aiStatus: () => get<AiStatusDto>('/ai/status', 'Failed to load AI status'),
+  aiCatalogue: () => get<AiCatalogueEntryDto[]>('/ai/catalogue', 'Failed to load the document catalogue'),
+  aiGenerate: (b: AiGenerationRequest) => post<AiJobDto>('/ai/generations', b, 'Could not start the generation'),
+  aiGenerateAll: (guidance?: string) => post<AiJobDto>('/ai/generations/all', { guidance }, 'Could not start the generation'),
+  aiReviewVersion: (documentId: number, versionId: number, focus?: string) =>
+    post<AiJobDto>(`/documents/${documentId}/versions/${versionId}/ai-review`, { focus }, 'Could not start the review'),
+  aiJobs: (f: PageParams = {}) => get<Paged<AiJobDto> | AiJobDto[]>(`/ai/jobs${qs(f)}`, 'Failed to load AI jobs'),
+  aiDocumentReviews: (documentId: number) => get<AiReviewDto[]>(`/documents/${documentId}/ai-reviews`, 'Failed to load AI reviews'),
+  aiRaiseGapAction: (reviewId: number, index: number) =>
+    post<CorrectiveActionDto>(`/ai/reviews/${reviewId}/gaps/${index}/corrective-action`, undefined, 'Could not raise the corrective action'),
+  aiAnalysis: () => get<unknown>('/ai/analysis', 'Failed to load the analysis'),
+
+  listReviewRecipients: () => get<ReviewRecipientDto[]>('/management-reviews/recipients', 'Failed to load recipients'),
+  sendReviewEmail: (id: number, b: ReviewEmailRequest) => post<ReviewEmailResult>(`/management-reviews/${id}/email`, b, 'Sending failed'),
+  listReviewParticipants: (id: number) => get<ReviewParticipantDto[]>(`/management-reviews/${id}/participants`, 'Failed to load participants'),
+  respondToReview: (id: number, decision: ReviewDecision, comment?: string) =>
+    post<unknown>(`/management-reviews/${id}/response`, { decision, comment }, 'Could not save your response'),
+  myReviewInvitations: () => get<MyInvitationDto[]>('/management-reviews/my-invitations', 'Failed to load invitations'),
 };
 
 /** Requirement picker for the SoA; served under /api/isms so ISMS_MANAGER needs no REQ role. */

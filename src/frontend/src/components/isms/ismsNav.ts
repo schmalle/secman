@@ -38,6 +38,10 @@ export const ISMS_NAV: IsmsNavGroup[] = [
         { label: 'Management Review', href: '/isms/management-reviews', icon: 'bi-people' },
     ]),
     navGroup('act', 'Act (Cl. 10)', [{ label: 'Nonconformities & Improvement', href: '/isms/corrective-actions', icon: 'bi-arrow-repeat' }]),
+    navGroup('tools', 'Audit & AI', [
+        { label: 'Auditor Export', href: '/isms/auditor-export', icon: 'bi-file-earmark-zip' },
+        { label: 'AI Assistant', href: '/isms/ai', icon: 'bi-stars' },
+    ]),
 ];
 
 const normalize = (path: string): string => path.replace(/\/+$/, '') || '/';

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { Classification, DocType, DocumentDto, DocumentRequest, DocumentVersionDto } from '../../services/ismsService';
 import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, OverdueBadge, useAction, useLoad } from './IsmsShared';
+import { AiReviewStartModal, AiReviewsPanel } from './IsmsDocumentAi';
 import { allowedDocumentActions, canConfirmReview, canDeleteDocument, canUploadVersion, humanize } from './ismsLogic';
 
 const TYPES: DocType[] = ['POLICY', 'PROCEDURE', 'STANDARD', 'GUIDELINE', 'RECORD', 'OTHER'];
@@ -33,7 +34,7 @@ function DocumentFacts({ doc }: { doc: DocumentDto }) {
 }
 
 /** Uploaded versions with a download button each. */
-function VersionsTable({ versions, onDownload }: { versions: DocumentVersionDto[]; onDownload: (version: DocumentVersionDto) => void }) {
+function VersionsTable({ versions, onDownload, onAiReview }: { versions: DocumentVersionDto[]; onDownload: (version: DocumentVersionDto) => void; onAiReview: (version: DocumentVersionDto) => void }) {
   return (
     <table className="table table-sm align-middle">
       <thead><tr><th>Version</th><th>File</th><th>Size</th><th>Change note</th><th>Uploaded</th><th></th></tr></thead>
@@ -43,7 +44,8 @@ function VersionsTable({ versions, onDownload }: { versions: DocumentVersionDto[
           <tr key={version.id}>
             <td>{version.versionLabel}</td><td>{version.filename}</td><td>{fmtSize(version.sizeBytes)}</td><td>{version.changeNote}</td>
             <td className="small">{version.uploadedBy}, {version.uploadedAt.slice(0, 10)}</td>
-            <td><button className="btn btn-outline-primary btn-sm" onClick={() => onDownload(version)} aria-label={`Download ${version.filename}`}><i className="bi bi-download"></i></button></td>
+            <td><button className="btn btn-outline-primary btn-sm" onClick={() => onDownload(version)} aria-label={`Download ${version.filename}`}><i className="bi bi-download"></i></button>
+              <button className="btn btn-outline-secondary btn-sm ms-1" onClick={() => onAiReview(version)} title="Review this version with AI"><i className="bi bi-stars me-1"></i>AI review</button></td>
           </tr>
         ))}
       </tbody>
@@ -101,6 +103,8 @@ function DetailModal({ id, onClose, onChanged, onEdit }: { id: number; onClose: 
   const refresh = () => { doc.reload(); versions.reload(); onChanged(); };
   const act = useAction(refresh);
   const [notice, setNotice] = useState<string | null>(null);
+  const [aiVersion, setAiVersion] = useState<DocumentVersionDto | null>(null);
+  const [aiKey, setAiKey] = useState(0);
   const current = doc.data;
 
   const upload = async (file: File | undefined, label: string, note: string) => {
@@ -122,10 +126,13 @@ function DetailModal({ id, onClose, onChanged, onEdit }: { id: number; onClose: 
             onConfirmReview={() => act.run(() => ismsApi.confirmDocumentReview(id))} />
           <DocumentFacts doc={current} />
           <h6>Versions</h6>
-          <VersionsTable versions={versions.data ?? []} onDownload={download} />
+          <VersionsTable versions={versions.data ?? []} onDownload={download} onAiReview={setAiVersion} />
           {canUploadVersion(current.status) && <UploadForm busy={act.busy} onUpload={upload} />}
+          <AiReviewsPanel documentId={id} refreshKey={aiKey} />
         </>
       )}
+      {aiVersion && <AiReviewStartModal documentId={id} version={aiVersion} onClose={() => setAiVersion(null)}
+        onStarted={() => { setNotice('AI review queued. Track it on the AI assistant page; refresh the reviews below when it finishes.'); setAiKey((k) => k + 1); }} />}
     </Modal>
   );
 }

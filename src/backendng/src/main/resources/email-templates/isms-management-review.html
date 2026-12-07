@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Management review</title>
+</head>
+<body style="font-family: Arial, sans-serif; color: #222; max-width: 640px; margin: 0 auto; padding: 24px;">
+  <p style="text-align: center;">
+    <img src="cid:secman-logo" alt="SecMan" style="max-height: 64px;">
+  </p>
+
+  <h2 style="color: #1f4e79;">{heading}</h2>
+
+  <p>Hello {username},</p>
+
+  <p><strong>{reviewTitle}</strong><br>
+     Date: {reviewDate}<br>
+     Attendees: {attendees}</p>
+  {dueBlock}<p>Please respond by <strong>{responseDueDate}</strong>.</p>
+  {/dueBlock}{messageBlock}<p style="border-left: 3px solid #ddd; padding-left: 12px; white-space: pre-wrap;">{message}</p>
+  {/messageBlock}
+  <h3 style="color: #1f4e79;">Agenda (ISO/IEC 27001:2022 clause 9.3.2)</h3>
+  <ol type="a" style="line-height: 1.5;">
+    <li><strong>Status of actions from previous reviews</strong><br>{agendaA}</li>
+    <li><strong>Changes in external and internal issues</strong><br>{agendaB}</li>
+    <li><strong>Changes in the needs and expectations of interested parties</strong><br>{agendaC}</li>
+    <li><strong>Performance feedback</strong> (nonconformities and corrective actions, monitoring results, audit results, objectives)<br>{agendaD}</li>
+    <li><strong>Feedback from interested parties</strong><br>{agendaE}</li>
+    <li><strong>Risk assessment and risk treatment status</strong><br>{agendaF}</li>
+    <li><strong>Opportunities for continual improvement</strong><br>{agendaG}</li>
+  </ol>
+  {minutesBlock}<h3 style="color: #1f4e79;">Minutes</h3>
+  <p style="white-space: pre-wrap;"><strong>Discussion</strong><br>{discussion}</p>
+  <p style="white-space: pre-wrap;"><strong>Decisions</strong><br>{decisions}</p>
+  {/minutesBlock}
+  <p>
+    <a href="{reviewUrl}"
+       style="background: #1f4e79; color: #fff; padding: 10px 18px; text-decoration: none; border-radius: 4px;">
+      Open the review in SecMan
+    </a>
+  </p>
+
+  <hr style="border: none; border-top: 1px solid #ddd; margin: 32px 0 16px;">
+
+  <p style="color: #777; font-size: 0.85em;">
+    You are receiving this because you hold the ISMS manager role in SecMan.
+  </p>
+</body>
+</html>

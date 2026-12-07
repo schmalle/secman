@@ -2,6 +2,7 @@ import React from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { DashboardDto } from '../../services/ismsService';
 import { IsmsPage, LoadState, StatusBadge, useLoad } from './IsmsShared';
+import { PendingInvitations } from './IsmsInvitations';
 import { clampPercent, formatPercent } from './ismsLogic';
 
 /** Clickable summary tile linking to a module page. */
@@ -103,7 +104,9 @@ const IsmsDashboard = () => {
   const state = useLoad(() => ismsApi.dashboard(), []);
   const dashboard = state.data;
   return (
-    <IsmsPage title="ISMS Dashboard" subtitle="ISO/IEC 27001:2022 status at a glance">
+    <IsmsPage title="ISMS Dashboard" subtitle="ISO/IEC 27001:2022 status at a glance"
+      actions={<a className="btn btn-primary btn-sm" href="/isms/auditor-export"><i className="bi bi-file-earmark-zip me-1"></i>Auditor export</a>}>
+      <PendingInvitations />
       <LoadState state={state} />
       {dashboard && (
         <>
