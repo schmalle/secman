@@ -1,6 +1,7 @@
 /*
- * ISMS navigation as data: the header tab, the sidebar entries and the role
- * gate. Kept free of JSX so the node:test tier can import it.
+ * ISMS navigation as data: the sidebar entries of the ISMS header workspace
+ * (assembled in ../workspaceNav.ts) and the role gate shared with the pages.
+ * Kept free of JSX so the node:test tier can import it.
  */
 
 export interface IsmsNavItem {
@@ -44,29 +45,8 @@ export const ISMS_NAV: IsmsNavGroup[] = [
     ]),
 ];
 
-const normalize = (path: string): string => path.replace(/\/+$/, '') || '/';
-
-/** True for `/isms` and anything beneath it, but not `/ismsfoo`. */
-export function isIsmsPath(pathname: string): boolean {
-    const p = normalize(pathname);
-    return p === '/isms' || p.startsWith('/isms/');
-}
-
 /** Whether the user may see the ISMS workspace (mirrors the backend @Secured list). */
 export function canSeeIsms(roles: readonly string[] | null | undefined): boolean {
     if (!roles) return false;
     return ISMS_ROLES.some((r) => roles.includes(r));
-}
-
-/** The sidebar entry to highlight: the longest matching href, or null. */
-export function activeIsmsHref(pathname: string): string | null {
-    const p = normalize(pathname);
-    let best: string | null = null;
-    for (const group of ISMS_NAV) {
-        for (const item of group.items) {
-            const matches = p === item.href || (item.href !== '/isms' && p.startsWith(item.href + '/'));
-            if (matches && (best === null || item.href.length > best.length)) best = item.href;
-        }
-    }
-    return best;
 }
