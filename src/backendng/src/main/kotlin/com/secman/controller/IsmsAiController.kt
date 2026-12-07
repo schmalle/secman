@@ -5,6 +5,8 @@ import com.secman.dto.IsmsAiCatalogueEntryDto
 import com.secman.dto.IsmsAiGenerateAllRequest
 import com.secman.dto.IsmsAiGenerationRequest
 import com.secman.dto.IsmsAiJobDto
+import com.secman.dto.IsmsAiPartySuggestionDto
+import com.secman.dto.IsmsAiPartySuggestionRequest
 import com.secman.dto.IsmsAiReviewDto
 import com.secman.dto.IsmsAiReviewRequest
 import com.secman.dto.IsmsAiStatusDto
@@ -14,6 +16,7 @@ import com.secman.service.IsmsAiAnalysisService
 import com.secman.service.IsmsAiAvailability
 import com.secman.service.IsmsAiGapService
 import com.secman.service.IsmsAiJobService
+import com.secman.service.IsmsAiPartyService
 import com.secman.service.IsmsAiReviewService
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.Body
@@ -39,7 +42,8 @@ open class IsmsAiController(
     private val jobs: IsmsAiJobService,
     private val reviews: IsmsAiReviewService,
     private val gaps: IsmsAiGapService,
-    private val analysis: IsmsAiAnalysisService
+    private val analysis: IsmsAiAnalysisService,
+    private val partySuggestions: IsmsAiPartyService
 ) {
 
     @Get("/ai/status")
@@ -81,6 +85,11 @@ open class IsmsAiController(
         @PathVariable index: Int,
         authentication: Authentication
     ): IsmsCorrectiveActionDto = gaps.raiseCorrectiveAction(reviewId, index, authentication.name)
+
+    /** Synchronous: one short model call whose answer the user reviews on screen; nothing is stored. */
+    @Post("/ai/interested-parties/suggestions")
+    open fun suggestParties(@Body request: IsmsAiPartySuggestionRequest, authentication: Authentication): IsmsAiPartySuggestionDto =
+        partySuggestions.suggest(request, authentication.name)
 
     @Get("/ai/analysis")
     open fun analysis(): IsmsAiAnalysisDto = analysis.analysis()

@@ -74,12 +74,12 @@ test('workspace landing pages follow the role', () => {
 });
 
 test('tabs are role-aware and the gear is ADMIN only', () => {
-  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['compliance', 'vulnerabilities', 'isms', 'administration']);
+  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['vulnerabilities', 'compliance', 'isms', 'administration']);
   for (const role of ['USER', 'VULN', 'REQ', 'RISK', 'SECCHAMPION', 'CYBERDEF']) {
     assert.ok(!availableWorkspaces(ctx([role])).includes('administration'), role);
   }
   // Every signed-in user owns at least Integration Results/Tickets and My assessments.
-  assert.deepEqual(availableWorkspaces(ctx(['USER'])), ['compliance', 'vulnerabilities']);
+  assert.deepEqual(availableWorkspaces(ctx(['USER'])), ['vulnerabilities', 'compliance']);
   assert.deepEqual(availableWorkspaces(ctx([])), ['vulnerabilities']);
   assert.equal(showWorkspaceTabs(availableWorkspaces(ctx([]))), false);
   assert.equal(showWorkspaceTabs(availableWorkspaces(ctx(['USER']))), true);
@@ -111,8 +111,8 @@ test('role filtering in Compliance', () => {
 test('role filtering in Vulnerabilities', () => {
   const user = hrefs('vulnerabilities', ctx(['USER']));
   assert.deepEqual(user, ['/assets', '/applications', '/integrations', '/security-tickets']);
-  assert.ok(hrefs('vulnerabilities', ctx(['CYBERDEF'])).includes('/cyberdef/new'));
-  assert.ok(!user.includes('/cyberdef/new'));
+  // Ticket creation is the "New ticket" button on /security-tickets, not a sidebar item.
+  assert.ok(!hrefs('vulnerabilities', ctx(['CYBERDEF'])).includes('/cyberdef/new'));
   const vuln = hrefs('vulnerabilities', ctx(['VULN'], { workgroupCount: 2, domainCount: 1, accountVulnsAvailable: true }));
   for (const href of ['/analytics', '/products', '/vulnerabilities/pqc', '/github-repos', '/vulnerabilities/domain',
     '/account-vulns', '/wg-vulns', '/vulnerabilities/exceptions', '/admin/aws-account-sharing']) {
@@ -155,7 +155,7 @@ test('Administration holds only the global admin items, ADMIN only', () => {
 test('no destination of the old sidebar and admin rail was lost for ADMIN', () => {
   const reachable = allHrefs(ctx(['ADMIN']));
   const oldSidebar = [
-    '/assets', '/applications', '/integrations', '/security-tickets', '/cyberdef/new',
+    '/assets', '/applications', '/integrations', '/security-tickets',
     '/requirements', '/requirements/download', '/norms', '/standards', '/usecases', '/releases',
     '/riskassessment', '/risks', '/reports', '/demands', '/public-classification',
     '/analytics', '/account-finding-age', '/vulnerabilities/system', '/products', '/installed-products',

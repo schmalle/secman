@@ -22,7 +22,7 @@ export function AiReviewStartModal({ documentId, version, onClose, onStarted }: 
       <Flash error={act.error} />
       {status.data && !usable && <div className="alert alert-secondary small">AI assistance is not enabled or configured (SECMAN_ISMS_AI_ENABLED, OPENROUTER_API_KEY).</div>}
       <div className="small text-muted mb-2">The file content is sent to an external AI provider. The result is advisory and needs human judgement.</div>
-      <Field label="Focus (optional, max 2000 characters)">
+      <Field help="Aspects the AI review should pay special attention to." label="Focus (optional, max 2000 characters)">
         <textarea className="form-control" rows={3} maxLength={2000} value={focus} onChange={(e) => setFocus(e.target.value)} />
       </Field>
     </Modal>

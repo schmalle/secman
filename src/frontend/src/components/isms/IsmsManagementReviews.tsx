@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { ManagementReviewDto, ManagementReviewRequest, ReviewActionRequest } from '../../services/ismsService';
-import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
 import { SendEmailModal, ParticipantsPanel } from './IsmsReviewMail';
 import { parseReviewParam } from './ismsAiLogic';
 import { flattenSnapshot, isDraftReview, safeParseJson } from './ismsLogic';
@@ -27,12 +27,12 @@ function ReviewFields({ current, draft, set }: { current: ManagementReviewReques
   return (
     <>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Title"><input className="form-control form-control-sm" disabled={!draft} value={current.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-        <Field className="col-md-3 mb-3" label="Review date"><input type="date" className="form-control form-control-sm" disabled={!draft} value={current.reviewDate ?? ''} onChange={(e) => set({ reviewDate: emptyToNull(e.target.value) })} /></Field>
-        <Field className="col-md-3 mb-3" label="Attendees"><input className="form-control form-control-sm" disabled={!draft} value={current.attendees} onChange={(e) => set({ attendees: e.target.value })} /></Field>
+        <Field help="Name of the review, or of the follow-up action when you add one." className="col-md-6 mb-3" label="Title"><input className="form-control form-control-sm" disabled={!draft} value={current.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field help="Day the management review takes place." className="col-md-3 mb-3" label="Review date"><input type="date" className="form-control form-control-sm" disabled={!draft} value={current.reviewDate ?? ''} onChange={(e) => set({ reviewDate: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Who took part." className="col-md-3 mb-3" label="Attendees"><input className="form-control form-control-sm" disabled={!draft} value={current.attendees} onChange={(e) => set({ attendees: e.target.value })} /></Field>
       </div>
-      <Field label="Discussion"><textarea className="form-control" rows={4} disabled={!draft} value={current.discussion} onChange={(e) => set({ discussion: e.target.value })} /></Field>
-      <Field label="Decisions (required to finalize)"><textarea className="form-control" rows={4} disabled={!draft} value={current.decisions} onChange={(e) => set({ decisions: e.target.value })} /></Field>
+      <Field help="What was discussed about the review inputs." label="Discussion"><textarea className="form-control" rows={4} disabled={!draft} value={current.discussion} onChange={(e) => set({ discussion: e.target.value })} /></Field>
+      <Field help="Decisions on improvements, changes to the ISMS and resources. Required before finalising." label="Decisions (required to finalize)"><textarea className="form-control" rows={4} disabled={!draft} value={current.decisions} onChange={(e) => set({ decisions: e.target.value })} /></Field>
     </>
   );
 }
@@ -45,11 +45,11 @@ function ReviewActionModal({ action, setAction, error, busy, onSave, onClose }: 
     <Modal title="Add improvement action" onClose={onClose}
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} saveLabel="Create" disabled={!action.title.trim()} />}>
       <Flash error={error} />
-      <Field label="Title"><input className="form-control" value={action.title} onChange={(e) => setAction({ ...action, title: e.target.value })} /></Field>
-      <Field label="Description"><textarea className="form-control" rows={3} value={action.description} onChange={(e) => setAction({ ...action, description: e.target.value })} /></Field>
+      <Field help="Name of the review, or of the follow-up action when you add one." label="Title"><input className="form-control" value={action.title} onChange={(e) => setAction({ ...action, title: e.target.value })} /></Field>
+      <Field help="What has to be done." label="Description"><textarea className="form-control" rows={3} value={action.description} onChange={(e) => setAction({ ...action, description: e.target.value })} /></Field>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Owner"><input className="form-control form-control-sm" value={action.owner} onChange={(e) => setAction({ ...action, owner: e.target.value })} /></Field>
-        <Field className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={action.dueDate ?? ''} onChange={(e) => setAction({ ...action, dueDate: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Person responsible for the action." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={action.owner} onChange={(owner) => setAction({ ...action, owner })} /></Field>
+        <Field help="When the action must be finished." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={action.dueDate ?? ''} onChange={(e) => setAction({ ...action, dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
     </Modal>
   );
@@ -152,11 +152,11 @@ function NewReviewModal({ creating, setCreating, error, busy, onSave, onClose }:
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} saveLabel="Create" disabled={!creating.title.trim()} />}>
       <Flash error={error} />
       <div className="small text-muted mb-2">The current ISMS dashboard is frozen as the review input.</div>
-      <Field label="Title"><input className="form-control" value={creating.title} onChange={(e) => setCreating({ ...creating, title: e.target.value })} /></Field>
-      <Field label="Review date"><input type="date" className="form-control form-control-sm" value={creating.reviewDate ?? ''} onChange={(e) => setCreating({ ...creating, reviewDate: emptyToNull(e.target.value) })} /></Field>
-      <Field label="Attendees"><input className="form-control" value={creating.attendees} onChange={(e) => setCreating({ ...creating, attendees: e.target.value })} /></Field>
-      <Field label="Discussion"><textarea className="form-control" rows={3} value={creating.discussion} onChange={(e) => setCreating({ ...creating, discussion: e.target.value })} /></Field>
-      <Field label="Decisions"><textarea className="form-control" rows={3} value={creating.decisions} onChange={(e) => setCreating({ ...creating, decisions: e.target.value })} /></Field>
+      <Field help="Name of the review, or of the follow-up action when you add one." label="Title"><input className="form-control" value={creating.title} onChange={(e) => setCreating({ ...creating, title: e.target.value })} /></Field>
+      <Field help="Day the management review takes place." label="Review date"><input type="date" className="form-control form-control-sm" value={creating.reviewDate ?? ''} onChange={(e) => setCreating({ ...creating, reviewDate: emptyToNull(e.target.value) })} /></Field>
+      <Field help="Who took part." label="Attendees"><input className="form-control" value={creating.attendees} onChange={(e) => setCreating({ ...creating, attendees: e.target.value })} /></Field>
+      <Field help="What was discussed about the review inputs." label="Discussion"><textarea className="form-control" rows={3} value={creating.discussion} onChange={(e) => setCreating({ ...creating, discussion: e.target.value })} /></Field>
+      <Field help="Decisions on improvements, changes to the ISMS and resources. Required before finalising." label="Decisions"><textarea className="form-control" rows={3} value={creating.decisions} onChange={(e) => setCreating({ ...creating, decisions: e.target.value })} /></Field>
     </Modal>
   );
 }

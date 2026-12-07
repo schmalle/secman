@@ -140,7 +140,6 @@ const VULNERABILITIES: WorkspaceSection[] = [
         label: 'Security Tickets',
         items: [
             { label: 'Security Tickets', href: '/security-tickets', icon: 'bi-shield-exclamation' },
-            { label: 'New security ticket', href: '/cyberdef/new', icon: 'bi-shield-plus', visible: (c) => has(c, 'ADMIN') || has(c, 'CYBERDEF') },
         ],
     },
     {
@@ -238,7 +237,8 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceSection[]> = {
     administration: ADMINISTRATION,
 };
 
-const ORDER: WorkspaceId[] = ['compliance', 'vulnerabilities', 'isms', 'administration'];
+// Tab order: Vulnerabilities leads for everyone who can use it.
+const ORDER: WorkspaceId[] = ['vulnerabilities', 'compliance', 'isms', 'administration'];
 
 /** Sections of one workspace holding only what `ctx` may see; emptied sections drop out. */
 export function sectionsFor(workspace: WorkspaceId, ctx: NavContext): WorkspaceSection[] {

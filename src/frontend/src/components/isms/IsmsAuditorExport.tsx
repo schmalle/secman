@@ -22,7 +22,7 @@ function ScopeChoice({ value, onChange, disabled }: { value: AuditPackageScope; 
       <legend className="fs-6 fw-semibold">Documents to include</legend>
       {SCOPES.map((scope) => (
         <div className="form-check" key={scope}>
-          <input className="form-check-input" type="radio" name="scope" id={`scope-${scope}`} checked={value === scope} onChange={() => onChange(scope)} />
+          <input title="Choose whether the ZIP holds only the approved versions or every stored version." className="form-check-input" type="radio" name="scope" id={`scope-${scope}`} checked={value === scope} onChange={() => onChange(scope)} />
           <label className="form-check-label" htmlFor={`scope-${scope}`}>{auditScopeLabel(scope)}</label>
         </div>
       ))}

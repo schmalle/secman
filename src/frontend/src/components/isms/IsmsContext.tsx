@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { ContextIssueDto, ContextIssueRequest, Impact, InterestedPartyDto, InterestedPartyRequest, PartyCategory, ScopeRequest } from '../../services/ismsService';
 import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, RowActions, SelectInput, StatusBadge, useAction, useLoad } from './IsmsShared';
+import { PartyAiSupport } from './IsmsPartyAi';
 
 const IMPACTS: Impact[] = ['LOW', 'MEDIUM', 'HIGH'];
 const CATEGORIES: PartyCategory[] = ['CUSTOMER', 'REGULATOR', 'EMPLOYEE', 'SUPPLIER', 'SHAREHOLDER', 'PARTNER', 'OTHER'];
@@ -32,11 +33,11 @@ function ScopeEditor() {
         <Flash error={act.error} success={notice} onClose={() => { setNotice(null); act.setError(null); }} />
         {state.data && (
           <>
-            <Field label="Scope statement"><textarea className="form-control" rows={3} value={form.scopeStatement} onChange={(e) => set({ scopeStatement: e.target.value })} /></Field>
-            <Field label="Boundaries"><textarea className="form-control" rows={2} value={form.boundaries} onChange={(e) => set({ boundaries: e.target.value })} /></Field>
-            <Field label="Exclusions"><textarea className="form-control" rows={2} value={form.exclusions} onChange={(e) => set({ exclusions: e.target.value })} /></Field>
+            <Field help="What the ISMS covers: the organisation units, services and information it protects. Auditors read this first and it appears on your certificate." label="Scope statement"><textarea className="form-control" rows={3} value={form.scopeStatement} onChange={(e) => set({ scopeStatement: e.target.value })} /></Field>
+            <Field help="Where the ISMS ends: locations, networks, systems and the interfaces to parties outside it." label="Boundaries"><textarea className="form-control" rows={2} value={form.boundaries} onChange={(e) => set({ boundaries: e.target.value })} /></Field>
+            <Field help="What is deliberately left out of the scope, and why. Exclusions must not weaken your ability to protect what is in scope." label="Exclusions"><textarea className="form-control" rows={2} value={form.exclusions} onChange={(e) => set({ exclusions: e.target.value })} /></Field>
             <div className="row align-items-end">
-              <Field className="col-md-3 mb-2" label="Version"><input className="form-control form-control-sm" value={form.version} onChange={(e) => set({ version: e.target.value })} /></Field>
+              <Field help="Your version number for this scope statement, for example 1.0. Raise it when the content changes." className="col-md-3 mb-2" label="Version"><input className="form-control form-control-sm" value={form.version} onChange={(e) => set({ version: e.target.value })} /></Field>
               <div className="col-md-9 mb-2 d-flex gap-2 justify-content-md-end">
                 <button className="btn btn-primary btn-sm" onClick={save} disabled={act.busy}>Save</button>
                 <button className="btn btn-success btn-sm" onClick={approve} disabled={act.busy || state.data.status !== 'DRAFT'} title="Only a saved draft can be approved">Approve</button>
@@ -59,7 +60,13 @@ function IssuesTable({ issues, onEdit, onDelete }: {
   return (
     <div className="table-responsive">
       <table className="table table-sm align-middle mb-0">
-        <thead><tr><th>Kind</th><th>Title</th><th>Impact</th><th>Treatment</th><th></th></tr></thead>
+        <thead><tr>
+          <th title="Internal: from inside the organisation. External: from outside, such as law, market or threats.">Kind</th>
+          <th title="Short name of the issue, with its description underneath.">Title</th>
+          <th title="How strongly the issue affects your information security goals: low, medium or high.">Impact</th>
+          <th title="How the ISMS deals with the issue.">Treatment</th>
+          <th></th>
+        </tr></thead>
         <tbody>
           {issues.length === 0 && <tr><td colSpan={5} className="text-muted">No issues recorded.</td></tr>}
           {issues.map((issue) => (
@@ -86,12 +93,12 @@ function IssueEditModal({ editing, set, error, busy, onSave, onClose }: {
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.title.trim()} />}>
       <Flash error={error} />
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={['INTERNAL', 'EXTERNAL'] as const} onChange={(v) => v && set({ kind: v })} /></Field>
-        <Field className="col-md-6 mb-3" label="Impact"><SelectInput value={editing.form.impact} options={IMPACTS} onChange={(v) => v && set({ impact: v })} /></Field>
+        <Field help="Internal issues come from inside the organisation (culture, resources, systems); external ones from outside (law, market, threats)." className="col-md-6 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={['INTERNAL', 'EXTERNAL'] as const} onChange={(v) => v && set({ kind: v })} /></Field>
+        <Field help="How strongly this issue affects your ability to reach the information security goals." className="col-md-6 mb-3" label="Impact"><SelectInput value={editing.form.impact} options={IMPACTS} onChange={(v) => v && set({ impact: v })} /></Field>
       </div>
-      <Field label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-      <Field label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-      <Field label="Treatment"><textarea className="form-control" rows={2} value={editing.form.treatment} onChange={(e) => set({ treatment: e.target.value })} /></Field>
+      <Field help="Short name of the issue." label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <Field help="What the issue is and why it matters for information security." label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <Field help="How the ISMS deals with this issue." label="Treatment"><textarea className="form-control" rows={2} value={editing.form.treatment} onChange={(e) => set({ treatment: e.target.value })} /></Field>
     </Modal>
   );
 }
@@ -118,12 +125,12 @@ function IssuesSection() {
   return (
     <div className="card mb-4">
       <div className="card-header d-flex justify-content-between align-items-center">
-        <span><strong>Internal and external issues</strong> <span className="text-muted small">(clause 4.1)</span></span>
+        <span title="Things inside and outside the organisation that affect whether the ISMS can reach its goals. For example: skills shortage or legacy systems (internal), new law or a rise in ransomware (external)."><strong>Internal and external issues</strong> <span className="text-muted small">(clause 4.1)</span></span>
         <div className="d-flex gap-2">
-          <select className="form-select form-select-sm" aria-label="Filter by kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+          <select title="Show only internal or only external issues." className="form-select form-select-sm" aria-label="Filter by kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
             <option value="">All kinds</option><option value="INTERNAL">Internal</option><option value="EXTERNAL">External</option>
           </select>
-          <button className="btn btn-primary btn-sm text-nowrap" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add issue</button>
+          <button className="btn btn-primary btn-sm text-nowrap" title="Record an internal or external issue." onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add issue</button>
         </div>
       </div>
       <div className="card-body">
@@ -145,7 +152,14 @@ function PartiesTable({ parties, onEdit, onDelete }: {
   return (
     <div className="table-responsive">
       <table className="table table-sm align-middle mb-0">
-        <thead><tr><th>Name</th><th>Category</th><th>Requirements</th><th>Addressed by</th><th>In scope</th><th></th></tr></thead>
+        <thead><tr>
+          <th title="Person, organisation or group with expectations of your information security.">Name</th>
+          <th title="The kind of relationship the party has with you.">Category</th>
+          <th title="What the party expects or demands, including legal and contractual duties.">Requirements</th>
+          <th title="The policy, control or process that meets those requirements.">Addressed by</th>
+          <th title="Whether the ISMS has to meet this party's requirements.">In scope</th>
+          <th></th>
+        </tr></thead>
         <tbody>
           {parties.length === 0 && <tr><td colSpan={6} className="text-muted">No interested parties recorded.</td></tr>}
           {parties.map((party) => (
@@ -172,12 +186,12 @@ function PartyEditModal({ editing, set, error, busy, onSave, onClose }: {
     <Modal title={editing.id ? 'Edit interested party' : 'Add interested party'} onClose={onClose}
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.name.trim()} />}>
       <Flash error={error} />
-      <Field label="Name"><input className="form-control" value={editing.form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-      <Field label="Category"><SelectInput value={editing.form.category} options={CATEGORIES} onChange={(v) => v && set({ category: v })} /></Field>
-      <Field label="Requirements"><textarea className="form-control" rows={3} value={editing.form.requirements} onChange={(e) => set({ requirements: e.target.value })} /></Field>
-      <Field label="Addressed by"><input className="form-control" value={editing.form.addressedBy} onChange={(e) => set({ addressedBy: e.target.value })} /></Field>
+      <Field help="The person, organisation or group that has expectations of your information security." label="Name"><input className="form-control" value={editing.form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+      <Field help="The kind of relationship this party has with you." label="Category"><SelectInput value={editing.form.category} options={CATEGORIES} onChange={(v) => v && set({ category: v })} /></Field>
+      <Field help="What this party expects or demands, including legal and contractual duties." label="Requirements"><textarea className="form-control" rows={3} value={editing.form.requirements} onChange={(e) => set({ requirements: e.target.value })} /></Field>
+      <Field help="The policy, control or process that meets these requirements." label="Addressed by"><input className="form-control" value={editing.form.addressedBy} onChange={(e) => set({ addressedBy: e.target.value })} /></Field>
       <div className="form-check">
-        <input id="ip-scope" type="checkbox" className="form-check-input" checked={editing.form.inScope} onChange={(e) => set({ inScope: e.target.checked })} />
+        <input title="Tick if the ISMS has to meet this party's requirements." id="ip-scope" type="checkbox" className="form-check-input" checked={editing.form.inScope} onChange={(e) => set({ inScope: e.target.checked })} />
         <label htmlFor="ip-scope" className="form-check-label">In scope of the ISMS</label>
       </div>
     </Modal>
@@ -205,8 +219,11 @@ function PartiesSection() {
   return (
     <div className="card mb-4">
       <div className="card-header d-flex justify-content-between align-items-center">
-        <span><strong>Interested parties</strong> <span className="text-muted small">(clause 4.2)</span></span>
-        <button className="btn btn-primary btn-sm" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add party</button>
+        <span title="Everyone who has security expectations of you, such as customers, regulators, employees and suppliers, and what each of them requires."><strong>Interested parties</strong> <span className="text-muted small">(clause 4.2)</span></span>
+        <div className="d-flex gap-2">
+          <PartyAiSupport onAdded={state.reload} />
+          <button className="btn btn-primary btn-sm" title="Record an interested party yourself." onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add party</button>
+        </div>
       </div>
       <div className="card-body">
         <LoadState state={state} />

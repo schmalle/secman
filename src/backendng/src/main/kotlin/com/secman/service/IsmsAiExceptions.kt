@@ -24,3 +24,21 @@ class IsmsAiConflictExceptionHandler : ExceptionHandler<IsmsAiConflictException,
     override fun handle(request: HttpRequest<*>, exception: IsmsAiConflictException): HttpResponse<*> =
         HttpResponse.status<Any>(io.micronaut.http.HttpStatus.CONFLICT).body(mapOf("error" to exception.message))
 }
+
+/** A direct (non-job) AI request that failed upstream answers 502 with the generic message. */
+@Produces
+@Singleton
+@Requires(classes = [IsmsAiUpstreamException::class])
+class IsmsAiUpstreamExceptionHandler : ExceptionHandler<IsmsAiUpstreamException, HttpResponse<*>> {
+    override fun handle(request: HttpRequest<*>, exception: IsmsAiUpstreamException): HttpResponse<*> =
+        HttpResponse.status<Any>(io.micronaut.http.HttpStatus.BAD_GATEWAY).body(mapOf("error" to exception.message))
+}
+
+/** Same for an answer secman cannot use. */
+@Produces
+@Singleton
+@Requires(classes = [IsmsAiOutputException::class])
+class IsmsAiOutputExceptionHandler : ExceptionHandler<IsmsAiOutputException, HttpResponse<*>> {
+    override fun handle(request: HttpRequest<*>, exception: IsmsAiOutputException): HttpResponse<*> =
+        HttpResponse.status<Any>(io.micronaut.http.HttpStatus.BAD_GATEWAY).body(mapOf("error" to exception.message))
+}

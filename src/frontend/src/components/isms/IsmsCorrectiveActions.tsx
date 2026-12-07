@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { CapaKind, CapaSource, CorrectiveActionDto, CorrectiveActionRequest } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, OverdueBadge, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, OverdueBadge, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
 import { CAPA_STEPS, allowedCapaMoves, canDeleteCapa, canEditCapa, humanize } from './ismsLogic';
 import type { CapaMove } from './ismsLogic';
 
@@ -39,7 +39,7 @@ function MoveControls({ moves, note, onNote, busy, onMove }: {
   return (
     <div className="border rounded p-2 mb-3">
       {moves.some((m) => m.needsNote) && (
-        <Field label="Effectiveness note (required to close)" className="mb-2">
+        <Field help="How you verified that the action worked." label="Effectiveness note (required to close)" className="mb-2">
           <textarea className="form-control form-control-sm" rows={2} value={note} onChange={(e) => onNote(e.target.value)} />
         </Field>
       )}
@@ -111,9 +111,9 @@ function ActionFilters({ status, kind, search, onStatus, onKind, onSearch }: {
 }) {
   return (
     <div className="row g-2 mb-3">
-      <div className="col-md-3"><SelectInput value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
-      <div className="col-md-3"><SelectInput<string> value={kind} options={KINDS} allowEmpty emptyLabel="All kinds" onChange={onKind} /></div>
-      <div className="col-md-6"><input className="form-control form-control-sm" placeholder="Search" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
+      <div className="col-md-3"><SelectInput title="Show only actions in this status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
+      <div className="col-md-3"><SelectInput<string> title="Show only nonconformities or only improvements." value={kind} options={KINDS} allowEmpty emptyLabel="All kinds" onChange={onKind} /></div>
+      <div className="col-md-6"><input title="Search the corrective actions." className="form-control form-control-sm" placeholder="Search" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
     </div>
   );
 }
@@ -160,22 +160,22 @@ function ActionEditModal({ editing, set, error, busy, onSave, onClose }: {
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.title.trim()} />}>
       <Flash error={error} />
       <div className="row">
-        <Field className="col-md-4 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={KINDS} onChange={(v) => v && set({ kind: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Source"><SelectInput value={editing.form.source} options={SOURCES} onChange={(v) => v && set({ source: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Severity">
+        <Field help="A nonconformity is a requirement not met; an improvement makes something better." className="col-md-4 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={KINDS} onChange={(v) => v && set({ kind: v })} /></Field>
+        <Field help="What triggered this action." className="col-md-4 mb-3" label="Source"><SelectInput value={editing.form.source} options={SOURCES} onChange={(v) => v && set({ source: v })} /></Field>
+        <Field help="Major or minor. Applies to nonconformities only." className="col-md-4 mb-3" label="Severity">
           <select className="form-select form-select-sm" disabled={editing.form.kind === 'IMPROVEMENT'} value={editing.form.severity ?? ''} onChange={(e) => set({ severity: (e.target.value || null) as CorrectiveActionRequest['severity'] })}>
             <option value="">None</option><option value="MAJOR">Major</option><option value="MINOR">Minor</option>
           </select>
         </Field>
       </div>
-      <Field label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-      <Field label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-      <Field label="Root cause"><textarea className="form-control" rows={2} value={editing.form.rootCause} onChange={(e) => set({ rootCause: e.target.value })} /></Field>
-      <Field label="Correction"><textarea className="form-control" rows={2} value={editing.form.correction} onChange={(e) => set({ correction: e.target.value })} /></Field>
-      <Field label="Corrective action"><textarea className="form-control" rows={2} value={editing.form.correctiveAction} onChange={(e) => set({ correctiveAction: e.target.value })} /></Field>
+      <Field help="Short name of the problem or improvement." label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <Field help="What happened or what should improve." label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <Field help="Why it happened." label="Root cause"><textarea className="form-control" rows={2} value={editing.form.rootCause} onChange={(e) => set({ rootCause: e.target.value })} /></Field>
+      <Field help="The immediate fix for this occurrence." label="Correction"><textarea className="form-control" rows={2} value={editing.form.correction} onChange={(e) => set({ correction: e.target.value })} /></Field>
+      <Field help="What stops it from happening again." label="Corrective action"><textarea className="form-control" rows={2} value={editing.form.correctiveAction} onChange={(e) => set({ correctiveAction: e.target.value })} /></Field>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Owner"><input className="form-control form-control-sm" value={editing.form.owner} onChange={(e) => set({ owner: e.target.value })} /></Field>
-        <Field className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Person responsible for the action." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="When it must be finished. Past this date it counts as overdue." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
     </Modal>
   );

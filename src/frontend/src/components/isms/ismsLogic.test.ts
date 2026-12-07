@@ -15,7 +15,8 @@ import {
   isOverdue,
   safeParseJson,
   soaValidationError,
-} from './ismsLogic';
+  ownerOptions,
+ } from './ismsLogic';
 
 test('document actions follow the lifecycle table', () => {
   assert.deepEqual(allowedDocumentActions('DRAFT'), ['SUBMIT', 'RETIRE']);
@@ -87,3 +88,10 @@ test('snapshot parsing never throws and flattens nested values', () => {
     { label: 'lastManagementReview', value: '-' },
   ]);
 });
+
+test('the owner list keeps a stored value that matches no user', () => {
+  assert.deepEqual(ownerOptions(['anna', 'ben'], ''), ['anna', 'ben']);
+  assert.deepEqual(ownerOptions(['anna', 'ben'], 'ben'), ['anna', 'ben']);
+  assert.deepEqual(ownerOptions(['anna'], 'IT department'), ['IT department', 'anna']);
+});
+

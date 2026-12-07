@@ -11,6 +11,7 @@ import com.secman.dto.IsmsInterestedPartyRequest
 import com.secman.dto.IsmsPage
 import com.secman.dto.IsmsResponsibilityRequest
 import com.secman.dto.IsmsScopeRequest
+import com.secman.repository.UserRepository
 import com.secman.service.IsmsContextService
 import com.secman.service.IsmsDashboardService
 import io.micronaut.http.HttpResponse
@@ -36,11 +37,16 @@ import io.micronaut.security.authentication.Authentication
 @ExecuteOn(TaskExecutors.BLOCKING)
 open class IsmsContextController(
     private val contextService: IsmsContextService,
-    private val dashboardService: IsmsDashboardService
+    private val dashboardService: IsmsDashboardService,
+    private val userRepository: UserRepository
 ) {
 
     @Get("/dashboard")
     open fun dashboard(): IsmsDashboardDto = dashboardService.dashboard()
+
+    /** Owner picker. Usernames only: ISMS roles get no emails or roles from the user directory. */
+    @Get("/users")
+    open fun users(): List<String> = userRepository.findAssignableUsernames()
 
     @Get("/scope")
     open fun scope(): IsmsScope = contextService.getScope()

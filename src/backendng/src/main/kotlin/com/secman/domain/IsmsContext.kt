@@ -1,5 +1,6 @@
 package com.secman.domain
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.micronaut.serde.annotation.Serdeable
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -22,6 +23,7 @@ import java.time.Instant
 @Entity
 @Table(name = "isms_scope")
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 class IsmsScope(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
 
@@ -59,6 +61,7 @@ class IsmsScope(
 @Entity
 @Table(name = "isms_context_issue")
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 class IsmsContextIssue(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
 
@@ -86,6 +89,7 @@ class IsmsContextIssue(
 @Entity
 @Table(name = "isms_interested_party")
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 class IsmsInterestedParty(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
 
@@ -111,6 +115,7 @@ class IsmsInterestedParty(
 @Entity
 @Table(name = "isms_responsibility")
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 class IsmsResponsibility(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
 

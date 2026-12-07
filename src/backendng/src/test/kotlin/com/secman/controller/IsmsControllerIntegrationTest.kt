@@ -74,6 +74,25 @@ class IsmsControllerIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `ISMS roles can list owner candidates as bare usernames, without disabled or service accounts`() {
+        val gone = userRepository.save(
+            TestDataFactory.createRegularUser("isms-off-$suffix", "isms-off-$suffix@test.com").apply { enabled = false }
+        )
+        val robot = userRepository.save(
+            TestDataFactory.createRegularUser("isms-svc-$suffix", "isms-svc-$suffix@test.com").apply { serviceAccount = true }
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val names = client.toBlocking().retrieve(
+            HttpRequest.GET<Any>("/api/isms/users").bearerAuth(token(manager)), List::class.java
+        ) as List<Any>
+
+        assertThat(names).contains(manager.username, champion.username, plainUser.username)
+            .doesNotContain(gone.username, robot.username)
+        assertThat(status(HttpRequest.GET<Any>("/api/isms/users"), plainUser)).isEqualTo(HttpStatus.FORBIDDEN)
+    }
+
+    @Test
     fun `only ISMS roles reach the workspace`() {
         assertThat(status(HttpRequest.GET<Any>("/api/isms/dashboard"), plainUser)).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(status(HttpRequest.GET<Any>("/api/isms/soa"), plainUser)).isEqualTo(HttpStatus.FORBIDDEN)

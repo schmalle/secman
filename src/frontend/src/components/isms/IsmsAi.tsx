@@ -124,7 +124,7 @@ const IsmsAi = () => {
       <div className="card shadow-sm mb-3"><div className="card-body">
         <h5 className="card-title">Document catalogue</h5>
         <label className="form-label small fw-semibold" htmlFor="ai-guidance">Guidance for the next generation (optional, max 4000 characters)</label>
-        <textarea id="ai-guidance" className="form-control form-control-sm mb-3" rows={2} maxLength={4000} value={guidance} onChange={(e) => setGuidance(e.target.value)} />
+        <textarea title="Extra instructions for the AI, for example your industry, company size or tone." id="ai-guidance" className="form-control form-control-sm mb-3" rows={2} maxLength={4000} value={guidance} onChange={(e) => setGuidance(e.target.value)} />
         <LoadState state={catalogue} />
         {catalogue.data && <CatalogueTable entries={catalogue.data} usable={usable} busy={act.busy} onGenerate={start} />}
       </div></div>

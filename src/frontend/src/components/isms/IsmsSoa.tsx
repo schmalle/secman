@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi, listRequirementOptions } from '../../services/ismsService';
 import type { ImplStatus, SoaControlDto, SoaUpdateRequest, Theme } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, SelectInput, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
 import { clampPercent, formatPercent, humanize, soaValidationError } from './ismsLogic';
 
 const THEMES: Theme[] = ['ORGANIZATIONAL', 'PEOPLE', 'PHYSICAL', 'TECHNOLOGICAL'];
@@ -58,21 +58,21 @@ function EditModal({ control, onClose, onSaved }: { control: SoaControlDto; onCl
       footer={<FormFooter onCancel={onClose} onSave={save} saving={act.busy} />}>
       <Flash error={act.error} />
       <div className="form-check form-switch mb-3">
-        <input id="soa-app" type="checkbox" className="form-check-input" checked={form.applicable} onChange={(e) => set({ applicable: e.target.checked })} />
+        <input title="Switch off to exclude this Annex A control. You then have to give a justification." id="soa-app" type="checkbox" className="form-check-input" checked={form.applicable} onChange={(e) => set({ applicable: e.target.checked })} />
         <label htmlFor="soa-app" className="form-check-label">Applicable</label>
       </div>
-      <Field label={form.applicable ? 'Justification (optional)' : 'Justification for exclusion (required)'}>
+      <Field help="Why the control applies or does not. Required when you exclude a control." label={form.applicable ? 'Justification (optional)' : 'Justification for exclusion (required)'}>
         <textarea className={`form-control ${clientError ? 'is-invalid' : ''}`} rows={3} value={form.justification} onChange={(e) => set({ justification: e.target.value })} />
       </Field>
       <div className="row">
-        <Field className="col-md-4 mb-3" label="Implementation status"><SelectInput value={form.implementationStatus} options={STATUSES} onChange={(v) => v && set({ implementationStatus: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Owner"><input className="form-control form-control-sm" value={form.owner} onChange={(e) => set({ owner: e.target.value })} /></Field>
-        <Field className="col-md-4 mb-3" label="Last reviewed"><input type="date" className="form-control form-control-sm" value={form.lastReviewedOn ?? ''} onChange={(e) => set({ lastReviewedOn: emptyToNull(e.target.value) })} /></Field>
+        <Field help="How far the control is in place. Only Implemented counts towards the dashboard percentage." className="col-md-4 mb-3" label="Implementation status"><SelectInput value={form.implementationStatus} options={STATUSES} onChange={(v) => v && set({ implementationStatus: v })} /></Field>
+        <Field help="Person accountable for this control." className="col-md-4 mb-3" label="Owner"><OwnerSelect value={form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="When someone last checked that this entry is still true." className="col-md-4 mb-3" label="Last reviewed"><input type="date" className="form-control form-control-sm" value={form.lastReviewedOn ?? ''} onChange={(e) => set({ lastReviewedOn: emptyToNull(e.target.value) })} /></Field>
       </div>
-      <Field label="Evidence"><textarea className="form-control" rows={2} value={form.evidence} onChange={(e) => set({ evidence: e.target.value })} /></Field>
-      <MultiPicker label="Linked requirements" options={reqs} selected={form.requirementIds} onChange={(requirementIds) => set({ requirementIds })} loading={loadingOpts} />
-      <MultiPicker label="Linked risks" options={risks} selected={form.riskIds} onChange={(riskIds) => set({ riskIds })} loading={loadingOpts} />
-      <MultiPicker label="Linked documents" options={docs} selected={form.documentIds} onChange={(documentIds) => set({ documentIds })} loading={loadingOpts} />
+      <Field help="Where an auditor can see that the control works: records, tickets, configurations." label="Evidence"><textarea className="form-control" rows={2} value={form.evidence} onChange={(e) => set({ evidence: e.target.value })} /></Field>
+      <MultiPicker help="Requirements that this control satisfies." label="Linked requirements" options={reqs} selected={form.requirementIds} onChange={(requirementIds) => set({ requirementIds })} loading={loadingOpts} />
+      <MultiPicker help="Risks that this control reduces." label="Linked risks" options={risks} selected={form.riskIds} onChange={(riskIds) => set({ riskIds })} loading={loadingOpts} />
+      <MultiPicker help="Policies and procedures that describe this control." label="Linked documents" options={docs} selected={form.documentIds} onChange={(documentIds) => set({ documentIds })} loading={loadingOpts} />
     </Modal>
   );
 }
@@ -97,14 +97,14 @@ function SoaFilters({ theme, status, applicable, search, onTheme, onStatus, onAp
 }) {
   return (
     <div className="row g-2 mb-3">
-      <div className="col-md-3"><SelectInput value={theme} options={THEMES} allowEmpty emptyLabel="All themes" onChange={onTheme} /></div>
-      <div className="col-md-3"><SelectInput value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
+      <div className="col-md-3"><SelectInput title="Show one of the four Annex A themes." value={theme} options={THEMES} allowEmpty emptyLabel="All themes" onChange={onTheme} /></div>
+      <div className="col-md-3"><SelectInput title="Show only controls with this implementation status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
       <div className="col-md-2">
-        <select className="form-select form-select-sm" aria-label="Applicability" value={applicable} onChange={(e) => onApplicable(e.target.value)}>
+        <select title="Show applicable or excluded controls." className="form-select form-select-sm" aria-label="Applicability" value={applicable} onChange={(e) => onApplicable(e.target.value)}>
           <option value="">Applicable: any</option><option value="true">Applicable</option><option value="false">Not applicable</option>
         </select>
       </div>
-      <div className="col-md-4"><input className="form-control form-control-sm" placeholder="Search controls" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
+      <div className="col-md-4"><input title="Matches the control number or title." className="form-control form-control-sm" placeholder="Search controls" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
     </div>
   );
 }

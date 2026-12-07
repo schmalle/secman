@@ -1,5 +1,6 @@
 package com.secman.dto
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.secman.domain.IsmsAuditAction
 import com.secman.domain.IsmsAuditStatus
 import com.secman.domain.IsmsAwarenessKind
@@ -36,6 +37,7 @@ import java.time.LocalDate
  */
 
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsPage<T>(val items: List<T>, val total: Long, val page: Int, val size: Int) {
     companion object {
         fun <E : Any, T> of(page: Page<E>, map: (E) -> T): IsmsPage<T> =
@@ -48,10 +50,12 @@ data class IsmsPage<T>(val items: List<T>, val total: Long, val page: Int, val s
 
 /** Id and label of a record offered in a picker. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsLookupItem(val id: Long, val label: String)
 
 /** Read-only view of a risk shown next to controls and treatments. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsRiskSummary(val id: Long, val name: String, val riskLevel: Int?, val status: String?)
 
 // ---- Context & scope -------------------------------------------------------------------
@@ -112,6 +116,7 @@ data class IsmsDocumentTransitionRequest(val action: IsmsDocumentAction? = null)
 
 /** Document register row, including computed review dates and overdue flag. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsDocumentDto(
     val id: Long,
     val docCode: String,
@@ -136,6 +141,7 @@ data class IsmsDocumentDto(
 
 /** Metadata of one uploaded version; the file bytes are served only by the download endpoint. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsDocumentVersionDto(
     val id: Long,
     val versionLabel: String,
@@ -165,6 +171,7 @@ data class IsmsControlRequest(
 
 /** One Statement of Applicability row. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsControlDto(
     val id: Long,
     val controlRef: String,
@@ -186,6 +193,7 @@ data class IsmsControlDto(
 
 /** Resolved labels of the requirements, risks and documents linked to a control. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsControlLinks(
     val requirements: List<IsmsLookupItem>,
     val risks: List<IsmsLookupItem>,
@@ -208,6 +216,7 @@ data class IsmsRiskTreatmentRequest(
 
 /** Risk treatment with the resolved risk and a computed overdue flag. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsRiskTreatmentDto(
     val id: Long,
     val riskId: Long,
@@ -244,6 +253,7 @@ data class IsmsObjectiveRequest(
 
 /** Objective with its measured value and track status. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsObjectiveDto(
     val id: Long,
     val title: String,
@@ -294,6 +304,7 @@ data class IsmsAuditTransitionRequest(val action: IsmsAuditAction? = null, val c
 
 /** Audit with finding counts and the number of nonconformities still without a corrective action. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsAuditDto(
     val id: Long,
     val title: String,
@@ -322,6 +333,7 @@ data class IsmsFindingRequest(
 
 /** Audit finding with the resolved control and corrective action references. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsFindingDto(
     val id: Long,
     val auditId: Long,
@@ -355,6 +367,7 @@ data class IsmsReviewActionRequest(
 
 /** Management review including its inputs snapshot. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsReviewDto(
     val id: Long,
     val title: String,
@@ -392,6 +405,7 @@ data class IsmsCorrectiveTransitionRequest(val to: IsmsCorrectiveStatus? = null,
 
 /** Corrective action with its verification trail and a computed overdue flag. */
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsCorrectiveActionDto(
     val id: Long,
     val refCode: String,
@@ -421,6 +435,7 @@ data class IsmsCorrectiveActionDto(
 // ---- Dashboard ----------------------------------------------------------------------------
 
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class IsmsDashboardDto(
     val scope: ScopeSummary,
     val soa: SoaSummary,
@@ -435,10 +450,12 @@ data class IsmsDashboardDto(
 ) {
     /** Scope status shown on the dashboard. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class ScopeSummary(val status: String, val approvedAt: Instant?)
 
     /** Statement of Applicability progress counts. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class SoaSummary(
         val total: Long, val applicable: Long, val notApplicable: Long, val implemented: Long,
         val partial: Long, val planned: Long, val notStarted: Long, val implementationPercent: Double
@@ -446,33 +463,40 @@ data class IsmsDashboardDto(
 
     /** Document register counts for the dashboard. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class DocumentSummary(
         val total: Long, val draft: Long, val inReview: Long, val approved: Long, val retired: Long, val reviewOverdue: Long
     )
 
     /** Corrective action counts for the dashboard. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class CorrectiveSummary(val open: Long, val overdue: Long, val majorOpen: Long, val byStatus: Map<String, Long>)
 
     /** The earliest planned audit. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class NextAudit(val id: Long, val title: String, val plannedStart: LocalDate?)
 
     /** Audit counts for the dashboard. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class AuditSummary(
         val planned: Long, val inProgress: Long, val reported: Long, val closed: Long, val nextPlanned: NextAudit?
     )
 
     /** Objective counts by track status. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class ObjectiveSummary(val total: Long, val onTrack: Long, val offTrack: Long, val noData: Long)
 
     /** Awareness activity completion figures. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class AwarenessSummary(val total: Long, val completed: Long, val averageCompletionPercent: Double?)
 
     /** Risk treatment counts for the dashboard. */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     data class TreatmentSummary(val open: Long, val overdue: Long, val pendingAcceptance: Long)
 }

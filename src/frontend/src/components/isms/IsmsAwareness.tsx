@@ -49,22 +49,22 @@ function AwarenessEditModal({ editing, set, error, busy, onSave, onClose }: {
     <Modal title={editing.id ? 'Edit activity' : 'Add activity'} onClose={onClose}
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.title.trim()} />}>
       <Flash error={error} />
-      <Field label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <Field help="Name of the activity." label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={KINDS} onChange={(v) => v && set({ kind: v })} /></Field>
-        <Field className="col-md-6 mb-3" label="Audience"><input className="form-control form-control-sm" value={editing.form.audience} onChange={(e) => set({ audience: e.target.value })} /></Field>
+        <Field help="Training, campaign, phishing simulation or briefing." className="col-md-6 mb-3" label="Kind"><SelectInput value={editing.form.kind} options={KINDS} onChange={(v) => v && set({ kind: v })} /></Field>
+        <Field help="Who the activity is for." className="col-md-6 mb-3" label="Audience"><input className="form-control form-control-sm" value={editing.form.audience} onChange={(e) => set({ audience: e.target.value })} /></Field>
       </div>
       <div className="form-check mb-3">
-        <input id="aw-mand" type="checkbox" className="form-check-input" checked={editing.form.mandatory} onChange={(e) => set({ mandatory: e.target.checked })} />
+        <input title="Tick if attendance is compulsory for the audience." id="aw-mand" type="checkbox" className="form-check-input" checked={editing.form.mandatory} onChange={(e) => set({ mandatory: e.target.checked })} />
         <label htmlFor="aw-mand" className="form-check-label">Mandatory</label>
       </div>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Planned on"><input type="date" className="form-control form-control-sm" value={editing.form.plannedOn ?? ''} onChange={(e) => set({ plannedOn: emptyToNull(e.target.value) })} /></Field>
-        <Field className="col-md-6 mb-3" label="Completed on"><input type="date" className="form-control form-control-sm" value={editing.form.completedOn ?? ''} onChange={(e) => set({ completedOn: emptyToNull(e.target.value) })} /></Field>
-        <Field className="col-md-6 mb-3" label="Participants target"><input type="number" min={0} className="form-control form-control-sm" value={editing.form.participantsTarget} onChange={(e) => set({ participantsTarget: Math.max(0, Number(e.target.value) || 0) })} /></Field>
-        <Field className="col-md-6 mb-3" label="Participants completed"><input type="number" min={0} className="form-control form-control-sm" value={editing.form.participantsCompleted} onChange={(e) => set({ participantsCompleted: Math.max(0, Number(e.target.value) || 0) })} /></Field>
+        <Field help="Date the activity is scheduled." className="col-md-6 mb-3" label="Planned on"><input type="date" className="form-control form-control-sm" value={editing.form.plannedOn ?? ''} onChange={(e) => set({ plannedOn: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Date it was finished. Leave empty while it is still running." className="col-md-6 mb-3" label="Completed on"><input type="date" className="form-control form-control-sm" value={editing.form.completedOn ?? ''} onChange={(e) => set({ completedOn: emptyToNull(e.target.value) })} /></Field>
+        <Field help="How many people should take part." className="col-md-6 mb-3" label="Participants target"><input type="number" min={0} className="form-control form-control-sm" value={editing.form.participantsTarget} onChange={(e) => set({ participantsTarget: Math.max(0, Number(e.target.value) || 0) })} /></Field>
+        <Field help="How many people have taken part so far." className="col-md-6 mb-3" label="Participants completed"><input type="number" min={0} className="form-control form-control-sm" value={editing.form.participantsCompleted} onChange={(e) => set({ participantsCompleted: Math.max(0, Number(e.target.value) || 0) })} /></Field>
       </div>
-      <Field label="Notes"><textarea className="form-control" rows={3} value={editing.form.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+      <Field help="Anything worth keeping as evidence, such as results or material used." label="Notes"><textarea className="form-control" rows={3} value={editing.form.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
     </Modal>
   );
 }

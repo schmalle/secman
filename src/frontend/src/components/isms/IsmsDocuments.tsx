@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { Classification, DocType, DocumentDto, DocumentRequest, DocumentVersionDto } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, OverdueBadge, useAction, useLoad } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, OverdueBadge, useAction, useLoad, OwnerSelect } from './IsmsShared';
 import { AiReviewStartModal, AiReviewsPanel } from './IsmsDocumentAi';
 import { allowedDocumentActions, canConfirmReview, canDeleteDocument, canUploadVersion, humanize } from './ismsLogic';
 
@@ -67,9 +67,9 @@ function UploadForm({ busy, onUpload }: { busy: boolean; onUpload: (file: File |
     <div className="border rounded p-2">
       <div className="fw-semibold small mb-2">Upload new version</div>
       <div className="row g-2 align-items-end">
-        <div className="col-md-4"><input ref={fileRef} type="file" className="form-control form-control-sm" accept=".pdf,.docx,.xlsx,.pptx,.txt" aria-label="Document file" /></div>
-        <div className="col-md-2"><input className="form-control form-control-sm" placeholder="Version label" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
-        <div className="col-md-4"><input className="form-control form-control-sm" placeholder="Change note" value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div className="col-md-4"><input title="The file for this version: PDF, Word, Excel, PowerPoint or text." ref={fileRef} type="file" className="form-control form-control-sm" accept=".pdf,.docx,.xlsx,.pptx,.txt" aria-label="Document file" /></div>
+        <div className="col-md-2"><input title="Your name for this version, for example 1.1." className="form-control form-control-sm" placeholder="Version label" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
+        <div className="col-md-4"><input title="What changed compared with the previous version." className="form-control form-control-sm" placeholder="Change note" value={note} onChange={(e) => setNote(e.target.value)} /></div>
         <div className="col-md-2"><button className="btn btn-primary btn-sm w-100" onClick={submit} disabled={busy}>Upload</button></div>
       </div>
     </div>
@@ -145,9 +145,9 @@ function DocumentFilters({ status, docType, search, onStatus, onDocType, onSearc
 }) {
   return (
     <div className="row g-2 mb-3">
-      <div className="col-md-3"><SelectInput value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
-      <div className="col-md-3"><SelectInput<string> value={docType} options={TYPES} allowEmpty emptyLabel="All types" onChange={onDocType} /></div>
-      <div className="col-md-6"><input className="form-control form-control-sm" placeholder="Search code, title or owner" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
+      <div className="col-md-3"><SelectInput title="Show only documents in this lifecycle status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={onStatus} /></div>
+      <div className="col-md-3"><SelectInput<string> title="Show only documents of this type." value={docType} options={TYPES} allowEmpty emptyLabel="All types" onChange={onDocType} /></div>
+      <div className="col-md-6"><input title="Matches the document code, title or owner." className="form-control form-control-sm" placeholder="Search code, title or owner" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
     </div>
   );
 }
@@ -195,14 +195,14 @@ function DocumentEditModal({ editing, set, error, busy, onSave, onClose }: {
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.docCode.trim() || !editing.form.title.trim()} />}>
       <Flash error={error} />
       <div className="row">
-        <Field className="col-md-4 mb-3" label="Document code" hint="A-Z a-z 0-9 . _ - (max 40)"><input className="form-control form-control-sm" maxLength={40} value={editing.form.docCode} onChange={(e) => set({ docCode: e.target.value })} /></Field>
-        <Field className="col-md-8 mb-3" label="Title"><input className="form-control form-control-sm" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-        <Field className="col-md-4 mb-3" label="Type"><SelectInput value={editing.form.docType} options={TYPES} onChange={(v) => v && set({ docType: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Classification"><SelectInput value={editing.form.classification} options={CLASSES} onChange={(v) => v && set({ classification: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Review interval (months)"><input type="number" min={1} max={60} className="form-control form-control-sm" value={editing.form.reviewIntervalMonths} onChange={(e) => set({ reviewIntervalMonths: Number(e.target.value) })} /></Field>
+        <Field help="Unique identifier used in lists and exports, for example POL-ISMS-01." className="col-md-4 mb-3" label="Document code" hint="A-Z a-z 0-9 . _ - (max 40)"><input className="form-control form-control-sm" maxLength={40} value={editing.form.docCode} onChange={(e) => set({ docCode: e.target.value })} /></Field>
+        <Field help="Name of the document." className="col-md-8 mb-3" label="Title"><input className="form-control form-control-sm" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field help="Policy states intent, procedure states how, standard sets mandatory rules, record is evidence." className="col-md-4 mb-3" label="Type"><SelectInput value={editing.form.docType} options={TYPES} onChange={(v) => v && set({ docType: v })} /></Field>
+        <Field help="Who may see the content. Confidential documents are not sent to the AI service unless an administrator allows it." className="col-md-4 mb-3" label="Classification"><SelectInput value={editing.form.classification} options={CLASSES} onChange={(v) => v && set({ classification: v })} /></Field>
+        <Field help="How often the document must be re-confirmed. It sets the next review date after approval." className="col-md-4 mb-3" label="Review interval (months)"><input type="number" min={1} max={60} className="form-control form-control-sm" value={editing.form.reviewIntervalMonths} onChange={(e) => set({ reviewIntervalMonths: Number(e.target.value) })} /></Field>
       </div>
-      <Field label="Owner"><input className="form-control form-control-sm" value={editing.form.owner} onChange={(e) => set({ owner: e.target.value })} /></Field>
-      <Field label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <Field help="Person accountable for keeping the document correct." label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+      <Field help="Short summary of what the document regulates." label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
     </Modal>
   );
 }

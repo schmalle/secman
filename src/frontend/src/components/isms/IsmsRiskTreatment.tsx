@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { RiskLevel, RiskPickerDto, RiskTreatmentDto, RiskTreatmentRequest, TreatmentOption, TreatmentStatus } from '../../services/ismsService';
-import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, OverdueBadge, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, OverdueBadge, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
 
 const OPTIONS: TreatmentOption[] = ['MITIGATE', 'ACCEPT', 'TRANSFER', 'AVOID'];
 const STATUSES: TreatmentStatus[] = ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
@@ -18,7 +18,7 @@ function RiskPicker({ value, onChange }: { value: number; onChange: (id: number)
     return () => clearTimeout(timer);
   }, [query]);
   return (
-    <Field label="Risk">
+    <Field help="The assessed risk this plan treats. Type to search, then select one." label="Risk">
       <input className="form-control form-control-sm mb-1" placeholder="Search risks" value={query} onChange={(e) => setQuery(e.target.value)} />
       <select className="form-select form-select-sm" size={4} value={value || ''} onChange={(e) => onChange(Number(e.target.value))}>
         {value > 0 && !items.some((risk) => risk.id === value) && <option value={value}>Risk #{value}</option>}
@@ -72,17 +72,17 @@ function TreatmentEditModal({ editing, set, error, busy, controlOptions, control
       <Flash error={error} />
       <RiskPicker value={editing.form.riskId} onChange={(riskId) => set({ riskId })} />
       <div className="row">
-        <Field className="col-md-4 mb-3" label="Option"><SelectInput value={editing.form.option} options={OPTIONS} onChange={(v) => v && set({ option: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Status"><SelectInput value={editing.form.status} options={STATUSES} onChange={(v) => v && set({ status: v })} /></Field>
-        <Field className="col-md-4 mb-3" label="Residual risk level"><SelectInput value={editing.form.residualRiskLevel ?? ''} options={LEVELS} allowEmpty emptyLabel="Not assessed" onChange={(v) => set({ residualRiskLevel: v || null })} /></Field>
-        <Field className="col-md-6 mb-3" label="Owner"><input className="form-control form-control-sm" value={editing.form.owner} onChange={(e) => set({ owner: e.target.value })} /></Field>
-        <Field className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Mitigate reduces the risk, accept keeps it knowingly, transfer shifts it (for example insurance), avoid stops the activity." className="col-md-4 mb-3" label="Option"><SelectInput value={editing.form.option} options={OPTIONS} onChange={(v) => v && set({ option: v })} /></Field>
+        <Field help="Progress of the treatment. Planned and in progress count as open." className="col-md-4 mb-3" label="Status"><SelectInput value={editing.form.status} options={STATUSES} onChange={(v) => v && set({ status: v })} /></Field>
+        <Field help="The risk that remains once the treatment is done." className="col-md-4 mb-3" label="Residual risk level"><SelectInput value={editing.form.residualRiskLevel ?? ''} options={LEVELS} allowEmpty emptyLabel="Not assessed" onChange={(v) => set({ residualRiskLevel: v || null })} /></Field>
+        <Field help="Person accountable for carrying out the treatment." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="When the treatment must be finished. Past this date it counts as overdue." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
       {editing.form.option === 'ACCEPT' && editing.form.status === 'COMPLETED' && !editing.id && (
         <div className="alert alert-info py-1 small">Completing an ACCEPT plan needs a recorded acceptance; save first, then use Accept.</div>
       )}
-      <Field label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-      <MultiPicker label="Controls (Annex A)" options={controlOptions} selected={editing.form.controlIds} onChange={(controlIds) => set({ controlIds })} loading={controlsLoading} />
+      <Field help="What will be done." label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <MultiPicker help="Annex A controls used to treat the risk." label="Controls (Annex A)" options={controlOptions} selected={editing.form.controlIds} onChange={(controlIds) => set({ controlIds })} loading={controlsLoading} />
     </Modal>
   );
 }
@@ -117,7 +117,7 @@ const IsmsRiskTreatment = () => {
     <IsmsPage title="Risk Treatment" subtitle="Clauses 6.1.3 and 8.3"
       actions={<button className="btn btn-primary btn-sm" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add treatment</button>}>
       <div className="d-flex gap-2 mb-2" style={{ maxWidth: '260px' }}>
-        <SelectInput value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={(v) => { setStatus(v); setPage(0); }} />
+        <SelectInput title="Show only treatments with this status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={(v) => { setStatus(v); setPage(0); }} />
       </div>
       <LoadState state={state} />
       <Flash error={editing ? null : act.error} success={notice} onClose={() => setNotice(null)} />

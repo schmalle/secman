@@ -22,7 +22,7 @@ function RecipientList({ recipients, selected, onToggle }: {
   recipients: Array<{ userId: number; username: string; email: string }>; selected: number[]; onToggle: (id: number) => void;
 }) {
   return (
-    <Field label={`Recipients (${selected.length} of ${recipients.length})`}>
+    <Field help="ISMS managers who receive the mail." label={`Recipients (${selected.length} of ${recipients.length})`}>
       <div className="border rounded p-2" style={{ maxHeight: '180px', overflow: 'auto' }}>
         {recipients.length === 0 && <div className="small text-muted">No ISMS manager with an email address.</div>}
         {recipients.map((r) => (
@@ -60,8 +60,8 @@ export function SendEmailModal({ reviewId, status, onClose, onSent }: { reviewId
       <Flash error={act.error} />
       <LoadState state={recipients} />
       {recipients.data && <RecipientList recipients={recipients.data} selected={selected} onToggle={(id) => setChosen(toggleId(selected, id))} />}
-      <Field label="Personal message (optional, max 4000 characters)"><textarea className="form-control" rows={3} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
-      {kind === 'INVITATION' && <Field label="Response due date (optional)"><input type="date" className="form-control form-control-sm" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
+      <Field help="Text added to the mail." label="Personal message (optional, max 4000 characters)"><textarea className="form-control" rows={3} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
+      {kind === 'INVITATION' && <Field help="Date by which recipients are asked to respond." label="Response due date (optional)"><input type="date" className="form-control form-control-sm" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
       {result && <SendResult result={result} />}
     </Modal>
   );
@@ -76,7 +76,7 @@ function ResponseForm({ reviewId, mine, onDone }: { reviewId: number; mine: Revi
     <div className="border rounded p-2 mb-3">
       <div className="fw-semibold small mb-1">Your response{mine?.decision && <> (current: <StatusBadge value={mine.decision} />)</>}</div>
       <Flash error={act.error} />
-      <textarea className="form-control form-control-sm mb-2" rows={2} maxLength={2000} placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
+      <textarea title="Explain your answer, or say which changes you want." className="form-control form-control-sm mb-2" rows={2} maxLength={2000} placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
       <button className="btn btn-success btn-sm me-2" disabled={act.busy} onClick={() => answer('ACKNOWLEDGED')}>Acknowledge</button>
       <button className="btn btn-outline-warning btn-sm" disabled={act.busy} onClick={() => answer('CHANGES_REQUESTED')}>Request changes</button>
     </div>

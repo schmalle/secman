@@ -77,6 +77,11 @@ Paged lists accept `page` (0-based, default 0) and `size` (default 50, max 200) 
 
 `nextPlanned` and `lastManagementReview` may be `null`.
 
+### Owner picker
+
+`GET /users` → `[username]` of enabled accounts that are not service accounts, for the owner list
+boxes. ISMS roles get usernames only, no emails or roles. The stored owner stays a plain string.
+
 ### Context & Scope (clause 4)
 
 - `GET /scope` → `{ id, scopeStatement, boundaries, exclusions, version, status, approvedBy, approvedAt, updatedBy, updatedAt }`;
@@ -324,6 +329,7 @@ at startup.
 | GET | `/api/isms/ai/jobs/{id}` | one job |
 | GET | `/api/isms/documents/{id}/ai-reviews` | reviews of every version of the document, newest first |
 | POST | `/api/isms/ai/reviews/{reviewId}/gaps/{index}/corrective-action` | raises an `IMPROVEMENT` corrective action from one gap (source `MONITORING`), returns the CAPA DTO. Raising the same gap again is 400 |
+| POST | `/api/isms/ai/interested-parties/suggestions` | `{description}` (≤ 4000 characters) → `{review, parties: [{name, category, requirements, addressedBy, reason}], model}`. Synchronous and stores nothing. Sends the description, the scope statement and the recorded parties to the model; parties already recorded are removed from the answer. 400 while AI is off, 502 when the AI call fails |
 | GET | `/api/isms/ai/analysis` | cross-document analysis, computed locally with no AI call |
 
 Job DTO: `{id, kind: GENERATE|GENERATE_ALL|REVIEW, status: QUEUED|RUNNING|SUCCEEDED|FAILED,

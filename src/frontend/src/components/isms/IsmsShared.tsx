@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { hasRole } from '../../utils/auth';
 import { ISMS_ROLES } from './ismsNav';
-import { IsmsApiError, isForbidden } from '../../services/ismsService';
-import { badgeClass, humanize } from './ismsLogic';
+import { IsmsApiError, isForbidden, ismsApi } from '../../services/ismsService';
+import { badgeClass, humanize, ownerOptions } from './ismsLogic';
 
 /** Message for any thrown value; never logs (403 is an expected answer for non-ISMS users). */
 export const errorMessage = (e: unknown, fallback = 'Something went wrong'): string =>
@@ -146,13 +146,13 @@ export function FormFooter({ onCancel, onSave, saving, saveLabel = 'Save', disab
   );
 }
 
-/** Labelled form row with optional hint text. */
-export function Field({ label, children, hint, className = 'mb-3' }: {
-  label: string; children: React.ReactNode; hint?: string; className?: string;
+/** Labelled form row; `help` is the mouse-over explanation, `hint` is always-visible text. */
+export function Field({ label, children, help, hint, className = 'mb-3' }: {
+  label: string; children: React.ReactNode; help: string; hint?: string; className?: string;
 }) {
   return (
-    <div className={className}>
-      <label className="form-label fw-semibold small mb-1">{label}</label>
+    <div className={className} title={help}>
+      <label className="form-label fw-semibold small mb-1">{label}<i className="bi bi-info-circle ms-1 text-muted" aria-hidden="true"></i></label>
       {children}
       {hint && <div className="form-text">{hint}</div>}
     </div>
@@ -160,14 +160,28 @@ export function Field({ label, children, hint, className = 'mb-3' }: {
 }
 
 /** Select over a closed set of enum strings; `allowEmpty` adds a catch-all option with value ''. */
-export function SelectInput<T extends string>({ value, onChange, options, allowEmpty, emptyLabel = 'Any', disabled }: {
-  value: T | ''; onChange: (v: T | '') => void; options: readonly T[]; allowEmpty?: boolean; emptyLabel?: string; disabled?: boolean;
+export function SelectInput<T extends string>({ value, onChange, options, allowEmpty, emptyLabel = 'Any', disabled, title }: {
+  value: T | ''; onChange: (v: T | '') => void; options: readonly T[]; allowEmpty?: boolean; emptyLabel?: string; disabled?: boolean; title?: string;
 }) {
   return (
-    <select className="form-select form-select-sm" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T | '')}>
+    <select className="form-select form-select-sm" value={value} disabled={disabled} title={title} onChange={(e) => onChange(e.target.value as T | '')}>
       {allowEmpty && <option value="">{emptyLabel}</option>}
       {options.map((o) => <option key={o} value={o}>{humanize(o)}</option>)}
     </select>
+  );
+}
+
+/** Listbox of SecMan users for the owner fields; the stored value is the username. */
+export function OwnerSelect({ value, onChange }: { value: string | null; onChange: (owner: string) => void }) {
+  const users = useLoad(() => ismsApi.listUsers(), []);
+  return (
+    <>
+      <select className="form-select form-select-sm" aria-label="Owner" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Not assigned</option>
+        {ownerOptions(users.data ?? [], value ?? '').map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+      {users.error && <div className="form-text text-danger">{users.error}</div>}
+    </>
   );
 }
 
@@ -214,14 +228,14 @@ export const emptyToNull = (v: string): string | null => (v.trim() === '' ? null
 export const numOrNull = (v: string): number | null => (v.trim() === '' || Number.isNaN(Number(v)) ? null : Number(v));
 
 /** Generic search-and-pick multi select for link pickers. */
-export function MultiPicker({ label, options, selected, onChange, loading }: {
-  label: string; options: Array<{ id: number; label: string }>; selected: number[]; onChange: (ids: number[]) => void; loading?: boolean;
+export function MultiPicker({ label, help, options, selected, onChange, loading }: {
+  label: string; help: string; options: Array<{ id: number; label: string }>; selected: number[]; onChange: (ids: number[]) => void; loading?: boolean;
 }) {
   const [q, setQ] = useState('');
   const known = new Map(options.map((o) => [o.id, o.label]));
   const shown = options.filter((o) => !selected.includes(o.id) && o.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
   return (
-    <Field label={label}>
+    <Field label={label} help={help}>
       <div className="mb-1">
         {selected.map((id) => (
           <span key={id} className="badge bg-light text-dark border me-1 mb-1">

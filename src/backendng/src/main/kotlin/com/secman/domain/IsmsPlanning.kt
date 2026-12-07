@@ -1,5 +1,6 @@
 package com.secman.domain
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import io.micronaut.serde.annotation.Serdeable
 import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
@@ -114,6 +115,7 @@ class IsmsObjective(
 @Entity
 @Table(name = "isms_awareness_activity")
 @Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
 class IsmsAwarenessActivity(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
 

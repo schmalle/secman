@@ -60,7 +60,7 @@ object IsmsAiReviewParser {
         )
     }
 
-    private fun stripFence(raw: String): String {
+    internal fun stripFence(raw: String): String {
         var s = raw.trim()
         if (s.startsWith("```")) {
             s = s.removePrefix("```json").removePrefix("```").trim()

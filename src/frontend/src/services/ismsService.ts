@@ -50,6 +50,10 @@ const post = <T>(path: string, body?: unknown, fallback = 'Request failed') => a
 const put = <T>(path: string, body: unknown, fallback = 'Save failed') => authenticatedPut(`${BASE}${path}`, body).then((r) => parse<T>(r, fallback));
 const del = (path: string) => authenticatedDelete(`${BASE}${path}`).then((r) => parse<void>(r, 'Delete failed'));
 
+/** For the single-table clause 4/5.3 registers: one page at the server's maximum size, unwrapped. */
+const register = <T>(path: string, params: object = {}) =>
+  get<Paged<T>>(`${path}${qs({ ...params, size: 200 })}`).then((page) => page.items);
+
 /** Streams an authenticated file response to the browser's save dialog. */
 async function download(path: string, fallbackName: string): Promise<void> {
   const response = await authenticatedGet(`${BASE}${path}`);
@@ -285,24 +289,31 @@ export interface ReviewParticipantDto {
 /** Draft review the caller was invited to. */
 export interface MyInvitationDto { reviewId: number; title: string; reviewDate: string | null; responseDueDate: string | null; decision: ReviewDecision | null }
 
+/** One interested party proposed by the AI; not stored until the user adds it. */
+export interface PartySuggestion { name: string; category: PartyCategory; requirements: string | null; addressedBy: string | null; reason: string | null }
+/** The AI's review of the description plus its proposals. */
+export interface PartySuggestionsDto { review: string; parties: PartySuggestion[]; model: string }
+
 // ---- Calls ----------------------------------------------------------------
 
 export const ismsApi = {
   dashboard: () => get<DashboardDto>('/dashboard', 'Failed to load dashboard'),
 
+  listUsers: () => get<string[]>('/users', 'Failed to load users'),
+
   getScope: () => get<ScopeDto>('/scope', 'Failed to load scope'),
   saveScope: (b: ScopeRequest) => put<ScopeDto>('/scope', b),
   approveScope: () => post<ScopeDto>('/scope/approve'),
-  listContextIssues: (kind?: string) => get<ContextIssueDto[]>(`/context-issues${qs({ kind })}`),
+  listContextIssues: (kind?: string) => register<ContextIssueDto>('/context-issues', { kind }),
   createContextIssue: (b: ContextIssueRequest) => post<ContextIssueDto>('/context-issues', b),
   updateContextIssue: (id: number, b: ContextIssueRequest) => put<ContextIssueDto>(`/context-issues/${id}`, b),
   deleteContextIssue: (id: number) => del(`/context-issues/${id}`),
-  listInterestedParties: () => get<InterestedPartyDto[]>('/interested-parties'),
+  listInterestedParties: () => register<InterestedPartyDto>('/interested-parties'),
   createInterestedParty: (b: InterestedPartyRequest) => post<InterestedPartyDto>('/interested-parties', b),
   updateInterestedParty: (id: number, b: InterestedPartyRequest) => put<InterestedPartyDto>(`/interested-parties/${id}`, b),
   deleteInterestedParty: (id: number) => del(`/interested-parties/${id}`),
 
-  listResponsibilities: () => get<ResponsibilityDto[]>('/responsibilities'),
+  listResponsibilities: () => register<ResponsibilityDto>('/responsibilities'),
   createResponsibility: (b: ResponsibilityRequest) => post<ResponsibilityDto>('/responsibilities', b),
   updateResponsibility: (id: number, b: ResponsibilityRequest) => put<ResponsibilityDto>(`/responsibilities/${id}`, b),
   deleteResponsibility: (id: number) => del(`/responsibilities/${id}`),
@@ -392,6 +403,8 @@ export const ismsApi = {
     get<Partial<Paged<AiReviewDto>>>(`/documents/${documentId}/ai-reviews?size=50`, 'Failed to load AI reviews').then((p) => p.items ?? []),
   aiRaiseGapAction: (reviewId: number, index: number) =>
     post<CorrectiveActionDto>(`/ai/reviews/${reviewId}/gaps/${index}/corrective-action`, undefined, 'Could not raise the corrective action'),
+  aiSuggestParties: (description: string) =>
+    post<PartySuggestionsDto>('/ai/interested-parties/suggestions', { description }, 'Could not get suggestions'),
   aiAnalysis: () => get<unknown>('/ai/analysis', 'Failed to load the analysis'),
 
   listReviewRecipients: () => get<ReviewRecipientDto[]>('/management-reviews/recipients', 'Failed to load recipients'),

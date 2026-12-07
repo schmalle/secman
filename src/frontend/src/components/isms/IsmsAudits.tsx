@@ -51,12 +51,12 @@ function FindingEditModal({ editing, set, error, busy, onSave, onClose }: {
     <Modal title={editing.id ? 'Edit finding' : 'Add finding'} onClose={onClose}
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.description.trim()} />}>
       <Flash error={error} />
-      <Field label="Type"><SelectInput value={editing.form.findingType} options={FINDING_TYPES} onChange={(v) => v && set({ findingType: v })} /></Field>
-      <Field label="Clause"><input className="form-control form-control-sm" value={editing.form.clause} onChange={(e) => set({ clause: e.target.value })} /></Field>
-      <Field label="Control id (optional)" hint="Internal SoA control id">
+      <Field help="Major or minor nonconformity means a requirement is not met; observation and opportunity are advisory." label="Type"><SelectInput value={editing.form.findingType} options={FINDING_TYPES} onChange={(v) => v && set({ findingType: v })} /></Field>
+      <Field help="The ISO 27001 clause the finding relates to, for example 9.2." label="Clause"><input className="form-control form-control-sm" value={editing.form.clause} onChange={(e) => set({ clause: e.target.value })} /></Field>
+      <Field help="Annex A control the finding relates to, if any." label="Control id (optional)" hint="Internal SoA control id">
         <input type="number" min={1} className="form-control form-control-sm" value={editing.form.controlId ?? ''} onChange={(e) => set({ controlId: e.target.value === '' ? null : Number(e.target.value) })} />
       </Field>
-      <Field label="Description"><textarea className="form-control" rows={4} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <Field help="What was found, with the evidence for it." label="Description"><textarea className="form-control" rows={4} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
     </Modal>
   );
 }
@@ -139,7 +139,7 @@ function DetailModal({ id, onClose, onChanged }: { id: number; onClose: () => vo
         <Modal title="Report audit" onClose={() => setConclusion(null)}
           footer={<FormFooter onCancel={() => setConclusion(null)} onSave={report} saving={act.busy} saveLabel="Report" disabled={!conclusion.trim()} />}>
           <Flash error={act.error} />
-          <Field label="Audit conclusion (required)"><textarea className="form-control" rows={5} value={conclusion} onChange={(e) => setConclusion(e.target.value)} /></Field>
+          <Field help="Overall result of the audit. Needed before it can be reported." label="Audit conclusion (required)"><textarea className="form-control" rows={5} value={conclusion} onChange={(e) => setConclusion(e.target.value)} /></Field>
         </Modal>
       )}
     </Modal>
@@ -189,13 +189,13 @@ function AuditEditModal({ editing, set, error, busy, onSave, onClose }: {
     <Modal title={editing.id ? 'Edit audit' : 'Plan audit'} onClose={onClose}
       footer={<FormFooter onCancel={onClose} onSave={onSave} saving={busy} disabled={!editing.form.title.trim()} />}>
       <Flash error={error} />
-      <Field label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-      <Field label="Scope"><textarea className="form-control" rows={3} value={editing.form.scope} onChange={(e) => set({ scope: e.target.value })} /></Field>
-      <Field label="Criteria"><input className="form-control" value={editing.form.criteria} onChange={(e) => set({ criteria: e.target.value })} /></Field>
-      <Field label="Lead auditor"><input className="form-control" value={editing.form.leadAuditor} onChange={(e) => set({ leadAuditor: e.target.value })} /></Field>
+      <Field help="Name of the audit." label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+      <Field help="Which areas, processes or controls are audited." label="Scope"><textarea className="form-control" rows={3} value={editing.form.scope} onChange={(e) => set({ scope: e.target.value })} /></Field>
+      <Field help="What you audit against, for example ISO 27001 clauses or internal policies." label="Criteria"><input className="form-control" value={editing.form.criteria} onChange={(e) => set({ criteria: e.target.value })} /></Field>
+      <Field help="Person responsible for the audit. Should be independent of the audited area." label="Lead auditor"><input className="form-control" value={editing.form.leadAuditor} onChange={(e) => set({ leadAuditor: e.target.value })} /></Field>
       <div className="row">
-        <Field className="col-md-6 mb-3" label="Planned start"><input type="date" className="form-control form-control-sm" value={editing.form.plannedStart ?? ''} onChange={(e) => set({ plannedStart: emptyToNull(e.target.value) })} /></Field>
-        <Field className="col-md-6 mb-3" label="Planned end"><input type="date" className="form-control form-control-sm" value={editing.form.plannedEnd ?? ''} onChange={(e) => set({ plannedEnd: emptyToNull(e.target.value) })} /></Field>
+        <Field help="First planned day of the audit." className="col-md-6 mb-3" label="Planned start"><input type="date" className="form-control form-control-sm" value={editing.form.plannedStart ?? ''} onChange={(e) => set({ plannedStart: emptyToNull(e.target.value) })} /></Field>
+        <Field help="Last planned day of the audit." className="col-md-6 mb-3" label="Planned end"><input type="date" className="form-control form-control-sm" value={editing.form.plannedEnd ?? ''} onChange={(e) => set({ plannedEnd: emptyToNull(e.target.value) })} /></Field>
       </div>
     </Modal>
   );
@@ -230,7 +230,7 @@ const IsmsAudits = () => {
         <button className="btn btn-outline-secondary btn-sm" onClick={() => ismsApi.exportFindings().then(() => setExportError(null)).catch((e) => setExportError(errorMessage(e)))}><i className="bi bi-file-earmark-excel me-1"></i>Export findings</button>
         <button className="btn btn-primary btn-sm" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Plan audit</button>
       </>}>
-      <div className="mb-2" style={{ maxWidth: '260px' }}><SelectInput value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={(v) => { setStatus(v); setPage(0); }} /></div>
+      <div className="mb-2" style={{ maxWidth: '260px' }}><SelectInput title="Show only audits in this status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={(v) => { setStatus(v); setPage(0); }} /></div>
       <LoadState state={state} />
       <Flash error={editing ? exportError : act.error || exportError} onClose={() => { setExportError(null); act.setError(null); }} />
       {state.data && (

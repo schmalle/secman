@@ -171,3 +171,8 @@ export function flattenSnapshot(value: unknown, prefix = '', depth = 0): Array<{
   }
   return out;
 }
+
+/** Owners saved as free text, or users since removed, stay selectable so an edit does not drop them. */
+export const ownerOptions = (users: readonly string[], current: string): string[] =>
+  (current && !users.includes(current) ? [current, ...users] : [...users]);
+
