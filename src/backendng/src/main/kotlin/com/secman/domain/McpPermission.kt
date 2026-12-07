@@ -108,7 +108,10 @@ enum class McpPermission {
     TICKETS_SUBMIT,
 
     /** Read and answer the account tickets of the accounts the user can see. */
-    TICKETS_RESPOND;
+    TICKETS_RESPOND,
+
+    /** Read the ISMS workspace: dashboard, SoA, documents, audits, corrective actions. */
+    ISMS_READ;
 
     /**
      * Get display name for UI
@@ -138,6 +141,7 @@ enum class McpPermission {
             NOTIFICATIONS_SEND -> "Send Notifications"
             TICKETS_SUBMIT -> "Submit Account Tickets"
             TICKETS_RESPOND -> "Respond to Account Tickets"
+            ISMS_READ -> "Read ISMS"
         }
     }
 
@@ -169,6 +173,7 @@ enum class McpPermission {
             NOTIFICATIONS_SEND -> "Send admin summary emails and trigger notifications (admin only)"
             TICKETS_SUBMIT -> "Create, track and close cyber-defence account tickets (CYBERDEF)"
             TICKETS_RESPOND -> "View and update the account tickets for your own accounts"
+            ISMS_READ -> "View the ISMS dashboard, Statement of Applicability, documents, audits and corrective actions"
         }
     }
 

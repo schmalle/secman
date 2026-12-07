@@ -26,7 +26,7 @@ const hrefs = (workspace: WorkspaceId, context: NavContext) =>
   sectionsFor(workspace, context).flatMap((s) => s.items.map((i) => i.href));
 
 const allHrefs = (context: NavContext) =>
-  new Set((['compliance', 'vulnerabilities', 'administration'] as WorkspaceId[]).flatMap((workspace) => hrefs(workspace, context)));
+  new Set((['compliance', 'vulnerabilities', 'isms', 'administration'] as WorkspaceId[]).flatMap((workspace) => hrefs(workspace, context)));
 
 test('workspaceForPath maps each workspace and leaves shared pages open', () => {
   assert.equal(workspaceForPath('/requirements'), 'compliance');
@@ -74,7 +74,7 @@ test('workspace landing pages follow the role', () => {
 });
 
 test('tabs are role-aware and the gear is ADMIN only', () => {
-  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['compliance', 'vulnerabilities', 'administration']);
+  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['compliance', 'vulnerabilities', 'isms', 'administration']);
   for (const role of ['USER', 'VULN', 'REQ', 'RISK', 'SECCHAMPION', 'CYBERDEF']) {
     assert.ok(!availableWorkspaces(ctx([role])).includes('administration'), role);
   }
@@ -176,7 +176,7 @@ test('each non-admin-only destination stays reachable for the roles that had it'
 });
 
 test('an item appears at most once per workspace for every role', () => {
-  const roleSets = [['ADMIN'], ['USER'], ['VULN'], ['REQ'], ['RISK'], ['SECCHAMPION'], ['CYBERDEF']];
+  const roleSets = [['ADMIN'], ['USER'], ['VULN'], ['REQ'], ['RISK'], ['SECCHAMPION'], ['CYBERDEF'], ['ISMS_MANAGER']];
   for (const roles of roleSets) {
     const context = ctx(roles, { awsAccountCount: 1, workgroupCount: 1, domainCount: 1, accountVulnsAvailable: true });
     for (const workspace of Object.keys(WORKSPACES) as WorkspaceId[]) {
@@ -192,4 +192,28 @@ test('a fold opens when the current page is inside it', () => {
   assert.equal(openFoldKey(sections, '/scans'), 'vuln-admin');
   assert.equal(openFoldKey(sections, '/analytics'), null);
   assert.equal(openFoldKey(sections, '/assets'), null);
+});
+
+test('the ISMS workspace mirrors the backend role list', () => {
+  for (const role of ['ADMIN', 'SECCHAMPION', 'ISMS_MANAGER']) {
+    assert.ok(availableWorkspaces(ctx([role])).includes('isms'), role);
+  }
+  for (const role of ['USER', 'VULN', 'REQ', 'REQADMIN', 'RISK', 'CYBERDEF', 'DPMANAGER']) {
+    assert.ok(!availableWorkspaces(ctx([role])).includes('isms'), role);
+    assert.deepEqual(hrefs('isms', ctx([role])), [], role);
+  }
+  // An ISMS manager without other roles still gets the tab bar, as their workspaces differ.
+  assert.ok(showWorkspaceTabs(availableWorkspaces(ctx(['ISMS_MANAGER']))));
+});
+
+test('ISMS paths, landing page and links', () => {
+  assert.equal(workspaceForPath('/isms'), 'isms');
+  assert.equal(workspaceForPath('/isms/soa'), 'isms');
+  assert.equal(workspaceForPath('/ismsx'), null);
+  assert.equal(workspaceLanding('isms', ctx(['ISMS_MANAGER'])), '/isms');
+  const links = hrefs('isms', ctx(['ISMS_MANAGER']));
+  for (const href of ['/isms', '/isms/documents', '/isms/soa', '/isms/management-reviews', '/isms/corrective-actions']) {
+    assert.ok(links.includes(href), href);
+    assert.equal(workspaceForPath(href), 'isms', href);
+  }
 });

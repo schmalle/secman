@@ -50,6 +50,12 @@ enum class NotificationEventType(
         "Inactive user cleanup finished",
         "The nightly inactive-user cleanup ran. Reports how many accounts were deleted, " +
             "warned or skipped, and whether the safety brake stopped the deletions."
+    ),
+
+    ISMS_ITEMS_OVERDUE(
+        "ISMS items overdue",
+        "Daily reminder that ISMS document reviews, corrective actions or risk treatments are past " +
+            "their due date. Details stay in the access-controlled ISMS dashboard."
     );
 
     companion object {

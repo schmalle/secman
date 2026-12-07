@@ -1,0 +1,93 @@
+5.1	ORGANIZATIONAL	Policies for information security
+5.2	ORGANIZATIONAL	Information security roles and responsibilities
+5.3	ORGANIZATIONAL	Segregation of duties
+5.4	ORGANIZATIONAL	Management responsibilities
+5.5	ORGANIZATIONAL	Contact with authorities
+5.6	ORGANIZATIONAL	Contact with special interest groups
+5.7	ORGANIZATIONAL	Threat intelligence
+5.8	ORGANIZATIONAL	Information security in project management
+5.9	ORGANIZATIONAL	Inventory of information and other associated assets
+5.10	ORGANIZATIONAL	Acceptable use of information and other associated assets
+5.11	ORGANIZATIONAL	Return of assets
+5.12	ORGANIZATIONAL	Classification of information
+5.13	ORGANIZATIONAL	Labelling of information
+5.14	ORGANIZATIONAL	Information transfer
+5.15	ORGANIZATIONAL	Access control
+5.16	ORGANIZATIONAL	Identity management
+5.17	ORGANIZATIONAL	Authentication information
+5.18	ORGANIZATIONAL	Access rights
+5.19	ORGANIZATIONAL	Information security in supplier relationships
+5.20	ORGANIZATIONAL	Addressing information security within supplier agreements
+5.21	ORGANIZATIONAL	Managing information security in the ICT supply chain
+5.22	ORGANIZATIONAL	Monitoring, review and change management of supplier services
+5.23	ORGANIZATIONAL	Information security for use of cloud services
+5.24	ORGANIZATIONAL	Information security incident management planning and preparation
+5.25	ORGANIZATIONAL	Assessment and decision on information security events
+5.26	ORGANIZATIONAL	Response to information security incidents
+5.27	ORGANIZATIONAL	Learning from information security incidents
+5.28	ORGANIZATIONAL	Collection of evidence
+5.29	ORGANIZATIONAL	Information security during disruption
+5.30	ORGANIZATIONAL	ICT readiness for business continuity
+5.31	ORGANIZATIONAL	Legal, statutory, regulatory and contractual requirements
+5.32	ORGANIZATIONAL	Intellectual property rights
+5.33	ORGANIZATIONAL	Protection of records
+5.34	ORGANIZATIONAL	Privacy and protection of PII
+5.35	ORGANIZATIONAL	Independent review of information security
+5.36	ORGANIZATIONAL	Compliance with policies, rules and standards for information security
+5.37	ORGANIZATIONAL	Documented operating procedures
+6.1	PEOPLE	Screening
+6.2	PEOPLE	Terms and conditions of employment
+6.3	PEOPLE	Information security awareness, education and training
+6.4	PEOPLE	Disciplinary process
+6.5	PEOPLE	Responsibilities after termination or change of employment
+6.6	PEOPLE	Confidentiality or non-disclosure agreements
+6.7	PEOPLE	Remote working
+6.8	PEOPLE	Information security event reporting
+7.1	PHYSICAL	Physical security perimeters
+7.2	PHYSICAL	Physical entry
+7.3	PHYSICAL	Securing offices, rooms and facilities
+7.4	PHYSICAL	Physical security monitoring
+7.5	PHYSICAL	Protecting against physical and environmental threats
+7.6	PHYSICAL	Working in secure areas
+7.7	PHYSICAL	Clear desk and clear screen
+7.8	PHYSICAL	Equipment siting and protection
+7.9	PHYSICAL	Security of assets off-premises
+7.10	PHYSICAL	Storage media
+7.11	PHYSICAL	Supporting utilities
+7.12	PHYSICAL	Cabling security
+7.13	PHYSICAL	Equipment maintenance
+7.14	PHYSICAL	Secure disposal or re-use of equipment
+8.1	TECHNOLOGICAL	User end point devices
+8.2	TECHNOLOGICAL	Privileged access rights
+8.3	TECHNOLOGICAL	Information access restriction
+8.4	TECHNOLOGICAL	Access to source code
+8.5	TECHNOLOGICAL	Secure authentication
+8.6	TECHNOLOGICAL	Capacity management
+8.7	TECHNOLOGICAL	Protection against malware
+8.8	TECHNOLOGICAL	Management of technical vulnerabilities
+8.9	TECHNOLOGICAL	Configuration management
+8.10	TECHNOLOGICAL	Information deletion
+8.11	TECHNOLOGICAL	Data masking
+8.12	TECHNOLOGICAL	Data leakage prevention
+8.13	TECHNOLOGICAL	Information backup
+8.14	TECHNOLOGICAL	Redundancy of information processing facilities
+8.15	TECHNOLOGICAL	Logging
+8.16	TECHNOLOGICAL	Monitoring activities
+8.17	TECHNOLOGICAL	Clock synchronization
+8.18	TECHNOLOGICAL	Use of privileged utility programs
+8.19	TECHNOLOGICAL	Installation of software on operational systems
+8.20	TECHNOLOGICAL	Networks security
+8.21	TECHNOLOGICAL	Security of network services
+8.22	TECHNOLOGICAL	Segregation of networks
+8.23	TECHNOLOGICAL	Web filtering
+8.24	TECHNOLOGICAL	Use of cryptography
+8.25	TECHNOLOGICAL	Secure development life cycle
+8.26	TECHNOLOGICAL	Application security requirements
+8.27	TECHNOLOGICAL	Secure system architecture and engineering principles
+8.28	TECHNOLOGICAL	Secure coding
+8.29	TECHNOLOGICAL	Security testing in development and acceptance
+8.30	TECHNOLOGICAL	Outsourced development
+8.31	TECHNOLOGICAL	Separation of development, test and production environments
+8.32	TECHNOLOGICAL	Change management
+8.33	TECHNOLOGICAL	Test information
+8.34	TECHNOLOGICAL	Protection of information systems during audit testing

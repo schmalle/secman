@@ -1,0 +1,38 @@
+{heading}
+================================================================
+Hello {username},
+
+Management review: {reviewTitle}
+Date: {reviewDate}
+Attendees: {attendees}
+{dueBlock}Please respond by {responseDueDate}.
+{/dueBlock}{messageBlock}
+Message from the sender:
+{message}
+{/messageBlock}
+Agenda (ISO/IEC 27001:2022 clause 9.3.2)
+a) Status of actions from previous reviews:
+{agendaA}
+b) Changes in external and internal issues:
+{agendaB}
+c) Changes in the needs and expectations of interested parties:
+{agendaC}
+d) Performance feedback (nonconformities and corrective actions, monitoring results, audit results, objectives):
+{agendaD}
+e) Feedback from interested parties:
+{agendaE}
+f) Risk assessment and risk treatment status:
+{agendaF}
+g) Opportunities for continual improvement:
+{agendaG}
+{minutesBlock}
+Discussion:
+{discussion}
+
+Decisions:
+{decisions}
+{/minutesBlock}
+Open the review: {reviewUrl}
+
+---
+You are receiving this because you hold the ISMS manager role in SecMan.
