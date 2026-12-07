@@ -21,7 +21,7 @@ interface IsmsAiJobRepository : JpaRepository<IsmsAiJob, Long> {
 
     fun existsByKindAndStatusIn(kind: IsmsAiJobKind, statuses: Collection<IsmsAiJobStatus>): Boolean
 
-    /** Startup recovery: a job left QUEUED or RUNNING by a restart can never finish. */
+    /** Startup recovery: a job left QUEUED or RUNNING by a restart can never finish, so it is closed as failed. */
     @Query(
         "UPDATE IsmsAiJob j SET j.status = :failed, j.error = :error, j.finishedAt = :now, j.updatedAt = :now " +
             "WHERE j.status IN :active"

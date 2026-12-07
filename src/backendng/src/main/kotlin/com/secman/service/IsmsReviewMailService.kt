@@ -178,21 +178,28 @@ open class IsmsReviewMailService(
         }
     }
 
-    /** Every requested id must be a user who holds ISMS_MANAGER right now; the error names nobody. */
+    /**
+     * Every requested id must be an enabled user with an email address who holds ISMS_MANAGER right
+     * now, the same rule as the default list; the error names nobody.
+     */
     internal fun resolveRecipients(requested: List<Long>?): List<User> {
         if (requested == null) {
             return userRepository.findByRolesContaining(User.Role.ISMS_MANAGER)
-                .filter { it.enabled && it.email.isNotBlank() }.sortedBy { it.id }.take(MAX_RECIPIENTS)
+                .filter(::mailable).sortedBy { it.id }.take(MAX_RECIPIENTS)
         }
         val ids = requested.toSet()
         if (ids.size > MAX_RECIPIENTS) throw IsmsValidationException("At most $MAX_RECIPIENTS recipients are allowed")
         if (ids.any { it <= 0 }) throw IsmsValidationException("The recipient list contains an invalid id")
         val users = userRepository.findByIdIn(ids)
-        if (users.size != ids.size || users.any { User.Role.ISMS_MANAGER !in it.roles }) {
-            throw IsmsValidationException("Every recipient must be an existing user with the ISMS_MANAGER role")
+        if (users.size != ids.size || users.any { !mailable(it) }) {
+            throw IsmsValidationException("Every recipient must be an enabled user with the ISMS_MANAGER role and an email address")
         }
         return users.sortedBy { it.id }
     }
+
+    /** A recipient the review may be mailed to: enabled, addressable and an ISMS manager now. */
+    private fun mailable(user: User): Boolean =
+        user.enabled && user.email.isNotBlank() && User.Role.ISMS_MANAGER in user.roles
 
     internal fun agendaFor(review: IsmsManagementReview): IsmsDashboardDto {
         val stored = review.inputsSnapshot

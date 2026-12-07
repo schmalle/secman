@@ -16,6 +16,7 @@ import java.io.ByteArrayInputStream
  */
 object IsmsAiTextExtractor {
 
+    /** Text of a DOCX, XLSX, PPTX or TXT, cut to [maxChars]; refuses an unreadable or empty document. */
     fun extract(filename: String, bytes: ByteArray, maxChars: Int): String {
         val raw = when (filename.substringAfterLast('.', "").lowercase()) {
             "txt" -> String(bytes, Charsets.UTF_8)

@@ -14,6 +14,7 @@ import com.secman.repository.UserRepository
 import com.secman.util.ExcelSanitizer
 import io.micronaut.context.annotation.Value
 import io.micronaut.data.model.Pageable
+import io.micronaut.data.model.Sort
 import jakarta.inject.Singleton
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -158,7 +159,8 @@ open class IsmsAuditPackageService(
     private fun addMinutes(sink: ZipSink) {
         var page = 0
         while (true) {
-            val reviews = reviewRepository.findAll(Pageable.from(page, PAGE)).content
+            // Id order keeps the pages stable; an unsorted page may skip or repeat rows between reads.
+            val reviews = reviewRepository.findAll(Pageable.from(page, PAGE, Sort.of(Sort.Order.asc("id")))).content
             reviews.filter { it.status == IsmsReviewStatus.FINAL }.forEach {
                 sink.add("management-reviews/${it.id}_${it.reviewDate}.txt", minutes(it).toByteArray(Charsets.UTF_8))
             }

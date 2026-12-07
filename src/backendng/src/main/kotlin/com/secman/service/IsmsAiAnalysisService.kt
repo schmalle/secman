@@ -46,6 +46,7 @@ open class IsmsAiAnalysisService(
         }
     }
 
+    /** Builds the whole analysis from stored rows; no model is called. */
     open fun analysis(): IsmsAiAnalysisDto {
         val latest = latestReviews()
         val titles = latest.map { it.documentId }.distinct().chunked(CHUNK)

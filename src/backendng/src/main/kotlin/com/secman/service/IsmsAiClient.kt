@@ -27,10 +27,12 @@ class IsmsAiChatRequest(
     val maxTokens: Int = 4000
 )
 
+/** The model's answer text with the model name and token counts for the log. */
 class IsmsAiChatResult(val content: String, val model: String, val promptTokens: Int?, val completionTokens: Int?)
 
 /** The only door to the model; tests replace it so no test ever reaches the network. */
 interface IsmsAiChatClient {
+    /** Sends one chat request and returns the answer text; failures surface as IsmsAiUpstreamException or IsmsAiOutputException. */
     fun complete(request: IsmsAiChatRequest): IsmsAiChatResult
 }
 
@@ -72,6 +74,7 @@ open class OpenRouterIsmsAiClient(
         const val INITIAL_BACKOFF_MS = 1_000L
     }
 
+    /** Sends one request after checking the endpoint is https; retries 408/429/5xx and I/O errors, then gives up with a generic error. */
     override fun complete(request: IsmsAiChatRequest): IsmsAiChatResult {
         val uri = IsmsAiEndpoint.chatCompletionsUri(openRouterConfig.baseUrl)
         val http = HttpRequest.newBuilder(uri)

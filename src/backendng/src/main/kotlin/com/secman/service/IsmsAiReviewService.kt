@@ -40,6 +40,7 @@ object IsmsAiReviewParser {
     const val MAX_ITEMS = 50
     private val CONTROL_CHARS = Regex("[\\p{Cntrl}&&[^\\n\\t]]")
 
+    /** Parses the model answer or throws [IsmsAiOutputException]; the score is clamped to 0-100. */
     fun parse(mapper: ObjectMapper, raw: String): IsmsAiParsedReview {
         val root = try {
             mapper.readTree(stripFence(raw))
@@ -124,6 +125,7 @@ class IsmsAiReviewJson(private val mapper: ObjectMapper) {
         }
     )
 
+    /** Reads the stored gaps back, including the corrective action id once one was raised. */
     fun readGaps(json: String): List<IsmsAiGapDto> = mapper.readTree(json).map {
         IsmsAiGapDto(
             severity = IsmsAiGapSeverity.valueOf(it.get("severity").asText()),

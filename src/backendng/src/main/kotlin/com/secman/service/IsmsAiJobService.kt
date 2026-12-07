@@ -69,6 +69,7 @@ open class IsmsAiJobService(
 
     // ---- Submit ----------------------------------------------------------------------------
 
+    /** Resolves or creates the DRAFT target and queues a GENERATE job for it. */
     open fun submitGenerate(request: IsmsAiGenerationRequest, actor: String): IsmsAiJobDto {
         val target = generation.resolveTarget(request, actor)
         val job = create(IsmsAiJobKind.GENERATE, actor, target.documentId, null, target.catalogue?.code)
@@ -91,6 +92,7 @@ open class IsmsAiJobService(
         return submit(job) { jobId -> generateAll(jobId, guidance, actor) }
     }
 
+    /** Validates the review request (feature, ids, classification, size) and queues a REVIEW job. */
     open fun submitReview(documentId: Long, versionId: Long, request: IsmsAiReviewRequest?, actor: String): IsmsAiJobDto {
         val plan = review.prepare(documentId, versionId, request?.focus)
         val job = create(IsmsAiJobKind.REVIEW, actor, documentId, versionId, null)
@@ -169,7 +171,7 @@ open class IsmsAiJobService(
                 job.progressJson = mapper.writeValueAsString(items.map(::itemMap))
             }
         }
-        val failed = items.count { !it.ok }
+        val failed = items.count { !it.succeeded }
         return when {
             failed == 0 -> IsmsAiOutcome()
             failed == items.size -> IsmsAiOutcome(failed = true, error = "All $failed documents failed")
@@ -217,7 +219,7 @@ open class IsmsAiJobService(
     }
 
     private fun itemMap(i: IsmsAiJobItemDto) = linkedMapOf(
-        "catalogueCode" to i.catalogueCode, "ok" to i.ok, "documentId" to i.documentId,
+        "catalogueCode" to i.catalogueCode, "succeeded" to i.succeeded, "documentId" to i.documentId,
         "versionId" to i.versionId, "error" to i.error
     )
 
@@ -235,7 +237,7 @@ open class IsmsAiJobService(
         return try {
             mapper.readTree(json).map {
                 IsmsAiJobItemDto(
-                    catalogueCode = it.get("catalogueCode").asText(), ok = it.get("ok").asBoolean(),
+                    catalogueCode = it.get("catalogueCode").asText(), succeeded = it.get("succeeded").asBoolean(),
                     documentId = it.get("documentId")?.takeIf { n -> !n.isNull }?.asLong(),
                     versionId = it.get("versionId")?.takeIf { n -> !n.isNull }?.asLong(),
                     error = it.get("error")?.takeIf { n -> !n.isNull }?.asText()
