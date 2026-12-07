@@ -22,6 +22,7 @@ import com.secman.repository.IsmsControlRepository
 import com.secman.repository.IsmsObjectiveRepository
 import com.secman.repository.IsmsRiskLookupRepository
 import com.secman.repository.IsmsRiskTreatmentRepository
+import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.Sort
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
@@ -47,6 +48,7 @@ open class IsmsPlanningService(
     private val byId = Sort.of(Sort.Order.asc("id"))
 
     companion object {
+        const val DASHBOARD_OBJECTIVE_CAP = 1000
         val OPEN_TREATMENT = setOf(IsmsTreatmentStatus.PLANNED, IsmsTreatmentStatus.IN_PROGRESS)
 
         /** Compares a measured value to its target in the objective's direction; NO_DATA when nothing was measured. */
@@ -175,18 +177,18 @@ open class IsmsPlanningService(
         log.info("ISMS objective {} deleted by {}", id, IsmsInput.forLog(actor))
     }
 
-    /** All objectives, read page by page so the dashboard never issues an unbounded query. */
+    /**
+     * Objectives for the dashboard in one bounded read. An ISMS carries tens of objectives, so
+     * the cap is a guard against a runaway table, not a limit anyone is expected to reach.
+     */
     @Transactional
-    open fun allObjectives(): List<IsmsObjectiveDto> {
-        val kpis = KpiReadings()
-        val out = mutableListOf<IsmsObjectiveDto>()
-        var page = 0
-        while (true) {
-            val result = objectiveRepository.findAll(IsmsInput.pageable(page, IsmsInput.MAX_PAGE_SIZE, byId))
-            result.content.mapTo(out) { toObjectiveDto(it, kpis) }
-            if (result.content.size < IsmsInput.MAX_PAGE_SIZE) return out
-            page++
+    open fun dashboardObjectives(): List<IsmsObjectiveDto> {
+        val result = objectiveRepository.findAll(Pageable.from(0, DASHBOARD_OBJECTIVE_CAP, byId))
+        if (result.totalSize > DASHBOARD_OBJECTIVE_CAP) {
+            log.warn("ISMS dashboard counts only the first {} of {} objectives", DASHBOARD_OBJECTIVE_CAP, result.totalSize)
         }
+        val kpis = KpiReadings()
+        return result.content.map { toObjectiveDto(it, kpis) }
     }
 
     private fun toObjectiveDto(o: IsmsObjective, kpis: KpiReadings): IsmsObjectiveDto {

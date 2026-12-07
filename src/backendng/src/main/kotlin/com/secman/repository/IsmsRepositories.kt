@@ -120,7 +120,9 @@ interface IsmsDocumentFileRepository : JpaRepository<IsmsDocumentFile, Long> {
 /** Persistence for Annex A controls; the catalogue is small and bounded. */
 @Repository
 interface IsmsControlRepository : JpaRepository<IsmsControl, Long> {
-    fun existsByControlRef(controlRef: String): Boolean
+    /** Refs already seeded; the catalogue has 93 rows, so this read is bounded by design. */
+    @Query("SELECT c.controlRef FROM IsmsControl c")
+    fun findAllControlRefs(): List<String>
 
     @Query(
         """

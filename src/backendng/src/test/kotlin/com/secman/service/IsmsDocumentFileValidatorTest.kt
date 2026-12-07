@@ -56,7 +56,7 @@ class IsmsDocumentFileValidatorTest {
     fun `rejects empty and oversized files`() {
         assertThatThrownBy { IsmsDocumentFileValidator.validate("a.pdf", ByteArray(0), max) }
             .hasMessageContaining("empty")
-        assertThatThrownBy { IsmsDocumentFileValidator.checkDeclaredSize(max + 1, max) }
+        assertThatThrownBy { IsmsDocumentFileValidator.validateUploadSize(max + 1, max) }
             .hasMessageContaining("maximum size")
     }
 

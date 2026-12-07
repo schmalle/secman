@@ -92,7 +92,7 @@ open class IsmsDocumentController(
         authentication: Authentication
     ): HttpResponse<IsmsDocumentVersionDto> {
         // Refuse an oversized upload on its declared size before its bytes reach the heap.
-        IsmsDocumentFileValidator.checkDeclaredSize(file.size, documentService.maxUploadBytes)
+        IsmsDocumentFileValidator.validateUploadSize(file.size, documentService.maxUploadBytes)
         val version = documentService.uploadVersion(id, file.filename, file.bytes, versionLabel, changeNote, authentication.name)
         return HttpResponse.created(version)
     }

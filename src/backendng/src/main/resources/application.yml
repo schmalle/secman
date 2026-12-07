@@ -270,9 +270,20 @@ secman:
     # Edge length of the stored square thumbnail.
     target-edge: ${SECMAN_PROFILE_PICTURE_TARGET_EDGE:256}
   isms:
-    # ISMS document uploads (PDF, DOCX, XLSX, PPTX, TXT) are stored as opaque bytes and never
-    # parsed. Kept well below micronaut.server.multipart.max-file-size. See docs/ISMS.md.
+    # ISMS document uploads (PDF, DOCX, XLSX, PPTX, TXT) are stored as opaque bytes. They are only
+    # parsed (text extraction) when someone requests an AI review. Kept well below
+    # micronaut.server.multipart.max-file-size. See docs/ISMS.md.
     max-document-bytes: ${SECMAN_ISMS_MAX_DOCUMENT_BYTES:20971520}
+    # Upper bound for the auditor export ZIP; larger packages are refused before streaming.
+    audit-package-max-bytes: ${SECMAN_ISMS_AUDIT_PACKAGE_MAX_BYTES:1073741824}
+    # AI document generation and review through OpenRouter (key: secman.openrouter.api-key).
+    # Off by default because document content leaves secman. See docs/ISMS.md §AI assistance.
+    ai:
+      enabled: ${SECMAN_ISMS_AI_ENABLED:false}
+      model: ${SECMAN_ISMS_AI_MODEL:anthropic/claude-sonnet-4.6}
+      timeout-seconds: ${SECMAN_ISMS_AI_TIMEOUT_SECONDS:180}
+      max-input-chars: ${SECMAN_ISMS_AI_MAX_INPUT_CHARS:150000}
+      allow-confidential: ${SECMAN_ISMS_AI_ALLOW_CONFIDENTIAL:false}
     # Daily check for overdue document reviews, corrective actions and risk treatments.
     overdue-cron: ${SECMAN_ISMS_OVERDUE_CRON:0 40 6 * * *}
   requirement-export-templates:

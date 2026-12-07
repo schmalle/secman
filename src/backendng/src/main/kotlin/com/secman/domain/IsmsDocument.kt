@@ -10,8 +10,6 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Lob
-import jakarta.persistence.PrePersist
-import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -72,26 +70,8 @@ class IsmsDocument(
     var approvedBy: String? = null,
 
     @Column(name = "approved_at")
-    var approvedAt: Instant? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var approvedAt: Instant? = null
+) : IsmsTimestamped()
 
 /** Metadata of one uploaded revision. The bytes are in [IsmsDocumentFile]. */
 @Entity

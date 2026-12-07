@@ -8,8 +8,6 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
-import jakarta.persistence.PrePersist
-import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -81,26 +79,8 @@ class IsmsContextIssue(
     var impact: IsmsImpact = IsmsImpact.MEDIUM,
 
     @Column(columnDefinition = "TEXT")
-    var treatment: String? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var treatment: String? = null
+) : IsmsTimestamped()
 
 /** An interested party and the requirements it places on the ISMS (clause 4.2). */
 @Entity
@@ -124,26 +104,8 @@ class IsmsInterestedParty(
     var addressedBy: String? = null,
 
     @Column(name = "in_scope", nullable = false)
-    var inScope: Boolean = true,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var inScope: Boolean = true
+) : IsmsTimestamped()
 
 /** A role with its ISMS responsibilities, assignee and deputy (clause 5.3). */
 @Entity
@@ -160,23 +122,5 @@ class IsmsResponsibility(
 
     var assignee: String? = null,
 
-    var deputy: String? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var deputy: String? = null
+) : IsmsTimestamped()

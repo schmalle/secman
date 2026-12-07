@@ -12,8 +12,6 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
-import jakarta.persistence.PrePersist
-import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import org.hibernate.annotations.BatchSize
 import org.hibernate.annotations.JdbcTypeCode
@@ -69,26 +67,8 @@ class IsmsRiskTreatment(
     @BatchSize(size = 100)
     @CollectionTable(name = "isms_risk_treatment_control", joinColumns = [JoinColumn(name = "treatment_id")])
     @Column(name = "control_id", nullable = false)
-    var controlIds: MutableSet<Long> = mutableSetOf(),
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var controlIds: MutableSet<Long> = mutableSetOf()
+) : IsmsTimestamped()
 
 /** A measurable information security objective (clause 6.2) with a target. */
 @Entity
@@ -127,26 +107,8 @@ class IsmsObjective(
     var owner: String? = null,
 
     @Column(name = "due_date")
-    var dueDate: LocalDate? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var dueDate: LocalDate? = null
+) : IsmsTimestamped()
 
 /** A training, campaign or briefing that supports awareness (clause 7.3). */
 @Entity
@@ -181,14 +143,8 @@ class IsmsAwarenessActivity(
     var participantsCompleted: Int? = null,
 
     @Column(columnDefinition = "TEXT")
-    var notes: String? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
+    var notes: String? = null
+) : IsmsTimestamped() {
     /** Null when no target is set, so "no data" is not shown as 0 %. */
     val completionPercent: Double?
         get() {
@@ -196,16 +152,4 @@ class IsmsAwarenessActivity(
             if (target <= 0) return null
             return ((participantsCompleted ?: 0) * 1000L / target) / 10.0
         }
-
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
 }

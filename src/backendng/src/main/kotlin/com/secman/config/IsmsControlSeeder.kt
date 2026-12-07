@@ -38,19 +38,12 @@ open class IsmsControlSeeder(
     /** Inserts any Annex A control missing from the table and leaves existing rows untouched, so owner edits survive restarts; returns the number created. */
     @Transactional
     open fun seed(): Int {
-        var created = 0
-        for (entry in loadCatalogue()) {
-            if (controlRepository.existsByControlRef(entry.controlRef)) continue
-            controlRepository.save(
-                IsmsControl(
-                    controlRef = entry.controlRef,
-                    sortOrder = entry.sortOrder,
-                    title = entry.title,
-                    theme = entry.theme
-                )
-            )
-            created++
+        val existing = controlRepository.findAllControlRefs().toSet()
+        val missing = loadCatalogue().filter { it.controlRef !in existing }.map { entry ->
+            IsmsControl(controlRef = entry.controlRef, sortOrder = entry.sortOrder, title = entry.title, theme = entry.theme)
         }
+        if (missing.isNotEmpty()) controlRepository.saveAll(missing)
+        val created = missing.size
         if (created > 0) log.info("Seeded {} ISMS Annex A controls", created)
         return created
     }

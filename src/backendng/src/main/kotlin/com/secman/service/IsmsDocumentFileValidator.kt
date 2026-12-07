@@ -31,14 +31,14 @@ object IsmsDocumentFileValidator {
     data class Accepted(val filename: String, val contentType: String)
 
     /** Rejects a declared size before the bytes are read into memory. */
-    fun checkDeclaredSize(size: Long, maxBytes: Long) {
+    fun validateUploadSize(size: Long, maxBytes: Long) {
         if (size <= 0) throw IsmsValidationException("The file is empty")
         if (size > maxBytes) throw IsmsValidationException("The file exceeds the maximum size of ${maxBytes / (1024 * 1024)} MB")
     }
 
     /** Accepts a file only when size, extension and magic bytes all agree; the extension allowlist decides the stored content type, never the client. */
     fun validate(originalName: String?, bytes: ByteArray, maxBytes: Long): Accepted {
-        checkDeclaredSize(bytes.size.toLong(), maxBytes)
+        validateUploadSize(bytes.size.toLong(), maxBytes)
         val filename = sanitizeFilename(originalName)
         val extension = filename.substringAfterLast('.', "").lowercase()
         val contentType = CONTENT_TYPES[extension]

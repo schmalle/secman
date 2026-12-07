@@ -96,15 +96,15 @@ class IsmsControllerIntegrationTest : BaseIntegrationTest() {
     @Test
     fun `excluding a control needs a justification`() {
         seeder.seed()
-        val id = controlRepository.findAllOrdered().first { it.controlRef == "7.4" }.id
-        assertThat(status(HttpRequest.PUT("/api/isms/soa/$id", mapOf("applicable" to false)), manager))
+        val controlId = controlRepository.findAllOrdered().first { it.controlRef == "7.4" }.id
+        assertThat(status(HttpRequest.PUT("/api/isms/soa/$controlId", mapOf("applicable" to false)), manager))
             .isEqualTo(HttpStatus.BAD_REQUEST)
         val updated = call(
-            HttpRequest.PUT("/api/isms/soa/$id", mapOf("applicable" to false, "justification" to "No own premises; cloud only")),
+            HttpRequest.PUT("/api/isms/soa/$controlId", mapOf("applicable" to false, "justification" to "No own premises; cloud only")),
             manager
         )
         assertThat(updated["applicable"]).isEqualTo(false)
-        assertThat(status(HttpRequest.PUT("/api/isms/soa/$id", mapOf("requirementIds" to listOf(999_999_999))), manager))
+        assertThat(status(HttpRequest.PUT("/api/isms/soa/$controlId", mapOf("requirementIds" to listOf(999_999_999))), manager))
             .isEqualTo(HttpStatus.BAD_REQUEST)
     }
 
@@ -115,35 +115,35 @@ class IsmsControllerIntegrationTest : BaseIntegrationTest() {
             HttpRequest.POST("/api/isms/documents", mapOf("docCode" to code, "title" to "Information security policy", "docType" to "POLICY")),
             manager
         )
-        val id = (created["id"] as Number).toLong()
+        val documentId = (created["id"] as Number).toLong()
 
         val pdf = MultipartBody.builder()
             .addPart("file", "policy.pdf", MediaType.of("application/pdf"), "%PDF-1.7 test".toByteArray())
             .addPart("versionLabel", "1.0")
             .build()
-        val upload = HttpRequest.POST("/api/isms/documents/$id/versions", pdf).contentType(MediaType.MULTIPART_FORM_DATA_TYPE)
+        val upload = HttpRequest.POST("/api/isms/documents/$documentId/versions", pdf).contentType(MediaType.MULTIPART_FORM_DATA_TYPE)
         assertThat(status(upload, manager)).isEqualTo(HttpStatus.CREATED)
 
         val disguised = MultipartBody.builder()
             .addPart("file", "policy.pdf", MediaType.of("application/pdf"), "<html><script>".toByteArray())
             .addPart("versionLabel", "1.1")
             .build()
-        val badUpload = HttpRequest.POST("/api/isms/documents/$id/versions", disguised).contentType(MediaType.MULTIPART_FORM_DATA_TYPE)
+        val badUpload = HttpRequest.POST("/api/isms/documents/$documentId/versions", disguised).contentType(MediaType.MULTIPART_FORM_DATA_TYPE)
         assertThat(status(badUpload, manager)).isEqualTo(HttpStatus.BAD_REQUEST)
 
-        call(HttpRequest.POST("/api/isms/documents/$id/transition", mapOf("action" to "SUBMIT")), manager)
-        assertThat(status(HttpRequest.POST("/api/isms/documents/$id/transition", mapOf("action" to "APPROVE")), manager))
+        call(HttpRequest.POST("/api/isms/documents/$documentId/transition", mapOf("action" to "SUBMIT")), manager)
+        assertThat(status(HttpRequest.POST("/api/isms/documents/$documentId/transition", mapOf("action" to "APPROVE")), manager))
             .isEqualTo(HttpStatus.BAD_REQUEST)
-        val approved = call(HttpRequest.POST("/api/isms/documents/$id/transition", mapOf("action" to "APPROVE")), champion)
+        val approved = call(HttpRequest.POST("/api/isms/documents/$documentId/transition", mapOf("action" to "APPROVE")), champion)
         assertThat(approved["status"]).isEqualTo("APPROVED")
         assertThat(approved["currentVersion"]).isEqualTo("1.0")
 
         val versions = client.toBlocking().retrieve(
-            HttpRequest.GET<Any>("/api/isms/documents/$id/versions").bearerAuth(token(manager)), Argument.listOf(Map::class.java)
+            HttpRequest.GET<Any>("/api/isms/documents/$documentId/versions").bearerAuth(token(manager)), Argument.listOf(Map::class.java)
         )
         val versionId = (versions.single()["id"] as Number).toLong()
         val download = client.toBlocking().exchange(
-            HttpRequest.GET<Any>("/api/isms/documents/$id/versions/$versionId/download").bearerAuth(token(champion)),
+            HttpRequest.GET<Any>("/api/isms/documents/$documentId/versions/$versionId/download").bearerAuth(token(champion)),
             ByteArray::class.java
         )
         assertThat(download.header("Content-Disposition")).isEqualTo("attachment; filename=\"policy.pdf\"")
@@ -159,12 +159,12 @@ class IsmsControllerIntegrationTest : BaseIntegrationTest() {
             ),
             manager
         )
-        val id = (created["id"] as Number).toLong()
-        call(HttpRequest.PUT("/api/isms/corrective-actions/$id", created + mapOf("correctiveAction" to "Quarterly reminder")), manager)
+        val actionId = (created["id"] as Number).toLong()
+        call(HttpRequest.PUT("/api/isms/corrective-actions/$actionId", created + mapOf("correctiveAction" to "Quarterly reminder")), manager)
         for (to in listOf("ANALYSIS", "IMPLEMENTATION", "VERIFICATION")) {
-            call(HttpRequest.POST("/api/isms/corrective-actions/$id/transition", mapOf("to" to to)), manager)
+            call(HttpRequest.POST("/api/isms/corrective-actions/$actionId/transition", mapOf("to" to to)), manager)
         }
-        fun close() = HttpRequest.POST("/api/isms/corrective-actions/$id/transition", mapOf("to" to "CLOSED", "note" to "Q3 review done"))
+        fun close() = HttpRequest.POST("/api/isms/corrective-actions/$actionId/transition", mapOf("to" to "CLOSED", "note" to "Q3 review done"))
         assertThat(status(close(), manager)).isEqualTo(HttpStatus.BAD_REQUEST)
         assertThat(call(close(), champion)["status"]).isEqualTo("CLOSED")
     }

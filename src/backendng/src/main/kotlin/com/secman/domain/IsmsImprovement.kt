@@ -7,8 +7,6 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
-import jakarta.persistence.PrePersist
-import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -53,26 +51,8 @@ class IsmsAudit(
     var status: IsmsAuditStatus = IsmsAuditStatus.PLANNED,
 
     @Column(columnDefinition = "TEXT")
-    var conclusion: String? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var conclusion: String? = null
+) : IsmsTimestamped()
 
 /** A finding recorded during an audit; may link to a control and to the corrective action raised from it. */
 @Entity
@@ -99,26 +79,8 @@ class IsmsAuditFinding(
     var description: String = "",
 
     @Column(name = "corrective_action_id")
-    var correctiveActionId: Long? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var correctiveActionId: Long? = null
+) : IsmsTimestamped()
 
 /** A management review (clause 9.3) with a snapshot of its inputs; editable only while DRAFT. */
 @Entity
@@ -154,26 +116,8 @@ class IsmsManagementReview(
     var finalizedBy: String? = null,
 
     @Column(name = "finalized_at")
-    var finalizedAt: Instant? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
-}
+    var finalizedAt: Instant? = null
+) : IsmsTimestamped()
 
 /** A nonconformity correction or improvement action (clause 10.2) with its verification trail. */
 @Entity
@@ -238,25 +182,7 @@ class IsmsCorrectiveAction(
     var managementReviewId: Long? = null,
 
     @Column(name = "control_id")
-    var controlId: Long? = null,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant? = null,
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant? = null
-) {
+    var controlId: Long? = null
+) : IsmsTimestamped() {
     val refCode: String get() = "CAPA-" + (id?.toString()?.padStart(4, '0') ?: "new")
-
-    /** Stamps both timestamps on first insert, so callers never set them. */
-    @PrePersist
-    fun onCreate() {
-        createdAt = Instant.now()
-        updatedAt = createdAt
-    }
-
-    @PreUpdate
-    fun onUpdate() {
-        updatedAt = Instant.now()
-    }
 }

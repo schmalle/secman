@@ -128,7 +128,7 @@ open class IsmsDashboardService(
     }
 
     private fun objectiveSummary(): ObjectiveSummary {
-        val objectives = planningService.allObjectives()
+        val objectives = planningService.dashboardObjectives()
         val byTrack = objectives.groupingBy { it.trackStatus }.eachCount()
         return ObjectiveSummary(
             total = objectives.size.toLong(),

@@ -19,44 +19,25 @@ export interface IsmsNavGroup {
 
 export const ISMS_ROLES = ['ADMIN', 'SECCHAMPION', 'ISMS_MANAGER'] as const;
 
+/** Builds a sidebar section; keeps the data below to one call per group. */
+const navGroup = (key: string, label: string, items: IsmsNavItem[]): IsmsNavGroup => ({ key, label, items });
+
 export const ISMS_NAV: IsmsNavGroup[] = [
-    {
-        key: 'overview',
-        label: 'Overview',
-        items: [{ label: 'Dashboard', href: '/isms', icon: 'bi-speedometer2' }],
-    },
-    {
-        key: 'plan',
-        label: 'Plan (Cl. 4-6)',
-        items: [
-            { label: 'Context & Scope', href: '/isms/context', icon: 'bi-bullseye' },
-            { label: 'Roles & Responsibilities', href: '/isms/responsibilities', icon: 'bi-person-badge' },
-            { label: 'Policies & Documents', href: '/isms/documents', icon: 'bi-file-earmark-text' },
-            { label: 'Statement of Applicability', href: '/isms/soa', icon: 'bi-journal-check' },
-            { label: 'Risk Treatment', href: '/isms/risk-treatment', icon: 'bi-shield-exclamation' },
-            { label: 'Security Objectives', href: '/isms/objectives', icon: 'bi-flag' },
-        ],
-    },
-    {
-        key: 'support',
-        label: 'Support (Cl. 7)',
-        items: [{ label: 'Competence & Awareness', href: '/isms/awareness', icon: 'bi-mortarboard' }],
-    },
-    {
-        key: 'check',
-        label: 'Check (Cl. 9)',
-        items: [
-            { label: 'Internal Audits', href: '/isms/audits', icon: 'bi-clipboard-check' },
-            { label: 'Management Review', href: '/isms/management-reviews', icon: 'bi-people' },
-        ],
-    },
-    {
-        key: 'act',
-        label: 'Act (Cl. 10)',
-        items: [
-            { label: 'Nonconformities & Improvement', href: '/isms/corrective-actions', icon: 'bi-arrow-repeat' },
-        ],
-    },
+    navGroup('overview', 'Overview', [{ label: 'Dashboard', href: '/isms', icon: 'bi-speedometer2' }]),
+    navGroup('plan', 'Plan (Cl. 4-6)', [
+        { label: 'Context & Scope', href: '/isms/context', icon: 'bi-bullseye' },
+        { label: 'Roles & Responsibilities', href: '/isms/responsibilities', icon: 'bi-person-badge' },
+        { label: 'Policies & Documents', href: '/isms/documents', icon: 'bi-file-earmark-text' },
+        { label: 'Statement of Applicability', href: '/isms/soa', icon: 'bi-journal-check' },
+        { label: 'Risk Treatment', href: '/isms/risk-treatment', icon: 'bi-shield-exclamation' },
+        { label: 'Security Objectives', href: '/isms/objectives', icon: 'bi-flag' },
+    ]),
+    navGroup('support', 'Support (Cl. 7)', [{ label: 'Competence & Awareness', href: '/isms/awareness', icon: 'bi-mortarboard' }]),
+    navGroup('check', 'Check (Cl. 9)', [
+        { label: 'Internal Audits', href: '/isms/audits', icon: 'bi-clipboard-check' },
+        { label: 'Management Review', href: '/isms/management-reviews', icon: 'bi-people' },
+    ]),
+    navGroup('act', 'Act (Cl. 10)', [{ label: 'Nonconformities & Improvement', href: '/isms/corrective-actions', icon: 'bi-arrow-repeat' }]),
 ];
 
 const normalize = (path: string): string => path.replace(/\/+$/, '') || '/';

@@ -271,3 +271,154 @@ Each tool also requires delegation and an `ADMIN`, `SECCHAMPION` or `ISMS_MANAGE
 | `list_isms_documents` | document register, filters `status`, paged |
 | `list_isms_corrective_actions` | CAPA register, filters `status`, `kind`, paged |
 | `list_isms_audits` | audit programme, filter `status`, paged |
+
+## Auditor export package
+
+`GET /api/isms/audit-package?documents=approved|all` (default `approved`) returns one ZIP for an
+external auditor, `Content-Disposition: attachment; filename="isms_audit_package_<yyyyMMdd_HHmm>.zip"`.
+The ZIP is written to a temporary file and streamed, so no package is ever held in memory. The temporary file is
+deleted when the response closes. A package whose files would exceed
+`secman.isms.audit-package-max-bytes` (`SECMAN_ISMS_AUDIT_PACKAGE_MAX_BYTES`, 1 GiB) is refused
+with 400 before anything is streamed. Every request is logged with actor, option and outcome.
+
+| Path in the ZIP | Content |
+|---|---|
+| `README.txt` | generation time (UTC), requesting user, scope statement and status, document option, list of sections, integrity note |
+| `registers/isms_registers.xlsx` | one workbook, one sheet per register: Scope, Context issues, Interested parties, Responsibilities, Documents, Statement of Applicability, Risk treatments, Objectives, Awareness, Audits, Audit findings, Management reviews, Corrective actions, Document AI reviews. Every user-controlled cell goes through `ExcelSanitizer` |
+| `documents/<docCode>/<versionLabel>/<filename>` | `approved`: the version named by `currentVersion` of every `APPROVED` document. `all`: every stored version of every document. Path segments use the sanitised file-name alphabet |
+| `management-reviews/<id>_<reviewDate>.txt` | minutes of every `FINAL` review: header, attendees, input summary, discussion, decisions, participant responses |
+| `MANIFEST.csv` | `path,bytes,sha256` for every other file in the ZIP |
+
+Documents are read one version at a time, so at most one blob is held in memory.
+
+## AI assistance (OpenRouter)
+
+Off by default. It needs `SECMAN_ISMS_AI_ENABLED=true` **and** the existing
+`OPENROUTER_API_KEY` (`secman.openrouter.api-key`; base URL `secman.openrouter.base-url`, which
+must be `https`). Content leaves secman for OpenRouter, so:
+
+- Documents classified `CONFIDENTIAL` or `RESTRICTED` are never sent unless
+  `SECMAN_ISMS_AI_ALLOW_CONFIDENTIAL=true`. Otherwise the review is refused with 400.
+- Output is always English and always lands as a **DRAFT** version. A generated draft goes
+  through the normal submit → approve lifecycle, and the approver must be someone other than
+  the submitter. AI text is never auto-approved.
+- The model is `SECMAN_ISMS_AI_MODEL` (default `anthropic/claude-sonnet-4.6`). The request
+  timeout is `SECMAN_ISMS_AI_TIMEOUT_SECONDS` (180). Text sent for review is truncated to
+  `SECMAN_ISMS_AI_MAX_INPUT_CHARS` (150000) characters.
+- Model output is untrusted. A review must parse as the JSON schema below, and every string is
+  length-clamped. Generated text is written into DOCX as plain runs, never as markup.
+
+All endpoints are restricted to `ADMIN`, `SECCHAMPION` and `ISMS_MANAGER`. Generation and review
+run as asynchronous jobs on the `ai` executor, at most two ISMS jobs at once. A job still
+`QUEUED` or `RUNNING` when the backend restarts is marked `FAILED` ("Interrupted by a restart")
+at startup.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/isms/ai/status` | `{enabled, configured, model, allowConfidential}`. `configured` means an API key is present |
+| GET | `/api/isms/ai/catalogue` | standard document set: `[{code, docCode, title, docType, clause, mandatory, purpose, documentId, documentStatus}]`. `documentId` and `documentStatus` are null when no document with that `docCode` exists |
+| POST | `/api/isms/ai/generations` | `{catalogueCode? , documentId?, title?, docType?, guidance?}` → 202 job. Exactly one of `catalogueCode`, `documentId` or (`title` + `docType`) is required. `guidance` is limited to 4000 characters |
+| POST | `/api/isms/ai/generations/all` | `{guidance?}` → 202 job of kind `GENERATE_ALL`. It covers every catalogue entry that has no document yet, or whose document is a DRAFT with no versions. 409 while another `GENERATE_ALL` is queued or running |
+| POST | `/api/isms/documents/{id}/versions/{versionId}/ai-review` | `{focus?}` (≤ 2000 characters) → 202 job of kind `REVIEW` |
+| GET | `/api/isms/ai/jobs?page&size` | newest first, paged |
+| GET | `/api/isms/ai/jobs/{id}` | one job |
+| GET | `/api/isms/documents/{id}/ai-reviews` | reviews of every version of the document, newest first |
+| POST | `/api/isms/ai/reviews/{reviewId}/gaps/{index}/corrective-action` | raises an `IMPROVEMENT` corrective action from one gap (source `MONITORING`), returns the CAPA DTO. Raising the same gap again is 400 |
+| GET | `/api/isms/ai/analysis` | cross-document analysis, computed locally with no AI call |
+
+Job DTO: `{id, kind: GENERATE|GENERATE_ALL|REVIEW, status: QUEUED|RUNNING|SUCCEEDED|FAILED,
+documentId, versionId, catalogueCode, model, requestedBy, progressTotal, progressDone,
+resultVersionId, resultReviewId, error, createdAt, startedAt, finishedAt}`. `error` is a generic
+message; the detail stays in the server log.
+
+**Generation.**
+
+- **Target document.**
+  - For `catalogueCode`: the document with the catalogue `docCode` is used if it exists, and
+    created otherwise (DRAFT, `classification INTERNAL`, owner = requesting user).
+  - For `documentId`: the document must be DRAFT.
+  - For `title` + `docType`: a new DRAFT is created with a `docCode` of `AI-<n>`.
+- **Context sent to the model.** The scope statement, up to 50 context issues, up to 50
+  interested parties, the responsibilities, and the applicable Annex A controls (ref + title).
+- **Output.** The model replies in a small Markdown subset: `#`/`##`/`###` headings, `-`
+  bullets, `1.` numbered items and paragraphs. It is rendered with POI into a DOCX that opens
+  with a document-control table (code, title, version, classification, owner, "Generated by AI
+  (model), requires review").
+- **Stored version.** The DOCX is stored through the normal upload path with label
+  `ai-<yyyyMMddHHmmss>` and change note `Draft generated by AI (<model>); requires human review
+  and approval`.
+- **Generate all.** `GENERATE_ALL` generates the documents one after another and records
+  per-item progress. One failed item does not stop the rest.
+
+**Review.**
+
+- **Input.**
+  - PDF goes to OpenRouter as a `file` content part (base64, at most 10 MB) and is parsed
+    there, so secman needs no PDF library.
+  - DOCX, XLSX and PPTX are reduced to text with POI.
+  - TXT is decoded as UTF-8.
+- **Assessment.** The model assesses the document against ISO/IEC 27001:2022 for its document
+  type and `clause`, plus the caller's `focus`.
+- **Stored result.**
+  `{id, documentId, versionId, versionLabel, model, score (0–100), verdict: ADEQUATE|NEEDS_IMPROVEMENT|INADEQUATE,
+  summary, strengths: [string], gaps: [{severity: HIGH|MEDIUM|LOW, clause, finding, recommendation,
+  correctiveActionId}], controlRefs: [string], requestedBy, createdAt}`.
+
+**Analysis** (`GET /api/isms/ai/analysis`):
+
+- **Catalogue coverage:** `{catalogueTotal, mandatoryTotal, mandatoryPresent, mandatoryApproved,
+  missingMandatory: [{code, title, clause}]}`.
+- **Review coverage:** `{documentsTotal, documentsReviewed, documentsNeverReviewed: [{id, docCode, title}]}`.
+- **Scores:** `{averageScore, verdictCounts: {ADEQUATE, NEEDS_IMPROVEMENT, INADEQUATE}}`, taken
+  from the latest review per document.
+- **Lowest scored:** `[{documentId, docCode, title, score, verdict, reviewId}]`, the ten lowest.
+- **Gaps:** `gapsBySeverity: {HIGH, MEDIUM, LOW}` and `gapsByClause: [{clause, count}]`, both
+  over open gaps (no CAPA raised) of each document's latest review.
+
+## Management review by email
+
+Recipients must hold the `ISMS_MANAGER` role. The server rejects any other user id with 400.
+ADMIN or SECCHAMPION alone is not enough. Sending, like every ISMS write, is restricted to
+`ADMIN`, `SECCHAMPION` and `ISMS_MANAGER`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/isms/management-reviews/recipients` | users holding `ISMS_MANAGER` with an email address: `[{userId, username, email}]` |
+| POST | `/api/isms/management-reviews/{id}/email` | `{kind: INVITATION|MINUTES, recipientUserIds?: [id], message?, responseDueDate?}` |
+| GET | `/api/isms/management-reviews/{id}/participants` | `[{userId, username, email, invitedAt, lastMailKind, lastSentAt, delivered, decision, comment, respondedAt}]` |
+| POST | `/api/isms/management-reviews/{id}/response` | `{decision: ACKNOWLEDGED|CHANGES_REQUESTED, comment?}`. Allowed only for a participant who still holds `ISMS_MANAGER`, and only while the review is `DRAFT`. 403 for anyone else |
+| GET | `/api/isms/management-reviews/my-invitations` | reviews the caller was invited to that are still `DRAFT`: `[{reviewId, title, reviewDate, responseDueDate, decision}]` |
+
+**Sending** (`POST /api/isms/management-reviews/{id}/email`):
+
+- **Recipients.** `recipientUserIds` omitted means all ISMS managers with an email address. At
+  most 200 recipients; `message` is limited to 4000 characters.
+- **Allowed kinds.** `INVITATION` only while the review is `DRAFT`; `MINUTES` only once it is
+  `FINAL`.
+- **Response.** `{sent, failed, recipients: [{userId, username, delivered}]}`.
+
+**Delivery.** One mail goes to each recipient. It is sent after the participant rows are
+committed and outside any transaction. Each participant row stores `lastMailKind`,
+`lastSentAt` and `delivered`.
+
+**Mail content.**
+
+- **Template.** `isms-management-review`, with HTML and text parts; values are HTML-escaped in
+  the HTML part.
+- **Body.** The mail carries:
+  - the review title, date and attendees;
+  - the personal message and the response due date;
+  - the clause 9.3.2 agenda, filled from the stored input snapshot (or the live dashboard when
+    no snapshot exists): (a) status of actions from previous reviews, (b) changes in issues,
+    (c) changes in interested-party needs, (d) performance feedback (nonconformities and
+    corrective actions, monitoring results, audit results, objectives), (e) interested-party
+    feedback, (f) risk assessment and treatment status, (g) improvement opportunities;
+  - for `MINUTES`, the discussion and decisions;
+  - a link to `<frontend>/isms/management-reviews?review=<id>`.
+
+**Responses and deletion.**
+
+- Participants answer in the app; secman does not read inbound mail.
+- Deleting a review deletes its participants.
+
+Logging records the actor, the review id and recipient user ids, never addresses.
