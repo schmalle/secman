@@ -59,16 +59,16 @@ open class AssetCascadeDeleteService(
      * findings, runs, then subjects. Scanner configuration (integration_scanner) is left untouched.
      */
     private fun deleteIntegrationRowsForAsset(assetId: Long) {
-        val subjects = "SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId"
         val steps = listOf(
-            "DELETE FROM integration_attachment WHERE finding_id IN " +
-                "(SELECT f.id FROM integration_finding f WHERE f.subject_id IN ($subjects)) " +
-                "OR run_id IN (SELECT r.id FROM integration_run r WHERE r.subject_id IN ($subjects))",
-            "DELETE FROM web_exposure WHERE subject_id IN ($subjects)",
-            "DELETE FROM web_component WHERE subject_id IN ($subjects)",
+            "DELETE FROM integration_attachment WHERE finding_id IN (SELECT f.id FROM integration_finding f " +
+                "JOIN integration_subject s ON s.id = f.subject_id WHERE s.asset_id = :assetId) " +
+                "OR run_id IN (SELECT r.id FROM integration_run r " +
+                "JOIN integration_subject s ON s.id = r.subject_id WHERE s.asset_id = :assetId)",
+            "DELETE FROM web_exposure WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM web_component WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
             "DELETE FROM pqc_observation WHERE asset_id = :assetId",
-            "DELETE FROM integration_finding WHERE subject_id IN ($subjects)",
-            "DELETE FROM integration_run WHERE subject_id IN ($subjects)",
+            "DELETE FROM integration_finding WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM integration_run WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
             "DELETE FROM integration_subject WHERE asset_id = :assetId"
         )
         val counts = steps.map { sql ->
