@@ -12,6 +12,8 @@ import {
     canAccessAccountOnboarding
 } from '../utils/permissions';
 import { connectToBadgeUpdates } from '../services/exceptionBadgeService';
+import IsmsSidebar from './isms/IsmsSidebar';
+import { isIsmsPath } from './isms/ismsNav';
 import { ADMIN_NAV, activeHrefForPath, adminNavForRoles, filterAdminNav, groupKeyForPath } from './adminNav';
 
 const Sidebar = () => {
@@ -39,6 +41,9 @@ const Sidebar = () => {
     const [adminQuery, setAdminQuery] = useState('');
     const [openAdminGroup, setOpenAdminGroup] = useState<string | null>(null);
     const [activeAdminHref, setActiveAdminHref] = useState<string | null>(null);
+    // /isms swaps the whole rail; decided in an effect because `location` is absent during SSR.
+    const [onIsms, setOnIsms] = useState(false);
+    useEffect(() => setOnIsms(isIsmsPath(window.location.pathname)), []);
 
     const toggleAssets = () => {
         setAssetsExpanded(!assetsExpanded);
@@ -196,6 +201,8 @@ const Sidebar = () => {
     }, []);
 
     const visibleAdminGroups = filterAdminNav(adminNavForRoles(userRoles), adminQuery);
+
+    if (onIsms) return <IsmsSidebar />;
 
     return (
         <nav id="sidebar" className="bg-light border-end">

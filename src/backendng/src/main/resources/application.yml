@@ -269,6 +269,12 @@ secman:
     max-source-pixels: ${SECMAN_PROFILE_PICTURE_MAX_SOURCE_PIXELS:40000000}
     # Edge length of the stored square thumbnail.
     target-edge: ${SECMAN_PROFILE_PICTURE_TARGET_EDGE:256}
+  isms:
+    # ISMS document uploads (PDF, DOCX, XLSX, PPTX, TXT) are stored as opaque bytes and never
+    # parsed. Kept well below micronaut.server.multipart.max-file-size. See docs/ISMS.md.
+    max-document-bytes: ${SECMAN_ISMS_MAX_DOCUMENT_BYTES:20971520}
+    # Daily check for overdue document reviews, corrective actions and risk treatments.
+    overdue-cron: ${SECMAN_ISMS_OVERDUE_CRON:0 40 6 * * *}
   requirement-export-templates:
     # Company Word templates for requirement exports. An uploaded .docx is an untrusted ZIP that
     # POI will parse, so these caps are decompression-bomb guards, not tuning knobs — they are

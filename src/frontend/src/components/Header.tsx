@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { canSeeIsms, isIsmsPath } from './isms/ismsNav';
 
 interface User {
     id: number;
@@ -73,6 +74,11 @@ const Header = () => {
         }
     }, []);
 
+    // Pathname is read at render time on the client only; the Loading branch above renders on the
+    // server, and this component re-renders once the user loads, so no hydration mismatch.
+    const showIsmsTabs = !!user && canSeeIsms(user.roles);
+    const onIsms = typeof window !== 'undefined' && isIsmsPath(window.location.pathname);
+
     if (user === undefined) {
         // Still loading or initial state before first check
         return (
@@ -99,6 +105,16 @@ const Header = () => {
                     <span className="navbar-toggler-icon"></span>
                 </button>
                 <div className="collapse navbar-collapse" id="navbarNavDropdown">
+                    {showIsmsTabs && (
+                        <ul className="nav nav-pills ms-3" aria-label="Workspace">
+                            <li className="nav-item">
+                                <a className={`nav-link py-1${onIsms ? '' : ' active'}`} href="/" aria-current={onIsms ? undefined : 'page'}>Operations</a>
+                            </li>
+                            <li className="nav-item">
+                                <a className={`nav-link py-1${onIsms ? ' active' : ''}`} href="/isms" aria-current={onIsms ? 'page' : undefined}>ISMS</a>
+                            </li>
+                        </ul>
+                    )}
                     <ul className="navbar-nav ms-auto">
                         {user ? (
                             <li className="nav-item dropdown">

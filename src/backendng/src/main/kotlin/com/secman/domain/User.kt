@@ -126,7 +126,7 @@ data class User(
      * - DPMANAGER: Data protection manager. Assignable only; grants no permissions or visibility yet
      */
     enum class Role {
-        USER, ADMIN, VULN, RELEASE_MANAGER, REQ, RISK, SECCHAMPION, REQADMIN, REPORT, BETA, CYBERDEF, DPMANAGER
+        USER, ADMIN, VULN, RELEASE_MANAGER, REQ, RISK, SECCHAMPION, REQADMIN, REPORT, BETA, CYBERDEF, DPMANAGER, ISMS_MANAGER
     }
 
     /**

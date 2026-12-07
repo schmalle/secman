@@ -1,0 +1,273 @@
+# ISMS workspace (ISO/IEC 27001:2022)
+
+The ISMS workspace is a separate tab next to **Operations** in the header. Under `/isms/*`
+the sidebar switches to the ISMS sidebar. It covers clauses 4–10 of ISO/IEC 27001:2022 and
+the Statement of Applicability against the 93 Annex A controls.
+
+## Access
+
+| Role | Access |
+|---|---|
+| `ISMS_MANAGER` | Read and write the whole ISMS workspace |
+| `ADMIN`, `SECCHAMPION` | Same, implicitly |
+| everyone else | No access: every `/api/isms/**` endpoint answers 403, the tab is hidden |
+
+Every controller carries `@Secured("ADMIN", "SECCHAMPION", "ISMS_MANAGER")`. Risk treatment
+plans show the name and level of existing risks, so ISMS users see risk names even without
+the `RISK` role. That is intended: risk treatment is part of the ISMS (clause 6.1.3).
+
+### Segregation of duties
+
+Two rules are enforced in the service, not only in the UI:
+
+- A document cannot be approved by the user who submitted it for review.
+- A corrective action cannot be verified as effective by the user who submitted it for
+  verification.
+
+Both answer 400 with a generic message when broken.
+
+## Modules and clauses
+
+| Sidebar entry | Route | Clause |
+|---|---|---|
+| Dashboard | `/isms` | — |
+| Context & Scope | `/isms/context` | 4.1–4.3 |
+| Roles & Responsibilities | `/isms/responsibilities` | 5.3 |
+| Policies & Documents | `/isms/documents` | 5.2, 7.5 |
+| Statement of Applicability | `/isms/soa` | 6.1.3, Annex A |
+| Risk Treatment | `/isms/risk-treatment` | 6.1.3, 8.3 |
+| Security Objectives | `/isms/objectives` | 6.2 |
+| Competence & Awareness | `/isms/awareness` | 7.2, 7.3 |
+| Internal Audits | `/isms/audits` | 9.2 |
+| Management Review | `/isms/management-reviews` | 9.3 |
+| Nonconformities & Improvement | `/isms/corrective-actions` | 10.1, 10.2 |
+
+## API contract
+
+All endpoints are under `/api/isms`. Dates are `YYYY-MM-DD`; timestamps are ISO-8601 instants.
+Errors are `{"error": "<generic message>"}` with 400 (validation or illegal transition) or 404.
+
+Paged lists accept `page` (0-based, default 0) and `size` (default 50, max 200) and answer:
+
+```json
+{ "items": [ ... ], "total": 123, "page": 0, "size": 50 }
+```
+
+### Dashboard
+
+`GET /dashboard`
+
+```json
+{
+  "scope": { "status": "DRAFT|APPROVED|MISSING", "approvedAt": "…|null" },
+  "soa": { "total": 93, "applicable": 90, "notApplicable": 3, "implemented": 40,
+           "partial": 20, "planned": 10, "notStarted": 20, "implementationPercent": 44.4 },
+  "documents": { "total": 12, "draft": 2, "inReview": 1, "approved": 8, "retired": 1, "reviewOverdue": 1 },
+  "correctiveActions": { "open": 5, "overdue": 1, "majorOpen": 1,
+                         "byStatus": { "OPEN": 1, "ANALYSIS": 1, "IMPLEMENTATION": 2, "VERIFICATION": 1, "CLOSED": 7 } },
+  "audits": { "planned": 2, "inProgress": 0, "reported": 1, "closed": 4,
+              "nextPlanned": { "id": 3, "title": "…", "plannedStart": "2027-02-01" } },
+  "objectives": { "total": 6, "onTrack": 4, "offTrack": 1, "noData": 1 },
+  "awareness": { "total": 5, "completed": 3, "averageCompletionPercent": 87.5 },
+  "riskTreatments": { "open": 4, "overdue": 1, "pendingAcceptance": 1 },
+  "lastManagementReview": "2026-06-30|null",
+  "overdueItems": 3
+}
+```
+
+`nextPlanned` and `lastManagementReview` may be `null`.
+
+### Context & Scope (clause 4)
+
+- `GET /scope` → `{ id, scopeStatement, boundaries, exclusions, version, status, approvedBy, approvedAt, updatedBy, updatedAt }`;
+  status `MISSING` with null fields when nothing has been saved yet.
+- `PUT /scope` body `{ scopeStatement, boundaries, exclusions, version }` → saved scope; any change resets status to `DRAFT`.
+- `POST /scope/approve` → approved scope (400 when the scope statement is blank).
+- `GET|POST /context-issues`, `PUT|DELETE /context-issues/{id}`
+  body `{ kind: INTERNAL|EXTERNAL, title, description, impact: LOW|MEDIUM|HIGH, treatment }`;
+  list filter `kind`.
+- `GET|POST /interested-parties`, `PUT|DELETE /interested-parties/{id}`
+  body `{ name, category: CUSTOMER|REGULATOR|EMPLOYEE|SUPPLIER|SHAREHOLDER|PARTNER|OTHER, requirements, addressedBy, inScope }`.
+
+### Roles & Responsibilities (5.3)
+
+`GET|POST /responsibilities`, `PUT|DELETE /responsibilities/{id}`
+body `{ roleName, responsibilities, assignee, deputy }`.
+
+### Policies & Documents (5.2, 7.5)
+
+Document: `{ id, docCode, title, docType, classification, owner, description, status, currentVersion,
+reviewIntervalMonths, lastReviewedOn, nextReviewOn, reviewOverdue, submittedBy, approvedBy, approvedAt,
+versionCount, createdAt, updatedAt }`.
+
+- `docType`: `POLICY|PROCEDURE|STANDARD|GUIDELINE|RECORD|OTHER`
+- `classification`: `PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED`
+- `status`: `DRAFT → IN_REVIEW → APPROVED → RETIRED`
+
+Endpoints:
+
+- `GET /documents?status&docType&search&page&size` (paged), `GET /documents/{id}`
+- `POST /documents`, `PUT /documents/{id}` body `{ docCode, title, docType, classification, owner, description, reviewIntervalMonths }`
+  (`docCode` unique, 1–40 chars of `A-Z a-z 0-9 . _ -`; interval 1–60 months)
+- `DELETE /documents/{id}`: only `DRAFT` or `RETIRED`
+- `POST /documents/{id}/transition` body `{ "action": "SUBMIT|APPROVE|REJECT|REVISE|RETIRE" }`
+
+| action | from → to | rule |
+|---|---|---|
+| `SUBMIT` | DRAFT → IN_REVIEW | needs at least one uploaded version |
+| `APPROVE` | IN_REVIEW → APPROVED | approver ≠ submitter; sets `lastReviewedOn` = today and `nextReviewOn` = today + interval |
+| `REJECT` | IN_REVIEW → DRAFT | |
+| `REVISE` | APPROVED → DRAFT | starts a new revision |
+| `RETIRE` | DRAFT/APPROVED → RETIRED | |
+
+- `POST /documents/{id}/confirm-review`: APPROVED only; a periodic review without changes moves the review dates forward.
+- `GET /documents/{id}/versions` → `[ { id, versionLabel, filename, contentType, sizeBytes, sha256, changeNote, uploadedBy, uploadedAt } ]`
+- `POST /documents/{id}/versions` multipart `file`, `versionLabel`, `changeNote`: DRAFT only.
+  Allowed: `.pdf .docx .xlsx .pptx .txt`, max `secman.isms.max-document-bytes` (default 20 MB), not empty,
+  content checked by magic bytes. The stored content type comes from the extension, never from the client.
+  The new version becomes `currentVersion`.
+- `GET /documents/{id}/versions/{versionId}/download` → file as an attachment
+- `GET /documents/export` → `.xlsx`
+
+### Statement of Applicability (6.1.3)
+
+Control: `{ id, controlRef, title, theme, applicable, justification, implementationStatus, owner, evidence,
+lastReviewedOn, requirementIds, riskIds, documentIds, updatedBy, updatedAt }`.
+
+- `theme`: `ORGANIZATIONAL|PEOPLE|PHYSICAL|TECHNOLOGICAL`
+- `implementationStatus`: `NOT_STARTED|PLANNED|PARTIAL|IMPLEMENTED`
+
+Endpoints:
+
+- `GET /soa?theme&status&applicable&search` → all matching controls (bounded: 93 seeded rows), ordered by control number
+- `GET /soa/{id}` → control plus `links: { requirements: [{id, label}], risks: [{id, label}], documents: [{id, label}] }`
+- `PUT /soa/{id}` body `{ applicable, justification, implementationStatus, owner, evidence, lastReviewedOn, requirementIds, riskIds, documentIds }`.
+  A non-applicable control needs a justification; at most 200 links per kind, and every id must exist.
+- `GET /soa/export` → auditor-ready `.xlsx`
+- `GET /requirements?search&page&size` → paged `{ id, label }` picker of current requirements for
+  linking. It exists because an `ISMS_MANAGER` without the `REQ` role cannot call `/api/requirements`.
+
+The control IDs and titles are seeded by Flyway `V315`. The ISO control text is copyrighted and is not shipped.
+
+### Risk treatment (6.1.3, 8.3)
+
+Treatment: `{ id, riskId, riskName, riskLevel, option, description, owner, dueDate, status, residualRiskLevel,
+acceptedBy, acceptedAt, controlIds, overdue, createdAt, updatedAt }`.
+
+- `option`: `MITIGATE|ACCEPT|TRANSFER|AVOID`
+- `status`: `PLANNED|IN_PROGRESS|COMPLETED|CANCELLED`
+- `residualRiskLevel`: `LOW|MEDIUM|HIGH|CRITICAL|null`
+
+Endpoints:
+
+- `GET /risk-treatments?status&page&size`, `POST`, `PUT /{id}`, `DELETE /{id}`;
+  body `{ riskId, option, description, owner, dueDate, status, residualRiskLevel, controlIds }`.
+  `COMPLETED` with option `ACCEPT` requires a recorded acceptance.
+- `POST /risk-treatments/{id}/accept`: records the risk-owner acceptance (actor and time)
+- `GET /risks?search&page&size` → paged `{ id, name, riskLevel, status }` picker for linking
+
+### Security objectives (6.2)
+
+Objective: `{ id, title, description, metric, targetValue, currentValue, unit, direction, kpiSource, owner,
+dueDate, measuredValue, trackStatus, createdAt, updatedAt }`.
+
+- `direction`: `AT_LEAST|AT_MOST`
+- `kpiSource`: `MANUAL|EDR_COVERAGE|AWS_CLEAN_SERVER`. With a KPI source, `measuredValue` is read
+  from the precomputed KPI cache (never a live query); with `MANUAL` it equals `currentValue`.
+- `trackStatus`: `ON_TRACK|OFF_TRACK|NO_DATA`
+
+Endpoints: `GET /objectives?page&size`, `POST`, `PUT /{id}`, `DELETE /{id}`;
+body `{ title, description, metric, targetValue, currentValue, unit, direction, kpiSource, owner, dueDate }`.
+
+### Competence & Awareness (7.2, 7.3)
+
+Activity: `{ id, title, kind, audience, mandatory, plannedOn, completedOn, participantsTarget, participantsCompleted,
+completionPercent, notes }`, where `kind` is `TRAINING|CAMPAIGN|PHISHING_SIMULATION|BRIEFING`.
+
+Endpoints: `GET /awareness?page&size`, `POST`, `PUT /{id}`, `DELETE /{id}`.
+`participantsCompleted` must be ≤ `participantsTarget`.
+
+### Internal audits (9.2)
+
+Audit: `{ id, title, scope, criteria, leadAuditor, plannedStart, plannedEnd, actualEnd, status, conclusion,
+findingCount, openNonconformities, createdAt, updatedAt }`.
+
+`status` runs `PLANNED → IN_PROGRESS → REPORTED → CLOSED`.
+
+Endpoints:
+
+- `GET /audits?status&page&size`, `GET /audits/{id}`, `POST`, `PUT /{id}`;
+  body `{ title, scope, criteria, leadAuditor, plannedStart, plannedEnd }`
+- `DELETE /audits/{id}`: only `PLANNED`
+- `POST /audits/{id}/transition` body `{ "action": "START|REPORT|CLOSE", "conclusion": "…" }`.
+  `REPORT` needs a conclusion and sets `actualEnd`. `CLOSE` requires every major or minor
+  nonconformity finding to have a corrective action.
+- `GET /audits/{id}/findings`
+- `POST /audits/{id}/findings`, `PUT|DELETE /audits/{id}/findings/{findingId}`: audit `IN_PROGRESS` only.
+  Body `{ findingType: MAJOR_NC|MINOR_NC|OBSERVATION|OPPORTUNITY, clause, controlId, description }`.
+  Finding: `{ id, auditId, findingType, clause, controlId, controlRef, description, correctiveActionId, correctiveActionRef }`.
+- `POST /audits/{id}/findings/{findingId}/raise-action` → creates a corrective action
+  (NONCONFORMITY for NC findings, IMPROVEMENT otherwise, source AUDIT) and links it
+- `GET /audits/findings/export` → `.xlsx` of all findings
+
+### Management review (9.3)
+
+Review: `{ id, title, reviewDate, attendees, inputsSnapshot, discussion, decisions, status, finalizedBy, finalizedAt,
+createdAt, updatedAt }`. `inputsSnapshot` is the dashboard JSON (string), frozen when the review is created.
+`status` is `DRAFT → FINAL`, and a FINAL review is read-only.
+
+Endpoints:
+
+- `GET /management-reviews?page&size`, `GET /{id}`, `POST`, `PUT /{id}` (DRAFT only),
+  `DELETE /{id}` (DRAFT only); body `{ title, reviewDate, attendees, discussion, decisions }`
+- `POST /{id}/refresh-inputs` (DRAFT only)
+- `POST /{id}/finalize`: needs decisions
+- `POST /{id}/actions` body `{ title, description, owner, dueDate }` → creates an IMPROVEMENT
+  corrective action with source `MANAGEMENT_REVIEW`
+
+### Nonconformities & improvement (10.1, 10.2)
+
+Corrective action: `{ id, refCode, kind, source, severity, title, description, rootCause, correction, correctiveAction,
+owner, dueDate, status, overdue, implementedBy, verifiedBy, verifiedAt, effectivenessNote, auditFindingId,
+managementReviewId, controlId, createdAt, updatedAt }`, with `refCode` = `CAPA-<id, 4 digits>`.
+
+- `kind`: `NONCONFORMITY|IMPROVEMENT`
+- `source`: `AUDIT|MANAGEMENT_REVIEW|INCIDENT|MONITORING|COMPLAINT|OTHER`
+- `severity`: `MAJOR|MINOR|null`
+
+Endpoints:
+
+- `GET /corrective-actions?status&kind&search&page&size`, `GET /{id}`, `POST`, `PUT /{id}` (not CLOSED);
+  body `{ kind, source, severity, title, description, rootCause, correction, correctiveAction, owner, dueDate, controlId }`
+- `DELETE /{id}`: only `OPEN` and not linked to an audit finding
+- `POST /{id}/transition` body `{ "to": "…", "note": "…" }`:
+
+| to | from | rule |
+|---|---|---|
+| `ANALYSIS` | OPEN | |
+| `IMPLEMENTATION` | ANALYSIS | a NONCONFORMITY needs `rootCause` |
+| `VERIFICATION` | IMPLEMENTATION | needs `correctiveAction`; records `implementedBy` |
+| `CLOSED` | VERIFICATION | `note` (effectiveness) required; actor ≠ `implementedBy` |
+| `IMPLEMENTATION` | VERIFICATION | not effective, rework |
+
+- `GET /corrective-actions/export` → `.xlsx`
+
+## Overdue notifications
+
+A daily job (`secman.isms.overdue-cron`, default `0 40 6 * * *`) counts overdue document reviews,
+corrective actions and risk treatments. When any exist it publishes the chat event
+`ISMS_ITEMS_OVERDUE`. Any user can subscribe to chat events, so the message carries no titles
+or counts, only a link to the ISMS dashboard.
+
+## MCP tools
+
+Read-only, permission `ISMS_READ` (granted to delegated `ISMS_MANAGER` and `SECCHAMPION` users).
+Each tool also requires delegation and an `ADMIN`, `SECCHAMPION` or `ISMS_MANAGER` delegated user.
+
+| Tool | Returns |
+|---|---|
+| `get_isms_dashboard` | the dashboard JSON |
+| `get_isms_statement_of_applicability` | SoA rows, filters `theme`, `status`, `applicable` |
+| `list_isms_documents` | document register, filters `status`, paged |
+| `list_isms_corrective_actions` | CAPA register, filters `status`, `kind`, paged |
+| `list_isms_audits` | audit programme, filter `status`, paged |

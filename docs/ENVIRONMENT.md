@@ -205,6 +205,13 @@ below are decompression-bomb guards checked **before** any parse — not tuning 
 | `SECMAN_REQUIREMENT_TEMPLATE_MAX_ZIP_ENTRIES` | `512` | max entries in the package (zip-bomb / entry-flood guard). |
 | `SECMAN_REQUIREMENT_TEMPLATE_SEED_EXAMPLE` | `true` | install the shipped example template on first start, so a fresh installation exports in a company design. Only ever seeds into a **completely empty** table, so retiring the example does not resurrect it. |
 
+### ISMS workspace (see `docs/ISMS.md`)
+
+| Var | Default | Effect |
+|---|---|---|
+| `SECMAN_ISMS_MAX_DOCUMENT_BYTES` | `20971520` (20 MiB) | hard cap on one uploaded ISMS document version, checked against the declared size before the body is read and again on the bytes. |
+| `SECMAN_ISMS_OVERDUE_CRON` | `0 40 6 * * *` | when the daily overdue check runs (documents past their review date, open corrective actions and risk treatments past their due date). It publishes the `ISMS_ITEMS_OVERDUE` chat event only when something is overdue. |
+
 ### Debug & logging
 | Var | Default | Effect |
 |---|---|---|
