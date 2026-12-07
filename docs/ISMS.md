@@ -377,25 +377,28 @@ message; the detail stays in the server log.
 
 ## Management review by email
 
-Recipients must hold the `ISMS_MANAGER` role. The server rejects any other user id with 400.
-ADMIN or SECCHAMPION alone is not enough. Sending, like every ISMS write, is restricted to
+Recipients must be enabled users with an email address who hold the `ISMS_MANAGER` role. The
+server rejects any other user id with 400. ADMIN or SECCHAMPION alone is not enough. Sending, like every ISMS write, is restricted to
 `ADMIN`, `SECCHAMPION` and `ISMS_MANAGER`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/isms/management-reviews/recipients` | users holding `ISMS_MANAGER` with an email address: `[{userId, username, email}]` |
+| GET | `/api/isms/management-reviews/recipients` | enabled users holding `ISMS_MANAGER` with an email address: `[{userId, username, email}]` |
 | POST | `/api/isms/management-reviews/{id}/email` | `{kind: INVITATION|MINUTES, recipientUserIds?: [id], message?, responseDueDate?}` |
 | GET | `/api/isms/management-reviews/{id}/participants` | `[{userId, username, email, invitedAt, lastMailKind, lastSentAt, delivered, decision, comment, respondedAt}]` |
-| POST | `/api/isms/management-reviews/{id}/response` | `{decision: ACKNOWLEDGED|CHANGES_REQUESTED, comment?}`. Allowed only for a participant who still holds `ISMS_MANAGER`, and only while the review is `DRAFT`. 403 for anyone else |
+| POST | `/api/isms/management-reviews/{id}/response` | `{decision: ACKNOWLEDGED|CHANGES_REQUESTED, comment?}`. Returns 204. Allowed only for a participant who still holds `ISMS_MANAGER`, and only while the review is `DRAFT`. 403 for anyone else |
 | GET | `/api/isms/management-reviews/my-invitations` | reviews the caller was invited to that are still `DRAFT`: `[{reviewId, title, reviewDate, responseDueDate, decision}]` |
 
 **Sending** (`POST /api/isms/management-reviews/{id}/email`):
 
-- **Recipients.** `recipientUserIds` omitted means all ISMS managers with an email address. At
+- **Recipients.** `recipientUserIds` omitted means all enabled ISMS managers with an email address. At
   most 200 recipients; `message` is limited to 4000 characters.
 - **Allowed kinds.** `INVITATION` only while the review is `DRAFT`; `MINUTES` only once it is
   `FINAL`.
 - **Response.** `{sent, failed, recipients: [{userId, username, delivered}]}`.
+
+**Storage.** V317 adds `isms_review_participant` (one row per review and user, unique), which
+also keeps the `response_due_date` given with the latest invitation.
 
 **Delivery.** One mail goes to each recipient. It is sent after the participant rows are
 committed and outside any transaction. Each participant row stores `lastMailKind`,
