@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { hasRole } from '../../utils/auth';
 import { ISMS_ROLES } from './ismsNav';
 import { IsmsApiError, isForbidden, ismsApi } from '../../services/ismsService';
-import { badgeClass, humanize, ownerOptions } from './ismsLogic';
+import { addPerson, badgeClass, humanize, isEmail, ownerOptions, splitPeople } from './ismsLogic';
 
 /** Message for any thrown value; never logs (403 is an expected answer for non-ISMS users). */
 export const errorMessage = (e: unknown, fallback = 'Something went wrong'): string =>
@@ -171,16 +171,68 @@ export function SelectInput<T extends string>({ value, onChange, options, allowE
   );
 }
 
-/** Listbox of SecMan users for the owner fields; the stored value is the username. */
-export function OwnerSelect({ value, onChange }: { value: string | null; onChange: (owner: string) => void }) {
+const BY_EMAIL = '__email__';
+
+/**
+ * One person: a SecMan user from the list, or an email address for anyone else. The stored value
+ * is the username or the address; `fromList` tells a finished pick from typing.
+ */
+export function PersonSelect({ label, value, onChange }: {
+  label: string; value: string | null; onChange: (person: string, fromList: boolean) => void;
+}) {
   const users = useLoad(() => ismsApi.listUsers(), []);
+  const [typing, setTyping] = useState(false);
+  const current = value ?? '';
+  const byEmail = typing || (current.includes('@') && !(users.data ?? []).includes(current));
+  const pick = (choice: string) => {
+    setTyping(choice === BY_EMAIL);
+    onChange(choice === BY_EMAIL ? '' : choice, choice !== BY_EMAIL);
+  };
   return (
     <>
-      <select className="form-select form-select-sm" aria-label="Owner" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <select className="form-select form-select-sm" aria-label={label} value={byEmail ? BY_EMAIL : current} onChange={(e) => pick(e.target.value)}>
         <option value="">Not assigned</option>
-        {ownerOptions(users.data ?? [], value ?? '').map((name) => <option key={name} value={name}>{name}</option>)}
+        <option value={BY_EMAIL}>Enter an email address...</option>
+        {ownerOptions(users.data ?? [], byEmail ? '' : current).map((name) => <option key={name} value={name}>{name}</option>)}
       </select>
+      {byEmail && (
+        <input type="email" className={`form-control form-control-sm mt-1 ${current && !isEmail(current) ? 'is-invalid' : ''}`}
+          aria-label={`${label} email`} title="Email address of someone without a SecMan account." placeholder="name@example.com"
+          value={current} onChange={(e) => { setTyping(true); onChange(e.target.value, false); }} />
+      )}
       {users.error && <div className="form-text text-danger">{users.error}</div>}
+    </>
+  );
+}
+
+/** Several people, stored comma separated: a list pick adds at once, a typed address with "Add". */
+export function PeopleSelect({ label, value, onChange, disabled }: {
+  label: string; value: string | null; onChange: (people: string) => void; disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState('');
+  const [round, setRound] = useState(0);
+  const people = splitPeople(value);
+  const add = (person: string) => {
+    onChange(addPerson(value, person));
+    setDraft('');
+    setRound((n) => n + 1);
+  };
+  return (
+    <>
+      <div>
+        {people.map((name) => (
+          <span key={name} className="badge bg-light text-dark border me-1 mb-1">
+            {name}
+            {!disabled && (
+              <button type="button" className="btn-close ms-1" style={{ fontSize: '0.5rem' }} aria-label={`Remove ${name}`}
+                onClick={() => onChange(people.filter((other) => other !== name).join(', '))}></button>
+            )}
+          </span>
+        ))}
+        {people.length === 0 && disabled && <span className="text-muted small">None</span>}
+      </div>
+      {!disabled && <PersonSelect key={round} label={label} value={draft} onChange={(person, fromList) => (fromList && person ? add(person) : setDraft(person))} />}
+      {!disabled && isEmail(draft) && <button type="button" className="btn btn-outline-primary btn-sm mt-1" onClick={() => add(draft)}>Add</button>}
     </>
   );
 }

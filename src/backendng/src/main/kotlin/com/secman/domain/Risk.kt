@@ -1,5 +1,6 @@
 package com.secman.domain
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import io.micronaut.serde.annotation.Serdeable
 import jakarta.persistence.*
 import jakarta.validation.constraints.Max
@@ -56,6 +57,16 @@ data class Risk(
     @JoinColumn(name = "asset_id")
     var asset: Asset? = null,
 
+    /** Set instead of [asset] when the risk concerns an application; neither means the ISMS itself. */
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "application_id", foreignKey = ForeignKey(name = "fk_risk_application"))
+    var application: ApplicationRegister? = null,
+
+    /** Owner without a SecMan account; never set together with [owner]. */
+    @Column(name = "owner_email", length = 255)
+    var ownerEmail: String? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     var createdAt: LocalDateTime? = null,
 
@@ -94,6 +105,19 @@ data class Risk(
             else -> 4           // Critical
         }
     }
+
+    val subjectType: String
+        get() = when {
+            asset != null -> "ASSET"
+            application != null -> "APPLICATION"
+            else -> "ISMS"
+        }
+
+    val subjectName: String
+        get() = asset?.name ?: application?.name ?: "ISMS"
+
+    val applicationId: Long?
+        get() = application?.id
 
     fun getRiskLevelText(): String {
         return when (riskLevel) {

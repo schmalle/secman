@@ -126,6 +126,30 @@ class RiskAccessControlIntegrationTest : BaseIntegrationTest() {
         assertThat(riskRepository.findById(hiddenRisk.id!!)).isPresent
     }
 
+    /** Regression: the reply serializes the linked asset, whose lazy IP set must be loaded first. */
+    @Test
+    fun `creating and updating a risk on an asset answers with the risk instead of a 500`() {
+        val suffix = System.nanoTime()
+        val asset = assetRepository.save(TestDataFactory.createAsset(name = "risk-reply-asset-$suffix").apply {
+            ipAddresses.add("192.0.2.11")
+        })
+        val admin = userRepository.save(TestDataFactory.createAdminUser("risk-admin-$suffix", "risk-admin-$suffix@test.com"))
+        val token = TestAuthHelper.getAuthToken(client, admin.username)
+
+        val created = client.toBlocking().exchange(
+            HttpRequest.POST("/api/risks", mapOf("name" to "Reply risk $suffix", "assetId" to asset.id)).bearerAuth(token),
+            Map::class.java
+        )
+        assertThat(created.status).isEqualTo(HttpStatus.CREATED)
+
+        val updated = client.toBlocking().exchange(
+            HttpRequest.PUT("/api/risks/${created.body()!!["id"]}", mapOf("impact" to 4)).bearerAuth(token),
+            Map::class.java
+        )
+        assertThat(updated.status).isEqualTo(HttpStatus.OK)
+        assertThat(riskRepository.findById((created.body()!!["id"] as Number).toLong()).get().impact).isEqualTo(4)
+    }
+
     @Test
     fun `RISK user can list and read a risk linked to a workgroup-accessible asset`() {
         val suffix = System.nanoTime()

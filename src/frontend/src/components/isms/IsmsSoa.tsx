@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi, listRequirementOptions } from '../../services/ismsService';
 import type { ImplStatus, SoaControlDto, SoaUpdateRequest, Theme } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, PersonSelect } from './IsmsShared';
 import { clampPercent, formatPercent, humanize, soaValidationError } from './ismsLogic';
 
 const THEMES: Theme[] = ['ORGANIZATIONAL', 'PEOPLE', 'PHYSICAL', 'TECHNOLOGICAL'];
@@ -66,7 +66,7 @@ function EditModal({ control, onClose, onSaved }: { control: SoaControlDto; onCl
       </Field>
       <div className="row">
         <Field help="How far the control is in place. Only Implemented counts towards the dashboard percentage." className="col-md-4 mb-3" label="Implementation status"><SelectInput value={form.implementationStatus} options={STATUSES} onChange={(v) => v && set({ implementationStatus: v })} /></Field>
-        <Field help="Person accountable for this control." className="col-md-4 mb-3" label="Owner"><OwnerSelect value={form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="Person accountable for this control." className="col-md-4 mb-3" label="Owner"><PersonSelect label="Owner" value={form.owner} onChange={(owner) => set({ owner })} /></Field>
         <Field help="When someone last checked that this entry is still true." className="col-md-4 mb-3" label="Last reviewed"><input type="date" className="form-control form-control-sm" value={form.lastReviewedOn ?? ''} onChange={(e) => set({ lastReviewedOn: emptyToNull(e.target.value) })} /></Field>
       </div>
       <Field help="Where an auditor can see that the control works: records, tickets, configurations." label="Evidence"><textarea className="form-control" rows={2} value={form.evidence} onChange={(e) => set({ evidence: e.target.value })} /></Field>

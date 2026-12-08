@@ -7,6 +7,7 @@ import com.secman.dto.ApplicationRegisterSummary
 import com.secman.service.ApplicationRegisterExportService
 import com.secman.service.ApplicationRegisterService
 import io.micronaut.http.HttpResponse
+import io.micronaut.http.HttpStatus
 import io.micronaut.http.annotation.Body
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Delete
@@ -77,12 +78,14 @@ open class ApplicationRegisterController(
 
     @Delete("/{id}")
     @Secured("ADMIN", "SECCHAMPION")
-    open fun delete(@PathVariable id: Long): HttpResponse<Void> {
+    open fun delete(@PathVariable id: Long): HttpResponse<Any> {
         return try {
             service.delete(id)
             HttpResponse.noContent()
         } catch (e: NoSuchElementException) {
             HttpResponse.notFound()
+        } catch (e: IllegalStateException) {
+            HttpResponse.status<Any>(HttpStatus.CONFLICT).body(mapOf("error" to e.message))
         }
     }
 

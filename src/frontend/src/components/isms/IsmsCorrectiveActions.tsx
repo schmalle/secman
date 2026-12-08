@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { CapaKind, CapaSource, CorrectiveActionDto, CorrectiveActionRequest } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, OverdueBadge, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, OverdueBadge, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, PersonSelect } from './IsmsShared';
 import { CAPA_STEPS, allowedCapaMoves, canDeleteCapa, canEditCapa, humanize } from './ismsLogic';
 import type { CapaMove } from './ismsLogic';
 
@@ -174,7 +174,7 @@ function ActionEditModal({ editing, set, error, busy, onSave, onClose }: {
       <Field help="The immediate fix for this occurrence." label="Correction"><textarea className="form-control" rows={2} value={editing.form.correction} onChange={(e) => set({ correction: e.target.value })} /></Field>
       <Field help="What stops it from happening again." label="Corrective action"><textarea className="form-control" rows={2} value={editing.form.correctiveAction} onChange={(e) => set({ correctiveAction: e.target.value })} /></Field>
       <div className="row">
-        <Field help="Person responsible for the action." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="Person responsible for the action." className="col-md-6 mb-3" label="Owner"><PersonSelect label="Owner" value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
         <Field help="When it must be finished. Past this date it counts as overdue." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
     </Modal>

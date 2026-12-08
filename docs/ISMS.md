@@ -81,13 +81,19 @@ Paged lists accept `page` (0-based, default 0) and `size` (default 50, max 200) 
 
 `GET /users` → `[username]` of enabled accounts that are not service accounts, for the owner list
 boxes. ISMS roles get usernames only, no emails or roles. The stored owner stays a plain string.
+Every field that names a person (owner, assignee, deputy, lead auditor, attendees) offers this
+list or a typed email address; attendees hold several, comma separated.
 
 ### Context & Scope (clause 4)
 
 - `GET /scope` → `{ id, scopeStatement, boundaries, exclusions, version, status, approvedBy, approvedAt, updatedBy, updatedAt }`;
   status `MISSING` with null fields when nothing has been saved yet.
 - `PUT /scope` body `{ scopeStatement, boundaries, exclusions, version }` → saved scope; any change resets status to `DRAFT`.
-- `POST /scope/approve` → approved scope (400 when the scope statement is blank).
+- `POST /scope/approve` → approved scope (400 when the scope statement is blank). Approval also files the
+  scope as the controlled document `ISMS-REC-01`: it is created when missing and gets one DOCX version per
+  approval. Whoever last saved the scope counts as the submitter, so the document is `APPROVED` when a
+  different user approves and stays `IN_REVIEW` when the same user does both. A `RETIRED` `ISMS-REC-01`
+  blocks the approval (400). Editing the scope later leaves the document unchanged until the next approval.
 - `GET|POST /context-issues`, `PUT|DELETE /context-issues/{id}`
   body `{ kind: INTERNAL|EXTERNAL, title, description, impact: LOW|MEDIUM|HIGH, treatment }`;
   list filter `kind`.

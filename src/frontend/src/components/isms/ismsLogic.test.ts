@@ -16,6 +16,9 @@ import {
   safeParseJson,
   soaValidationError,
   ownerOptions,
+  addPerson,
+  isEmail,
+  splitPeople,
  } from './ismsLogic';
 
 test('document actions follow the lifecycle table', () => {
@@ -93,5 +96,17 @@ test('the owner list keeps a stored value that matches no user', () => {
   assert.deepEqual(ownerOptions(['anna', 'ben'], ''), ['anna', 'ben']);
   assert.deepEqual(ownerOptions(['anna', 'ben'], 'ben'), ['anna', 'ben']);
   assert.deepEqual(ownerOptions(['anna'], 'IT department'), ['IT department', 'anna']);
+});
+
+test('several people are kept as one readable text', () => {
+  assert.deepEqual(splitPeople(' anna, ben;\ncarl@example.com ,'), ['anna', 'ben', 'carl@example.com']);
+  assert.equal(addPerson('anna, ben', 'carl'), 'anna, ben, carl');
+  assert.equal(addPerson('anna', ' ANNA '), 'anna');
+  assert.equal(addPerson(null, 'anna'), 'anna');
+});
+
+test('an email address needs a local part, a domain and no spaces', () => {
+  assert.ok(isEmail('a.b@example.com'));
+  for (const bad of ['', 'a', 'a@b', 'a b@example.com', 'a@example.com, c@example.com']) assert.ok(!isEmail(bad), bad);
 });
 

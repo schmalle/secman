@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { KpiSource, ObjectiveDto, ObjectiveRequest } from '../../services/ismsService';
-import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, numOrNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
+import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, numOrNull, useAction, useLoad, PersonSelect } from './IsmsShared';
 
 const SOURCES: KpiSource[] = ['MANUAL', 'EDR_COVERAGE', 'AWS_CLEAN_SERVER'];
 const blank: ObjectiveRequest = { title: '', description: '', metric: '', targetValue: 0, currentValue: null, unit: '', direction: 'AT_LEAST', kpiSource: 'MANUAL', owner: '', dueDate: null };
@@ -63,7 +63,7 @@ function ObjectiveEditModal({ editing, set, error, busy, onSave, onClose }: {
           <input type="number" step="any" className="form-control form-control-sm" disabled={!manual}
             value={manual ? (editing.form.currentValue ?? '') : ''} onChange={(e) => set({ currentValue: numOrNull(e.target.value) })} />
         </Field>
-        <Field help="Person accountable for reaching the objective." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="Person accountable for reaching the objective." className="col-md-6 mb-3" label="Owner"><PersonSelect label="Owner" value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
         <Field help="When the target should be reached." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
     </Modal>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { AuditDto, AuditRequest, FindingDto, FindingRequest, FindingType } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, PersonSelect } from './IsmsShared';
 import { allowedAuditActions, canDeleteAudit, canEditFindings, humanize } from './ismsLogic';
 
 const FINDING_TYPES: FindingType[] = ['MAJOR_NC', 'MINOR_NC', 'OBSERVATION', 'OPPORTUNITY'];
@@ -192,7 +192,7 @@ function AuditEditModal({ editing, set, error, busy, onSave, onClose }: {
       <Field help="Name of the audit." label="Title"><input className="form-control" value={editing.form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
       <Field help="Which areas, processes or controls are audited." label="Scope"><textarea className="form-control" rows={3} value={editing.form.scope} onChange={(e) => set({ scope: e.target.value })} /></Field>
       <Field help="What you audit against, for example ISO 27001 clauses or internal policies." label="Criteria"><input className="form-control" value={editing.form.criteria} onChange={(e) => set({ criteria: e.target.value })} /></Field>
-      <Field help="Person responsible for the audit. Should be independent of the audited area." label="Lead auditor"><input className="form-control" value={editing.form.leadAuditor} onChange={(e) => set({ leadAuditor: e.target.value })} /></Field>
+      <Field help="Person responsible for the audit. Should be independent of the audited area." label="Lead auditor"><PersonSelect label="Lead auditor" value={editing.form.leadAuditor} onChange={(leadAuditor) => set({ leadAuditor })} /></Field>
       <div className="row">
         <Field help="First planned day of the audit." className="col-md-6 mb-3" label="Planned start"><input type="date" className="form-control form-control-sm" value={editing.form.plannedStart ?? ''} onChange={(e) => set({ plannedStart: emptyToNull(e.target.value) })} /></Field>
         <Field help="Last planned day of the audit." className="col-md-6 mb-3" label="Planned end"><input type="date" className="form-control form-control-sm" value={editing.form.plannedEnd ?? ''} onChange={(e) => set({ plannedEnd: emptyToNull(e.target.value) })} /></Field>

@@ -82,10 +82,10 @@ class IsmsControllerIntegrationTest : BaseIntegrationTest() {
             TestDataFactory.createRegularUser("isms-svc-$suffix", "isms-svc-$suffix@test.com").apply { serviceAccount = true }
         )
 
-        @Suppress("UNCHECKED_CAST")
         val names = client.toBlocking().retrieve(
-            HttpRequest.GET<Any>("/api/isms/users").bearerAuth(token(manager)), List::class.java
-        ) as List<Any>
+            HttpRequest.GET<Any>("/api/isms/users").bearerAuth(token(manager)),
+            io.micronaut.core.type.Argument.listOf(String::class.java)
+        )
 
         assertThat(names).contains(manager.username, champion.username, plainUser.username)
             .doesNotContain(gone.username, robot.username)

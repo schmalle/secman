@@ -144,10 +144,10 @@ open class ReportController(
                 HighPriorityRiskDto(
                     id = risk.id ?: 0,
                     name = risk.name,
-                    assetName = risk.asset?.name ?: "Unknown",
+                    assetName = risk.subjectName,
                     riskLevel = risk.riskLevel ?: 0,
                     status = risk.status,
-                    owner = risk.owner?.username ?: "Unassigned",
+                    owner = risk.owner?.username ?: risk.ownerEmail ?: "Unassigned",
                     severity = risk.severity ?: "Unknown",
                     deadline = risk.deadline?.toString()
                 )
@@ -182,7 +182,7 @@ open class ReportController(
         val overdueRisks = openRisks.filter { risk ->
             risk.deadline != null && risk.deadline!! <= today
         }
-        val unassignedRisks = openRisks.filter { it.owner == null }
+        val unassignedRisks = openRisks.filter { it.owner == null && it.ownerEmail == null }
 
         val riskDtos = openRisks.map { risk ->
             val isOverdue = risk.deadline != null && risk.deadline!! <= today
@@ -190,10 +190,10 @@ open class ReportController(
                 id = risk.id ?: 0,
                 name = risk.name,
                 description = risk.description ?: "",
-                assetName = risk.asset?.name ?: "Unknown",
+                assetName = risk.subjectName,
                 riskLevel = risk.riskLevel ?: 0,
                 status = risk.status,
-                owner = risk.owner?.username ?: "Unassigned",
+                owner = risk.owner?.username ?: risk.ownerEmail ?: "Unassigned",
                 severity = risk.severity ?: "Unknown",
                 deadline = risk.deadline?.toString(),
                 isOverdue = isOverdue,

@@ -1,6 +1,10 @@
 package com.secman.controller
 
+import com.secman.domain.ApplicationRegister
+import com.secman.domain.Asset
 import com.secman.domain.Risk
+import com.secman.domain.User
+import com.secman.repository.ApplicationRegisterRepository
 import com.secman.repository.AssetRepository
 import com.secman.repository.RiskRepository
 import com.secman.repository.UserRepository
@@ -32,10 +36,15 @@ open class RiskController(
     private val assetRepository: AssetRepository,
     private val userRepository: UserRepository,
     private val entityManager: EntityManager,
-    private val assetFilterService: AssetFilterService
+    private val assetFilterService: AssetFilterService,
+    private val applicationRepository: ApplicationRegisterRepository
 ) {
     
     private val log = LoggerFactory.getLogger(RiskController::class.java)
+
+    private companion object {
+        val EMAIL = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+    }
 
     @Serdeable
     data class CreateRiskRequest(
@@ -47,7 +56,10 @@ open class RiskController(
         @Nullable val severity: String? = null,
         @Nullable val deadline: LocalDate? = null,
         @Nullable val ownerId: Long? = null,
-        @Nullable val assetId: Long? = null
+        @Nullable val assetId: Long? = null,
+        @Nullable val subject: String? = null,
+        @Nullable val applicationId: Long? = null,
+        @Nullable val ownerEmail: String? = null
     )
 
     @Serdeable
@@ -60,8 +72,62 @@ open class RiskController(
         @Nullable val severity: String? = null,
         @Nullable val deadline: LocalDate? = null,
         @Nullable val ownerId: Long? = null,
-        @Nullable val assetId: Long? = null
+        @Nullable val assetId: Long? = null,
+        @Nullable val subject: String? = null,
+        @Nullable val applicationId: Long? = null,
+        @Nullable val ownerEmail: String? = null
     )
+
+    /** One entry of the owner list: no email or role leaves the user directory. */
+    @Serdeable
+    data class OwnerOption(val id: Long, val username: String)
+
+    /** A subject or owner the request may not set; answered with 400 and this message. */
+    private class InvalidRisk(message: String) : RuntimeException(message)
+
+    private data class Subject(val asset: Asset?, val application: ApplicationRegister?)
+
+    private data class Owner(val user: User?, val email: String?)
+
+    /**
+     * Exactly one subject: an accessible asset, a registered application, or the ISMS itself.
+     * Null when the request does not name one. ISMS has to be asked for, so a forgotten id
+     * never turns into an ISMS risk.
+     */
+    private fun subjectOf(subject: String?, assetId: Long?, applicationId: Long?, authentication: Authentication): Subject? =
+        when (subject ?: assetId?.let { "ASSET" } ?: applicationId?.let { "APPLICATION" }) {
+            null -> null
+            "ISMS" -> Subject(null, null)
+            "APPLICATION" -> Subject(
+                null,
+                applicationId?.let { applicationRepository.findById(it).orElse(null) } ?: throw InvalidRisk("Application not found")
+            )
+            // SECURITY (A01): assetId is caller-supplied and must be resolved through the
+            // unified asset-access boundary — otherwise a RISK-role user could link a risk
+            // to an arbitrary asset ID and read its details back via GET /api/risks/{id}.
+            "ASSET" -> Subject(
+                assetId?.takeIf { assetFilterService.canAccessAsset(it, authentication) }
+                    ?.let { assetRepository.findById(it).orElse(null) } ?: throw InvalidRisk("Asset not found"),
+                null
+            )
+            else -> throw InvalidRisk("Choose an asset, an application or ISMS")
+        }
+
+    /** Null when the request does not touch the owner; an empty email removes it. */
+    private fun ownerOf(ownerId: Long?, ownerEmail: String?): Owner? {
+        if (ownerId == null && ownerEmail == null) return null
+        val email = ownerEmail?.trim().orEmpty()
+        if (ownerId != null) {
+            if (email.isNotEmpty()) throw InvalidRisk("Give either an owner or an owner email")
+            return Owner(userRepository.findById(ownerId).orElse(null) ?: throw InvalidRisk("Owner not found"), null)
+        }
+        if (email.isNotEmpty() && (email.length > 255 || !EMAIL.matches(email))) throw InvalidRisk("Owner email is not valid")
+        return Owner(null, email.ifEmpty { null })
+    }
+
+    @Get("/owners")
+    open fun owners(): List<OwnerOption> =
+        userRepository.findAssignableUsers().map { OwnerOption(it[0] as Long, it[1] as String) }
 
     @Serdeable
     data class ErrorResponse(
@@ -79,6 +145,7 @@ open class RiskController(
                 """
                 SELECT DISTINCT r FROM Risk r
                 LEFT JOIN FETCH r.owner
+                LEFT JOIN FETCH r.application
                 LEFT JOIN FETCH r.asset a
                 LEFT JOIN FETCH a.ipAddresses
                 ORDER BY r.riskLevel DESC, r.createdAt DESC
@@ -115,6 +182,7 @@ open class RiskController(
                 """
                 SELECT r FROM Risk r
                 LEFT JOIN FETCH r.owner
+                LEFT JOIN FETCH r.application
                 LEFT JOIN FETCH r.asset a
                 LEFT JOIN FETCH a.ipAddresses
                 WHERE r.id = :id
@@ -185,24 +253,10 @@ open class RiskController(
                 return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Name cannot be empty"))
             }
 
-            // Validate owner if provided
-            val owner = request.ownerId?.let { ownerId ->
-                userRepository.findById(ownerId).orElse(null)
-                    ?: return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Owner not found"))
-            }
+            val subject = subjectOf(request.subject, request.assetId, request.applicationId, authentication)
+                ?: throw InvalidRisk("Choose an asset, an application or ISMS")
+            val owner = ownerOf(request.ownerId, request.ownerEmail)
 
-            // Validate asset if provided
-            // SECURITY (A01): assetId is caller-supplied and must be resolved through the
-            // unified asset-access boundary — otherwise a RISK-role user could link a risk
-            // to an arbitrary asset ID and read its details back via GET /api/risks/{id}.
-            val asset = request.assetId?.let { assetId ->
-                if (!assetFilterService.canAccessAsset(assetId, authentication)) {
-                    return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Asset not found"))
-                }
-                assetRepository.findById(assetId).orElse(null)
-                    ?: return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Asset not found"))
-            }
-            
             // Create risk
             val risk = Risk(
                 name = trimmedName,
@@ -212,8 +266,10 @@ open class RiskController(
                 status = request.status ?: "OPEN",
                 severity = request.severity?.trim()?.takeIf { it.isNotBlank() },
                 deadline = request.deadline,
-                owner = owner,
-                asset = asset
+                owner = owner?.user,
+                ownerEmail = owner?.email,
+                asset = subject.asset,
+                application = subject.application
             )
             
             val savedRisk = riskRepository.save(risk)
@@ -222,10 +278,13 @@ open class RiskController(
             entityManager.refresh(savedRisk)
             savedRisk.owner?.username
             savedRisk.asset?.name
+            savedRisk.asset?.ipAddresses?.size // serialized with the reply, after the session closes
             
             log.info("Created risk: {} with id: {} and risk level: {}", 
                 savedRisk.name, savedRisk.id, savedRisk.getRiskLevelText())
             HttpResponse.status<Risk>(HttpStatus.CREATED).body(savedRisk)
+        } catch (e: InvalidRisk) {
+            HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", e.message!!))
         } catch (e: Exception) {
             log.error("Error creating risk", e)
             HttpResponse.serverError<Any>()
@@ -250,6 +309,10 @@ open class RiskController(
                 return HttpResponse.notFound(ErrorResponse("NOT_FOUND", "Risk not found"))
             }
 
+            // Resolved before any change: the entity is managed, so a late refusal would still be flushed.
+            val subject = subjectOf(request.subject, request.assetId, request.applicationId, authentication)
+            val owner = ownerOf(request.ownerId, request.ownerEmail)
+
             // Update name if provided
             request.name?.let { newName ->
                 val trimmedName = newName.trim()
@@ -267,34 +330,29 @@ open class RiskController(
             request.severity?.let { risk.severity = it.trim().takeIf { it.isNotBlank() } }
             request.deadline?.let { risk.deadline = it }
             
-            // Update owner if provided
-            request.ownerId?.let { ownerId ->
-                val owner = userRepository.findById(ownerId).orElse(null)
-                    ?: return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Owner not found"))
-                risk.owner = owner
+            owner?.let {
+                risk.owner = it.user
+                risk.ownerEmail = it.email
             }
-            
-            // Update asset if provided
-            // SECURITY (A01): same unified-access check as createRisk() — see comment there.
-            request.assetId?.let { assetId ->
-                if (!assetFilterService.canAccessAsset(assetId, authentication)) {
-                    return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Asset not found"))
-                }
-                val asset = assetRepository.findById(assetId).orElse(null)
-                    ?: return HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", "Asset not found"))
-                risk.asset = asset
+            subject?.let {
+                risk.asset = it.asset
+                risk.application = it.application
             }
-            
+
             val updatedRisk = riskRepository.update(risk)
             
-            // Force loading of related entities
+            // Write first: refresh() reloads the row and would otherwise discard the pending changes.
+            entityManager.flush()
             entityManager.refresh(updatedRisk)
             updatedRisk.owner?.username
             updatedRisk.asset?.name
+            updatedRisk.asset?.ipAddresses?.size // serialized with the reply, after the session closes
             
             log.info("Updated risk: {} with id: {} and risk level: {}", 
                 updatedRisk.name, updatedRisk.id, updatedRisk.getRiskLevelText())
             HttpResponse.ok(updatedRisk)
+        } catch (e: InvalidRisk) {
+            HttpResponse.badRequest(ErrorResponse("VALIDATION_ERROR", e.message!!))
         } catch (e: Exception) {
             log.error("Error updating risk with id: {}", id, e)
             HttpResponse.serverError<Any>()

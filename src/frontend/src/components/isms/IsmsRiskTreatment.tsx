@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { RiskLevel, RiskPickerDto, RiskTreatmentDto, RiskTreatmentRequest, TreatmentOption, TreatmentStatus } from '../../services/ismsService';
-import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, OverdueBadge, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, OwnerSelect } from './IsmsShared';
+import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, MultiPicker, OverdueBadge, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, useAction, useLoad, PersonSelect } from './IsmsShared';
+import { useClientHasRole } from '../../utils/useClientAuth';
 
 const OPTIONS: TreatmentOption[] = ['MITIGATE', 'ACCEPT', 'TRANSFER', 'AVOID'];
 const STATUSES: TreatmentStatus[] = ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
@@ -24,6 +25,7 @@ function RiskPicker({ value, onChange }: { value: number; onChange: (id: number)
         {value > 0 && !items.some((risk) => risk.id === value) && <option value={value}>Risk #{value}</option>}
         {items.map((risk) => <option key={risk.id} value={risk.id}>{risk.name} ({risk.riskLevel ?? 'n/a'})</option>)}
       </select>
+      {items.length === 0 && <div className="form-text">No risk found. Risks are recorded in Risk Management.</div>}
     </Field>
   );
 }
@@ -75,7 +77,7 @@ function TreatmentEditModal({ editing, set, error, busy, controlOptions, control
         <Field help="Mitigate reduces the risk, accept keeps it knowingly, transfer shifts it (for example insurance), avoid stops the activity." className="col-md-4 mb-3" label="Option"><SelectInput value={editing.form.option} options={OPTIONS} onChange={(v) => v && set({ option: v })} /></Field>
         <Field help="Progress of the treatment. Planned and in progress count as open." className="col-md-4 mb-3" label="Status"><SelectInput value={editing.form.status} options={STATUSES} onChange={(v) => v && set({ status: v })} /></Field>
         <Field help="The risk that remains once the treatment is done." className="col-md-4 mb-3" label="Residual risk level"><SelectInput value={editing.form.residualRiskLevel ?? ''} options={LEVELS} allowEmpty emptyLabel="Not assessed" onChange={(v) => set({ residualRiskLevel: v || null })} /></Field>
-        <Field help="Person accountable for carrying out the treatment." className="col-md-6 mb-3" label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+        <Field help="Person accountable for carrying out the treatment." className="col-md-6 mb-3" label="Owner"><PersonSelect label="Owner" value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
         <Field help="When the treatment must be finished. Past this date it counts as overdue." className="col-md-6 mb-3" label="Due date"><input type="date" className="form-control form-control-sm" value={editing.form.dueDate ?? ''} onChange={(e) => set({ dueDate: emptyToNull(e.target.value) })} /></Field>
       </div>
       {editing.form.option === 'ACCEPT' && editing.form.status === 'COMPLETED' && !editing.id && (
@@ -89,6 +91,8 @@ function TreatmentEditModal({ editing, set, error, busy, controlOptions, control
 
 /** Risk treatment page (clauses 6.1.3 and 8.3): status-filtered list, add/edit modal and risk-owner acceptance. */
 const IsmsRiskTreatment = () => {
+  // Mirrors @Secured on /api/risks; ISMS_MANAGER alone can plan treatments but not record risks.
+  const mayAddRisks = useClientHasRole(['ADMIN', 'RISK', 'SECCHAMPION']);
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState<TreatmentStatus | ''>('');
   const state = useLoad(() => ismsApi.listRiskTreatments({ page, size: SIZE, status }), [page, status]);
@@ -115,7 +119,14 @@ const IsmsRiskTreatment = () => {
 
   return (
     <IsmsPage title="Risk Treatment" subtitle="Clauses 6.1.3 and 8.3"
-      actions={<button className="btn btn-primary btn-sm" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add treatment</button>}>
+      actions={<>
+        {mayAddRisks && <a className="btn btn-outline-primary btn-sm" href="/risks" title="Opens Risk Management, where risks are recorded. Come back here to plan the treatment."><i className="bi bi-box-arrow-up-right me-1"></i>Add risk</a>}
+        <button className="btn btn-primary btn-sm" title="Plan how to handle one recorded risk." onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add treatment</button>
+      </>}>
+      <p className="small text-muted">
+        A treatment plan belongs to a risk from <strong>Risk Management</strong> (Compliance tab). Record the risk there first, then add its treatment here.
+        {!mayAddRisks && ' Recording risks needs the RISK, SECCHAMPION or ADMIN role.'}
+      </p>
       <div className="d-flex gap-2 mb-2" style={{ maxWidth: '260px' }}>
         <SelectInput title="Show only treatments with this status." value={status} options={STATUSES} allowEmpty emptyLabel="All statuses" onChange={(v) => { setStatus(v); setPage(0); }} />
       </div>

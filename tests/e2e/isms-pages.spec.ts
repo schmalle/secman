@@ -84,11 +84,75 @@ test('every ISMS page renders without JavaScript errors, empty and filled', asyn
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('cell', { name: admin, exact: true })).toBeVisible();
 
+  await visit(page, '/isms/risk-treatment');
+  await expect(page.getByRole('link', { name: 'Add risk' })).toHaveAttribute('href', '/risks');
+  // The asset list of the risk form holds current assets only, so the asset needs an observation.
+  const asset = await page.request.put('/api/assets/import', {
+    data: { name: 'asset-one', type: 'SERVER', owner: 'it', observedAt: new Date(Date.now() - 60_000).toISOString() },
+  });
+  expect(asset.ok(), `PUT /api/assets/import: ${asset.status()} ${await asset.text()}`).toBeTruthy();
+  await page.getByRole('link', { name: 'Add risk' }).click();
+  await page.getByRole('button', { name: 'Add New Risk' }).click();
+  await page.locator('#name').fill('Risk one');
+  await page.locator('#description').fill('Synthetic risk');
+  await page.locator('#likelihood').fill('3');
+  await page.locator('#impact').fill('4');
+  await page.locator('#asset_id').selectOption({ label: 'asset-one (SERVER)' });
+  await page.locator('form button[type="submit"]').click();
+  await expect(page.getByRole('cell', { name: 'Risk one' })).toBeVisible();
+  await visit(page, '/isms/risk-treatment');
+  await page.getByRole('button', { name: 'Add treatment' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('select').first().selectOption({ label: 'Risk one (3)' });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: /Risk one/ })).toBeVisible();
+
   await visit(page, '/isms/responsibilities');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Add example roles' }).click();
   await expect(page.getByRole('cell', { name: 'ISMS manager', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add example roles' })).toBeDisabled();
+
+  await visit(page, '/isms/responsibilities');
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Top management', exact: true }) }).getByRole('button', { name: 'Edit' }).click();
+  const role = page.getByRole('dialog');
+  await role.getByRole('combobox', { name: 'Assignee' }).selectOption(admin);
+  await role.getByRole('combobox', { name: 'Deputy' }).selectOption({ label: 'Enter an email address...' });
+  await role.getByRole('textbox', { name: 'Deputy email' }).fill('deputy@example.com');
+  await role.getByRole('button', { name: 'Save' }).click();
+  await expect(role).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'deputy@example.com' })).toBeVisible();
+
+  await visit(page, '/isms/management-reviews');
+  await page.getByRole('button', { name: 'Review one', exact: true }).click();
+  const review = page.getByRole('dialog');
+  await review.getByRole('combobox', { name: 'Attendees' }).selectOption(admin);
+  await review.getByRole('combobox', { name: 'Attendees' }).selectOption({ label: 'Enter an email address...' });
+  await review.getByRole('textbox', { name: 'Attendees email' }).fill('guest@example.com');
+  await review.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(review.getByRole('button', { name: 'Remove guest@example.com' })).toBeVisible();
+  await expect(review.getByRole('button', { name: `Remove ${admin}` })).toBeVisible();
+
+  await visit(page, '/risks');
+  await page.getByRole('button', { name: 'Add New Risk' }).click();
+  await page.locator('#name').fill('Risk two');
+  await page.locator('#description').fill('Synthetic ISMS risk');
+  await page.locator('#subject').selectOption('ISMS');
+  await page.locator('#owner').selectOption('email');
+  await page.locator('#ownerEmail').fill('owner@example.com');
+  await page.locator('#status').selectOption('MITIGATED');
+  await page.locator('form button[type="submit"]').click();
+  const row = page.getByRole('row').filter({ hasText: 'Risk two' });
+  await expect(row).toContainText('ISMS');
+  await expect(row).toContainText('owner@example.com');
+  await expect(row).toContainText('MITIGATED');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await page.locator('#impact').fill('5');
+  await page.locator('#owner').selectOption(admin);
+  await page.locator('form button[type="submit"]').click();
+  await expect(row.getByRole('cell', { name: admin, exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '5', exact: true })).toBeVisible();
 
   await visit(page, '/isms/context');
   await expect(page.getByTitle(/^What the ISMS covers/)).toBeVisible();

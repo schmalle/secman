@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { Classification, DocType, DocumentDto, DocumentRequest, DocumentVersionDto } from '../../services/ismsService';
-import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, OverdueBadge, useAction, useLoad, OwnerSelect } from './IsmsShared';
+import { errorMessage, Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, SelectInput, StatusBadge, OverdueBadge, useAction, useLoad, PersonSelect } from './IsmsShared';
 import { AiReviewStartModal, AiReviewsPanel } from './IsmsDocumentAi';
 import { allowedDocumentActions, canConfirmReview, canDeleteDocument, canUploadVersion, humanize } from './ismsLogic';
 
@@ -201,7 +201,7 @@ function DocumentEditModal({ editing, set, error, busy, onSave, onClose }: {
         <Field help="Who may see the content. Confidential documents are not sent to the AI service unless an administrator allows it." className="col-md-4 mb-3" label="Classification"><SelectInput value={editing.form.classification} options={CLASSES} onChange={(v) => v && set({ classification: v })} /></Field>
         <Field help="How often the document must be re-confirmed. It sets the next review date after approval." className="col-md-4 mb-3" label="Review interval (months)"><input type="number" min={1} max={60} className="form-control form-control-sm" value={editing.form.reviewIntervalMonths} onChange={(e) => set({ reviewIntervalMonths: Number(e.target.value) })} /></Field>
       </div>
-      <Field help="Person accountable for keeping the document correct." label="Owner"><OwnerSelect value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
+      <Field help="Person accountable for keeping the document correct." label="Owner"><PersonSelect label="Owner" value={editing.form.owner} onChange={(owner) => set({ owner })} /></Field>
       <Field help="Short summary of what the document regulates." label="Description"><textarea className="form-control" rows={3} value={editing.form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
     </Modal>
   );

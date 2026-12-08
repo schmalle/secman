@@ -176,3 +176,16 @@ export function flattenSnapshot(value: unknown, prefix = '', depth = 0): Array<{
 export const ownerOptions = (users: readonly string[], current: string): string[] =>
   (current && !users.includes(current) ? [current, ...users] : [...users]);
 
+/** People stored in one text column, as typed before or added from the list. */
+export const splitPeople = (value: string | null | undefined): string[] =>
+  (value ?? '').split(/[,;\n]/).map((name) => name.trim()).filter(Boolean);
+
+export function addPerson(value: string | null | undefined, person: string): string {
+  const people = splitPeople(value);
+  const name = person.trim();
+  if (name && !people.some((existing) => existing.toLowerCase() === name.toLowerCase())) people.push(name);
+  return people.join(', ');
+}
+
+export const isEmail = (value: string): boolean => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(value);
+

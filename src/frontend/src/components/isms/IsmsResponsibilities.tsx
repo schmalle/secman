@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ismsApi } from '../../services/ismsService';
 import type { ResponsibilityDto, ResponsibilityRequest } from '../../services/ismsService';
-import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, RowActions, useAction, useLoad } from './IsmsShared';
+import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, RowActions, useAction, useLoad, PersonSelect } from './IsmsShared';
 import { missingExampleRoles } from './ismsExampleRoles';
 
 const blank: ResponsibilityRequest = { roleName: '', responsibilities: '', assignee: '', deputy: '' };
@@ -43,8 +43,8 @@ function RoleEditModal({ editing, set, error, busy, onSave, onClose }: {
       <Flash error={error} />
       <Field help="The information security role, for example ISMS manager or asset owner." label="Role name"><input className="form-control" value={editing.form.roleName} onChange={(e) => set({ roleName: e.target.value })} /></Field>
       <Field help="What this role is accountable for and what it may decide." label="Responsibilities"><textarea className="form-control" rows={4} value={editing.form.responsibilities} onChange={(e) => set({ responsibilities: e.target.value })} /></Field>
-      <Field help="The person who currently holds the role." label="Assignee"><input className="form-control" value={editing.form.assignee} onChange={(e) => set({ assignee: e.target.value })} /></Field>
-      <Field help="Who acts when the assignee is unavailable." label="Deputy"><input className="form-control" value={editing.form.deputy} onChange={(e) => set({ deputy: e.target.value })} /></Field>
+      <Field help="The person who currently holds the role." label="Assignee"><PersonSelect label="Assignee" value={editing.form.assignee} onChange={(assignee) => set({ assignee })} /></Field>
+      <Field help="Who acts when the assignee is unavailable." label="Deputy"><PersonSelect label="Deputy" value={editing.form.deputy} onChange={(deputy) => set({ deputy })} /></Field>
     </Modal>
   );
 }

@@ -20,7 +20,7 @@ function ScopeEditor() {
   const set = (patch: Partial<ScopeRequest>) => setForm((current) => ({ ...current, ...patch }));
 
   const save = async () => { if (await act.run(() => ismsApi.saveScope(form))) { setNotice('Scope saved as draft.'); state.reload(); } };
-  const approve = async () => { if (await act.run(() => ismsApi.approveScope())) { setNotice('Scope approved.'); state.reload(); } };
+  const approve = async () => { if (await act.run(() => ismsApi.approveScope())) { setNotice('Scope approved and filed as ISMS-REC-01 under Policies & Documents. If you also made the last edit, another user has to approve the document there.'); state.reload(); } };
 
   return (
     <div className="card mb-4">

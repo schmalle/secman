@@ -31,7 +31,8 @@ open class IsmsContextService(
     private val scopeRepository: IsmsScopeRepository,
     private val issueRepository: IsmsContextIssueRepository,
     private val partyRepository: IsmsInterestedPartyRepository,
-    private val responsibilityRepository: IsmsResponsibilityRepository
+    private val responsibilityRepository: IsmsResponsibilityRepository,
+    private val scopeDocumentService: IsmsScopeDocumentService
 ) {
     private val log = LoggerFactory.getLogger(IsmsContextService::class.java)
     private val byId = Sort.of(Sort.Order.asc("id"))
@@ -62,7 +63,7 @@ open class IsmsContextService(
         return saved
     }
 
-    /** Approval needs a scope statement and records who approved and when. */
+    /** Approval needs a scope statement, records who approved and when, and files the scope document. */
     @Transactional
     open fun approveScope(actor: String): IsmsScope {
         val scope = scopeRepository.findAllOrdered().firstOrNull() ?: throw IsmsNotFoundException("Scope")
@@ -70,6 +71,7 @@ open class IsmsContextService(
         scope.status = IsmsScopeStatus.APPROVED
         scope.approvedBy = actor
         scope.approvedAt = Instant.now()
+        scopeDocumentService.publish(scope, actor)
         log.info("ISMS scope approved by {} (outcome=success)", IsmsInput.forLog(actor))
         return scopeRepository.update(scope)
     }
