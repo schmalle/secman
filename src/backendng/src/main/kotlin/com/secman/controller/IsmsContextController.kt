@@ -10,6 +10,7 @@ import com.secman.dto.IsmsDashboardDto
 import com.secman.dto.IsmsInterestedPartyRequest
 import com.secman.dto.IsmsPage
 import com.secman.dto.IsmsResponsibilityRequest
+import com.secman.dto.IsmsScopeApprovalRequest
 import com.secman.dto.IsmsScopeRequest
 import com.secman.repository.UserRepository
 import com.secman.service.IsmsContextService
@@ -56,7 +57,8 @@ open class IsmsContextController(
         contextService.saveScope(request, authentication.name)
 
     @Post("/scope/approve")
-    open fun approveScope(authentication: Authentication): IsmsScope = contextService.approveScope(authentication.name)
+    open fun approveScope(@Body request: IsmsScopeApprovalRequest?, authentication: Authentication): IsmsScope =
+        contextService.approveScope(authentication.name, request?.decision, request?.comment, "UI")
 
     @Get("/context-issues")
     open fun issues(

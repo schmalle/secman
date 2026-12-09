@@ -8,6 +8,7 @@ import { IssuesSection, PartiesSection, ScopeEditor } from './IsmsContext';
 import IsmsObjectives from './IsmsObjectives';
 import IsmsResponsibilities from './IsmsResponsibilities';
 import { ScopeRegister } from './IsmsScopeRegister';
+import IsmsScopeStatusBar from './IsmsScopeStatusBar';
 
 const CLASSIFICATIONS = ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'] as const;
 const TEXT_LIMIT = 4000;
@@ -151,6 +152,7 @@ const IsmsScopeDocument = () => {
   const choose = (id: string) => { setTab(id); window.history.replaceState(null, '', `#${id}`); };
   return (
     <IsmsPage title="Scope Document" subtitle="Clause 4.3: one document built from the registers on these tabs">
+      <IsmsScopeStatusBar onApproved={sections.reload} />
       <ul className="nav nav-tabs mb-3 flex-wrap" role="tablist">
         {SCOPE_TABS.map((t) => (
           <li className="nav-item" key={t.id}>

@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 
 /** Markdown to DOCX rendering. */
-class IsmsAiDocxWriterTest {
+class IsmsDocxWriterTest {
     private val control = IsmsAiDocControl("ISMS-POL-01", "Information Security Policy", "ai-20260101000000", "INTERNAL", "alice", "test/model")
     private val markdown = """
         # Purpose
@@ -27,7 +27,7 @@ class IsmsAiDocxWriterTest {
 
     @Test
     fun `the document opens with a control table`() {
-        open(IsmsAiDocxWriter().render(control, markdown)).use { doc ->
+        open(IsmsDocxWriter().render(control, markdown)).use { doc ->
             assertThat(doc.tables).hasSize(1)
             val cells = doc.tables[0].rows.map { it.getCell(0).text to it.getCell(1).text }
             assertThat(cells).contains("Document code" to "ISMS-POL-01", "Version" to "ai-20260101000000", "Owner" to "alice")
@@ -39,7 +39,7 @@ class IsmsAiDocxWriterTest {
 
     @Test
     fun `headings bullets numbered items and paragraphs are rendered as plain runs`() {
-        open(IsmsAiDocxWriter().render(control, markdown)).use { doc ->
+        open(IsmsDocxWriter().render(control, markdown)).use { doc ->
             val headings = doc.paragraphs.filter { it.style?.startsWith("Heading") == true }
             assertThat(headings.map { it.style to it.text }).containsExactly(
                 "Heading1" to "Purpose", "Heading2" to "Roles", "Heading3" to "Review"
@@ -55,14 +55,27 @@ class IsmsAiDocxWriterTest {
 
     @Test
     fun `markup in model output is written as text`() {
-        val bytes = IsmsAiDocxWriter().render(control, "<script>alert(1)</script> {{=1+1}}")
+        val bytes = IsmsDocxWriter().render(control, "<script>alert(1)</script> {{=1+1}}")
         open(bytes).use { doc -> assertThat(doc.paragraphs.map { it.text }).contains("<script>alert(1)</script> {{=1+1}}") }
     }
 
     @Test
     fun `the result passes the normal upload validation`() {
-        val bytes = IsmsAiDocxWriter().render(control, markdown)
+        val bytes = IsmsDocxWriter().render(control, markdown)
         val accepted = IsmsDocumentFileValidator.validate("ISMS-POL-01-ai-draft.docx", bytes, 20L * 1024 * 1024)
         assertThat(accepted.filename).endsWith(".docx")
+    }
+
+    @Test
+    fun `tables and highlighted open items are written as plain text`() {
+        val blocks = listOf(
+            IsmsAiBlock.Table(listOf("Item", "Value"), listOf(listOf("A", "[target pending]"))),
+            IsmsAiBlock.Highlight("[to be completed]")
+        )
+        open(IsmsDocxWriter().render(control, blocks)).use { doc ->
+            assertThat(doc.tables).hasSize(2)
+            assertThat(doc.tables[1].getRow(1).getCell(1).text).isEqualTo("[target pending]")
+            assertThat(doc.document.xmlText()).contains("w:highlight")
+        }
     }
 }

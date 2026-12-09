@@ -68,7 +68,32 @@ class IsmsScopeDocumentIntegrationTest : BaseIntegrationTest() {
         e.status
     }
 
+    private var rowsCreated = false
+
+    private fun call(request: io.micronaut.http.MutableHttpRequest<*>, user: User) =
+        assertThat(status(request, user)).isIn(HttpStatus.OK, HttpStatus.CREATED)
+
+    /** Fills every register the completeness check needs, with synthetic data only. */
+    private fun fillRegisters(user: User) {
+        val meta = mapOf(
+            "organisationName" to "Example Corp", "ismsUnitName" to "Example Unit", "authors" to "Alex Example",
+            "ownerUnit" to "Information Security", "approvingBody" to "Security Committee", "reviewCycle" to "annually"
+        )
+        call(HttpRequest.PUT("/api/isms/scope/meta", meta), user)
+        listOf("PURPOSE", "PHYSICAL_SECURITY").forEach {
+            call(HttpRequest.PUT("/api/isms/scope/sections/$it", mapOf("body" to "Example text for $it")), user)
+        }
+        if (rowsCreated) return
+        rowsCreated = true
+        call(HttpRequest.POST("/api/isms/context-issues", mapOf("kind" to "INTERNAL", "title" to "Example issue")), user)
+        call(HttpRequest.POST("/api/isms/scope/processes", mapOf("area" to "Operations", "name" to "Billing", "owner" to "Sam Sample", "inScope" to true)), user)
+        call(HttpRequest.POST("/api/isms/scope/system-categories", mapOf("name" to "Example platform")), user)
+        call(HttpRequest.POST("/api/isms/scope/compliance", mapOf("name" to "Example regulation", "kind" to "LEGAL", "applicability" to "IN_SCOPE")), user)
+        call(HttpRequest.POST("/api/isms/scope/review-triggers", mapOf("text" to "Major organisational change")), user)
+    }
+
     private fun save(statement: String, user: User) {
+        fillRegisters(user)
         val body = mapOf("scopeStatement" to statement, "boundaries" to "Cologne office", "version" to "1.0")
         assertThat(status(HttpRequest.PUT("/api/isms/scope", body), user)).isEqualTo(HttpStatus.OK)
     }

@@ -25,9 +25,14 @@ import com.secman.dto.IsmsScopeSectionRequest
 import com.secman.dto.IsmsScopeSystemCategoryDto
 import com.secman.dto.IsmsScopeSystemCategoryRequest
 import com.secman.exception.IsmsNotFoundException
+import com.secman.dto.IsmsScopeFinding
+import com.secman.dto.IsmsScopePreview
+import com.secman.service.IsmsInput
 import com.secman.service.IsmsOrderKind
+import com.secman.service.IsmsScopeDocumentService
 import com.secman.service.IsmsScopeRegisterService
 import io.micronaut.http.HttpResponse
+import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Delete
@@ -39,6 +44,7 @@ import io.micronaut.scheduling.TaskExecutors
 import io.micronaut.scheduling.annotation.ExecuteOn
 import io.micronaut.security.annotation.Secured
 import io.micronaut.security.authentication.Authentication
+import org.slf4j.LoggerFactory
 
 /**
  * Registers of the ISMS scope document (clause 4.3): metadata, chapters, processes, exclusions,
@@ -48,7 +54,28 @@ import io.micronaut.security.authentication.Authentication
 @Controller("/api/isms/scope")
 @Secured(IsmsRoles.ADMIN, IsmsRoles.SECCHAMPION, IsmsRoles.ISMS_MANAGER)
 @ExecuteOn(TaskExecutors.BLOCKING)
-open class IsmsScopeDocumentController(private val registers: IsmsScopeRegisterService) {
+open class IsmsScopeDocumentController(
+    private val registers: IsmsScopeRegisterService,
+    private val documentService: IsmsScopeDocumentService
+) {
+    private val log = LoggerFactory.getLogger(IsmsScopeDocumentController::class.java)
+
+    @Get("/completeness")
+    open fun completeness(): List<IsmsScopeFinding> = documentService.findings()
+
+    @Get("/preview")
+    open fun preview(): IsmsScopePreview = documentService.preview()
+
+    /** Draft download; the cover states that the document is not approved. The file name is fixed. */
+    @Get("/document.docx")
+    open fun draftDocument(authentication: Authentication): HttpResponse<ByteArray> {
+        val bytes = documentService.draftDocx()
+        log.info("ISMS scope draft downloaded by {} (outcome=success)", IsmsInput.forLog(authentication.name))
+        return HttpResponse.ok(bytes)
+            .contentType(MediaType.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+            .header("Content-Disposition", "attachment; filename=\"isms-scope-draft.docx\"")
+            .header("X-Content-Type-Options", "nosniff")
+    }
 
     @Get("/meta")
     open fun meta(): IsmsScopeMetaDto = registers.getMeta()

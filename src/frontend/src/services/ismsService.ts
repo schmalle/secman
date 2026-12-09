@@ -303,7 +303,8 @@ export const ismsApi = {
 
   getScope: () => get<ScopeDto>('/scope', 'Failed to load scope'),
   saveScope: (b: ScopeRequest) => put<ScopeDto>('/scope', b),
-  approveScope: () => post<ScopeDto>('/scope/approve'),
+  approveScope: (decision?: string, comment?: string) => post<ScopeDto>('/scope/approve', { decision: decision || null, comment: comment || null }),
+  downloadScopeDraft: () => download('/scope/document.docx', 'isms-scope-draft.docx'),
   listContextIssues: (kind?: string) => register<ContextIssueDto>('/context-issues', { kind }),
   createContextIssue: (b: ContextIssueRequest) => post<ContextIssueDto>('/context-issues', b),
   updateContextIssue: (id: number, b: ContextIssueRequest) => put<ContextIssueDto>(`/context-issues/${id}`, b),

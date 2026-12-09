@@ -64,18 +64,10 @@ open class IsmsContextService(
         return saved
     }
 
-    /** Approval needs a scope statement, records who approved and when, and files the scope document. */
+    /** Approval is the shared [IsmsScopeDocumentService.approve] call, so UI and MCP follow the same rules. */
     @Transactional
-    open fun approveScope(actor: String): IsmsScope {
-        val scope = scopeRepository.findAllOrdered().firstOrNull() ?: throw IsmsNotFoundException("Scope")
-        if (scope.scopeStatement.isNullOrBlank()) throw IsmsValidationException("A scope statement is required before approval")
-        scope.status = IsmsScopeStatus.APPROVED
-        scope.approvedBy = actor
-        scope.approvedAt = Instant.now()
-        scopeDocumentService.publish(scope, actor)
-        log.info("ISMS scope approved by {} (outcome=success)", IsmsInput.forLog(actor))
-        return scopeRepository.update(scope)
-    }
+    open fun approveScope(actor: String, decision: String? = null, comment: String? = null, channel: String = "UI"): IsmsScope =
+        scopeDocumentService.approve(actor, decision, comment, channel)
 
     // ---- Context issues ------------------------------------------------------------------
 

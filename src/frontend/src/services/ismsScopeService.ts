@@ -31,7 +31,14 @@ export type ScopeMetaRequest = Omit<ScopeMeta, 'updatedBy' | 'updatedAt'>;
 /** One free-text chapter with who last edited it. */
 export interface ScopeSection { key: SectionKey; body: string | null; updatedBy: string | null; updatedAt: string | null }
 
+/** One result of the readiness check; a BLOCKER stops approval. */
+export interface ScopeFinding { section: string; severity: 'BLOCKER' | 'WARNING'; message: string }
+
+/** Escaped HTML of the draft with the findings; the page sanitizes it again before display. */
+export interface ScopePreview { html: string; findings: ScopeFinding[]; approvable: boolean }
+
 export const ismsScopeApi = {
+  preview: () => get<ScopePreview>('/scope/preview'),
   getMeta: () => get<ScopeMeta>('/scope/meta'),
   saveMeta: (b: ScopeMetaRequest) => put<ScopeMeta>('/scope/meta', b),
   listSections: () => get<ScopeSection[]>('/scope/sections'),

@@ -184,3 +184,9 @@ export function groupByArea<T extends { area: string }>(rows: readonly T[]): Arr
   }
   return groups;
 }
+
+/** Counts blockers and warnings of a readiness check, for the status bar badge texts. */
+export const countFindings = (findings: Array<{ severity: 'BLOCKER' | 'WARNING' }>): { blockers: number; warnings: number } => ({
+  blockers: findings.filter((f) => f.severity === 'BLOCKER').length,
+  warnings: findings.filter((f) => f.severity === 'WARNING').length,
+});

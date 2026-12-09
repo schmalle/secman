@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { REGISTERS, SCOPE_TABS, SECTIONS, groupByArea, moveId, orderSlug } from './ismsScopeConfig.ts';
+import { REGISTERS, SCOPE_TABS, SECTIONS, countFindings, groupByArea, moveId, orderSlug } from './ismsScopeConfig.ts';
 
 test('every scope field explains itself', () => {
   for (const register of Object.values(REGISTERS)) {
@@ -46,4 +46,9 @@ test('only registers with a stored order offer moving', () => {
 test('groupByArea keeps the first appearance of each area', () => {
   const groups = groupByArea([{ area: 'Ops' }, { area: 'Dev' }, { area: 'Ops' }]);
   assert.deepEqual(groups.map((g) => [g.area, g.rows.length]), [['Ops', 2], ['Dev', 1]]);
+});
+
+test('findings are counted by severity', () => {
+  assert.deepEqual(countFindings([{ severity: 'BLOCKER' }, { severity: 'WARNING' }, { severity: 'WARNING' }]), { blockers: 1, warnings: 2 });
+  assert.deepEqual(countFindings([]), { blockers: 0, warnings: 0 });
 });

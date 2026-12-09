@@ -254,3 +254,20 @@ data class IsmsScopeRevisionDto(
         )
     }
 }
+
+/** How seriously a completeness finding counts: a BLOCKER stops approval, a WARNING does not. */
+enum class IsmsScopeFindingSeverity { BLOCKER, WARNING }
+
+/** One result of the scope document readiness check. */
+@Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
+data class IsmsScopeFinding(val section: String, val severity: IsmsScopeFindingSeverity, val message: String)
+
+/** The escaped HTML preview of the scope document with its readiness findings. */
+@Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
+data class IsmsScopePreview(val html: String, val findings: List<IsmsScopeFinding>, val approvable: Boolean)
+
+/** Optional decision text sent with an approval. */
+@Serdeable
+data class IsmsScopeApprovalRequest(val decision: String? = null, val comment: String? = null)
