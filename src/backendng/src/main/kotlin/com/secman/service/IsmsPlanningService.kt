@@ -52,8 +52,8 @@ open class IsmsPlanningService(
         val OPEN_TREATMENT = setOf(IsmsTreatmentStatus.PLANNED, IsmsTreatmentStatus.IN_PROGRESS)
 
         /** Compares a measured value to its target in the objective's direction; NO_DATA when nothing was measured. */
-        fun trackStatus(measured: BigDecimal?, target: BigDecimal, direction: IsmsObjectiveDirection): IsmsTrackStatus {
-            if (measured == null) return IsmsTrackStatus.NO_DATA
+        fun trackStatus(measured: BigDecimal?, target: BigDecimal?, direction: IsmsObjectiveDirection): IsmsTrackStatus {
+            if (measured == null || target == null) return IsmsTrackStatus.NO_DATA
             val met = when (direction) {
                 IsmsObjectiveDirection.AT_LEAST -> measured >= target
                 IsmsObjectiveDirection.AT_MOST -> measured <= target
@@ -158,7 +158,7 @@ open class IsmsPlanningService(
         objective.title = IsmsInput.required(request.title, "Title")
         objective.description = IsmsInput.optional(request.description, "Description", IsmsInput.LONG_TEXT)
         objective.metric = IsmsInput.optional(request.metric, "Metric")
-        objective.targetValue = IsmsInput.present(request.targetValue, "Target value")
+        objective.targetValue = request.targetValue
         objective.kpiSource = request.kpiSource ?: IsmsKpiSource.MANUAL
         objective.currentValue = if (objective.kpiSource == IsmsKpiSource.MANUAL) request.currentValue else null
         objective.unit = IsmsInput.optional(request.unit, "Unit", 40)

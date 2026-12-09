@@ -157,6 +157,9 @@ This is the **API-key** permission each tool is gated on. It is only half the ch
 | `NOTIFICATIONS_SEND` | `send_admin_summary`, `send_patch_notifications`, `send_exception_expiry_reminders`, `send_outdated_notifications`, `send_vulnerability_notifications`, `send_application_register_reminders`, `notify_new_accounts`, `send_github_repo_alerts`, `notify_risk_assessment_respondent` |
 | `TICKETS_SUBMIT` | `create_cyberdef_ticket`, `create_cyberdef_tickets`, `list_cyberdef_tickets`, `get_cyberdef_ticket`, `get_cyberdef_ticket_updates`, `set_cyberdef_ticket_status`, `add_cyberdef_ticket_comment` |
 | `TICKETS_RESPOND` | `list_my_security_tickets`, `get_my_security_ticket`, `update_my_security_ticket_status`, `add_cyberdef_ticket_comment` |
+| `ISMS_READ` | `get_isms_dashboard`, `get_isms_statement_of_applicability`, `list_isms_documents`, `list_isms_corrective_actions`, `list_isms_audits`, `get_isms_scope_document`, `preview_isms_scope_document` |
+| `ISMS_WRITE` | `update_isms_scope`, `upsert_isms_scope_item`, `delete_isms_scope_item`, `upsert_isms_context_issue`, `upsert_isms_interested_party`, `upsert_isms_responsibility`, `upsert_isms_objective`, `suggest_isms_scope_items` |
+| `ISMS_APPROVE` | `approve_isms_scope_document` |
 | *(unmapped)* | `application_register` — see [Two permission maps](#two-permission-maps) |
 
 `get_asset_most_vulnerabilities` and `get_overdue_assets` accept `VULNERABILITIES_READ` **or** `ASSETS_READ`.
@@ -549,6 +552,14 @@ Cyber Defence submits findings about AWS accounts; account owners answer. Workfl
 - "scoped" means the ticket's AWS account must be accessible to the delegated user (or the user is ADMIN/SECCHAMPION); anything else is `NOT_FOUND`.
 - The CYBERDEF/ADMIN check looks at the **delegated user's** roles; an admin API key alone does not pass it.
 - `dryRun` validates and resolves recipients without storing or mailing anything. `recipients` may only name addresses known to SecMan or on `secman.cyberdef.recipient-override.allowed-domains` (else `RECIPIENT_NOT_ALLOWED`). Error messages start with the stable code (`VERSION_CONFLICT: …`). Shell clients: `scripts/cyberdef/`.
+
+### ISMS scope document
+
+Permissions `ISMS_READ`, `ISMS_WRITE` and `ISMS_APPROVE` (delegation required; delegated `ISMS_MANAGER`, `SECCHAMPION` or `ADMIN` user). Reads:
+`get_isms_scope_document`, `preview_isms_scope_document` (plus the five existing ISMS read tools). Writes: `update_isms_scope`,
+`upsert_isms_scope_item`, `delete_isms_scope_item`, `upsert_isms_context_issue`, `upsert_isms_interested_party`, `upsert_isms_responsibility`,
+`upsert_isms_objective`, `suggest_isms_scope_items`. Approval: `approve_isms_scope_document` with `confirm: true`; it refuses while the completeness
+check has a blocker and keeps the two-person rule. Details in `docs/ISMS.md` ("Scope document", "MCP tools").
 
 ### Notifications and reports
 

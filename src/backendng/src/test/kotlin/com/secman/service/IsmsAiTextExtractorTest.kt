@@ -14,7 +14,7 @@ class IsmsAiTextExtractorTest {
 
     @Test
     fun `docx text is extracted`() {
-        val bytes = IsmsAiDocxWriter().render(control, "# Heading\nBody text here")
+        val bytes = IsmsDocxWriter().render(control, "# Heading\nBody text here")
         val text = IsmsAiTextExtractor.extract("a.docx", bytes, 10_000)
         assertThat(text).contains("Heading", "Body text here")
     }

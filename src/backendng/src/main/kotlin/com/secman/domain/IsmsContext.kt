@@ -82,8 +82,13 @@ class IsmsContextIssue(
     var impact: IsmsImpact = IsmsImpact.MEDIUM,
 
     @Column(columnDefinition = "TEXT")
-    var treatment: String? = null
-) : IsmsTimestamped()
+    var treatment: String? = null,
+
+    @Column(name = "sort_order", nullable = false)
+    override var sortOrder: Int = 0
+) : IsmsTimestamped(), IsmsOrdered {
+    override fun rowId(): Long? = id
+}
 
 /** An interested party and the requirements it places on the ISMS (clause 4.2). */
 @Entity
@@ -108,8 +113,13 @@ class IsmsInterestedParty(
     var addressedBy: String? = null,
 
     @Column(name = "in_scope", nullable = false)
-    var inScope: Boolean = true
-) : IsmsTimestamped()
+    var inScope: Boolean = true,
+
+    @Column(name = "sort_order", nullable = false)
+    override var sortOrder: Int = 0
+) : IsmsTimestamped(), IsmsOrdered {
+    override fun rowId(): Long? = id
+}
 
 /** A role with its ISMS responsibilities, assignee and deputy (clause 5.3). */
 @Entity
@@ -127,5 +137,10 @@ class IsmsResponsibility(
 
     var assignee: String? = null,
 
-    var deputy: String? = null
-) : IsmsTimestamped()
+    var deputy: String? = null,
+
+    @Column(name = "sort_order", nullable = false)
+    override var sortOrder: Int = 0
+) : IsmsTimestamped(), IsmsOrdered {
+    override fun rowId(): Long? = id
+}

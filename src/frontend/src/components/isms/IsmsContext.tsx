@@ -8,7 +8,7 @@ const IMPACTS: Impact[] = ['LOW', 'MEDIUM', 'HIGH'];
 const CATEGORIES: PartyCategory[] = ['CUSTOMER', 'REGULATOR', 'EMPLOYEE', 'SUPPLIER', 'SHAREHOLDER', 'PARTNER', 'OTHER'];
 
 /** Clause 4.3 scope card: edits the single scope record; saving makes a draft, approval needs a saved draft. */
-function ScopeEditor() {
+export function ScopeEditor() {
   const state = useLoad(() => ismsApi.getScope(), []);
   const [form, setForm] = useState<ScopeRequest>({ scopeStatement: '', boundaries: '', exclusions: '', version: '' });
   const [notice, setNotice] = useState<string | null>(null);
@@ -104,7 +104,7 @@ function IssueEditModal({ editing, set, error, busy, onSave, onClose }: {
 }
 
 /** Clause 4.1 card: internal and external issues with a kind filter. */
-function IssuesSection() {
+export function IssuesSection() {
   const [kind, setKind] = useState<'' | 'INTERNAL' | 'EXTERNAL'>('');
   const state = useLoad(() => ismsApi.listContextIssues(kind || undefined), [kind]);
   const blank: ContextIssueRequest = { kind: 'INTERNAL', title: '', description: '', impact: 'MEDIUM', treatment: '' };
@@ -199,7 +199,7 @@ function PartyEditModal({ editing, set, error, busy, onSave, onClose }: {
 }
 
 /** Clause 4.2 card: interested parties and their requirements. */
-function PartiesSection() {
+export function PartiesSection() {
   const state = useLoad(() => ismsApi.listInterestedParties(), []);
   const blank: InterestedPartyRequest = { name: '', category: 'CUSTOMER', requirements: '', addressedBy: '', inScope: true };
   const [editing, setEditing] = useState<PartyEdit | null>(null);

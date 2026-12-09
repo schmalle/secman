@@ -259,7 +259,7 @@ data class IsmsObjectiveDto(
     val title: String,
     val description: String?,
     val metric: String?,
-    val targetValue: BigDecimal,
+    val targetValue: BigDecimal?,
     val currentValue: BigDecimal?,
     val unit: String?,
     val direction: IsmsObjectiveDirection,

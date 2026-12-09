@@ -1,6 +1,8 @@
 package com.secman.service
 
+import com.secman.domain.IsmsOrdered
 import com.secman.exception.IsmsValidationException
+import io.micronaut.data.jpa.repository.JpaRepository
 import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.Sort
 
@@ -53,6 +55,12 @@ object IsmsInput {
         if (distinct.size > MAX_LINKS) throw IsmsValidationException("At most $MAX_LINKS $field are allowed")
         if (distinct.any { it <= 0 }) throw IsmsValidationException("$field contain an invalid id")
         return distinct
+    }
+
+    /** The position after the last row of an orderable register, so a new row lands at the end. */
+    fun <E : IsmsOrdered> nextOrder(repository: JpaRepository<E, Long>): Int {
+        val last = repository.findAll(Pageable.from(0, 1, Sort.of(Sort.Order.desc("sortOrder")))).content.firstOrNull()
+        return (last?.sortOrder ?: -1) + 1
     }
 
     /** Strips CR/LF so a user-supplied value cannot forge log lines (CLAUDE.md A03). */

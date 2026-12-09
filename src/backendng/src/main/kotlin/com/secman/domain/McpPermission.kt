@@ -111,7 +111,13 @@ enum class McpPermission {
     TICKETS_RESPOND,
 
     /** Read the ISMS workspace: dashboard, SoA, documents, audits, corrective actions. */
-    ISMS_READ;
+    ISMS_READ,
+
+    /** Change the ISMS scope document and its registers through MCP (never approves). */
+    ISMS_WRITE,
+
+    /** Approve the ISMS scope document through MCP; every approval still needs `confirm: true`. */
+    ISMS_APPROVE;
 
     /**
      * Get display name for UI
@@ -142,6 +148,8 @@ enum class McpPermission {
             TICKETS_SUBMIT -> "Submit Account Tickets"
             TICKETS_RESPOND -> "Respond to Account Tickets"
             ISMS_READ -> "Read ISMS"
+            ISMS_WRITE -> "Edit ISMS scope document"
+            ISMS_APPROVE -> "Approve ISMS scope document"
         }
     }
 
@@ -174,6 +182,8 @@ enum class McpPermission {
             TICKETS_SUBMIT -> "Create, track and close cyber-defence account tickets (CYBERDEF)"
             TICKETS_RESPOND -> "View and update the account tickets for your own accounts"
             ISMS_READ -> "View the ISMS dashboard, Statement of Applicability, documents, audits and corrective actions"
+            ISMS_WRITE -> "Edit the ISMS scope document, its registers, context, roles and objectives"
+            ISMS_APPROVE -> "Approve the ISMS scope document (same completeness and two-person rules as the UI)"
         }
     }
 

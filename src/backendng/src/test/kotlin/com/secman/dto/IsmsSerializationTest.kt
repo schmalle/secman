@@ -61,4 +61,27 @@ class IsmsSerializationTest {
 
         assertThat(json).contains("\"documentId\":null", "\"documentStatus\":null")
     }
+
+    @Test
+    fun `scope registers keep empty id lists and null links`() {
+        val process = IsmsProcessDto(1, "Operations", "Backup", null, null, true, 0, emptyList())
+        val exclusion = IsmsScopeExclusionDto(2, "Plant premises", "Operated by a landlord", 0, emptyList())
+        val reference = IsmsScopeReferenceDto(3, null, "ISO/IEC 27001:2022", null, null, 0)
+        val meta = IsmsScopeMetaDto.empty()
+
+        assertThat(mapper.writeValueAsString(process)).contains("\"objectiveIds\":[]", "\"purpose\":null", "\"owner\":null")
+        assertThat(mapper.writeValueAsString(exclusion)).contains("\"controlIds\":[]")
+        assertThat(mapper.writeValueAsString(reference)).contains("\"documentId\":null", "\"externalVersion\":null")
+        assertThat(mapper.writeValueAsString(meta)).contains("\"authors\":null", "\"classification\":\"INTERNAL\"")
+    }
+
+    @Test
+    fun `an objective with a pending target keeps the null`() {
+        val objective = IsmsObjectiveDto(
+            1, "Patch quickly", null, "Days to patch", null, null, null, com.secman.domain.IsmsObjectiveDirection.AT_MOST,
+            com.secman.domain.IsmsKpiSource.MANUAL, null, null, null, com.secman.domain.IsmsTrackStatus.NO_DATA, null, null
+        )
+
+        assertThat(mapper.writeValueAsString(objective)).contains("\"targetValue\":null", "\"trackStatus\":\"NO_DATA\"")
+    }
 }

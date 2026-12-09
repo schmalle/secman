@@ -176,7 +176,9 @@ interface IsmsRiskTreatmentRepository : JpaRepository<IsmsRiskTreatment, Long> {
 
 /** Persistence for objectives. */
 @Repository
-interface IsmsObjectiveRepository : JpaRepository<IsmsObjective, Long>
+interface IsmsObjectiveRepository : JpaRepository<IsmsObjective, Long> {
+    fun countByIdIn(ids: Collection<Long>): Long
+}
 
 /** Persistence for awareness activities. */
 @Repository

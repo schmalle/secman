@@ -74,7 +74,8 @@ class IsmsAuditPackageIntegrationTest : IsmsHttpTestBase("ap") {
             assertThat(names).containsExactly(
                 "Scope", "Context issues", "Interested parties", "Responsibilities", "Documents", "Statement of Applicability",
                 "Risk treatments", "Objectives", "Awareness", "Audits", "Audit findings", "Management reviews", "Corrective actions",
-                "Document AI reviews"
+                "Document AI reviews", "Processes", "Interfaces", "Exclusions", "Compliance obligations", "Scope references",
+                "Scope revisions"
             )
         }
 

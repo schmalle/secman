@@ -16,7 +16,7 @@ test('canSeeIsms follows the backend role list', () => {
 
 test('every sidebar entry belongs to the ISMS workspace and is unique', () => {
   const hrefs = ISMS_NAV.flatMap((g) => g.items.map((i) => i.href));
-  assert.equal(hrefs.length, 13);
+  assert.equal(hrefs.length, 14);
   assert.equal(new Set(hrefs).size, hrefs.length);
   for (const href of hrefs) assert.equal(workspaceForPath(href), 'isms', href);
 });

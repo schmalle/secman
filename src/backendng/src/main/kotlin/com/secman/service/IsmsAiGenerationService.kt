@@ -43,7 +43,7 @@ open class IsmsAiGenerationService(
     private val contextService: IsmsContextService,
     private val catalogue: IsmsAiCatalogue,
     private val client: IsmsAiChatClient,
-    private val writer: IsmsAiDocxWriter
+    private val writer: IsmsDocxWriter
 ) {
     private val log = LoggerFactory.getLogger(IsmsAiGenerationService::class.java)
 

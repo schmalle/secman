@@ -89,7 +89,7 @@ list or a typed email address; attendees hold several, comma separated.
 - `GET /scope` → `{ id, scopeStatement, boundaries, exclusions, version, status, approvedBy, approvedAt, updatedBy, updatedAt }`;
   status `MISSING` with null fields when nothing has been saved yet.
 - `PUT /scope` body `{ scopeStatement, boundaries, exclusions, version }` → saved scope; any change resets status to `DRAFT`.
-- `POST /scope/approve` → approved scope (400 when the scope statement is blank). Approval also files the
+- `POST /scope/approve` (optional body `{ decision, comment }`) → approved scope; 400 listing the open completeness blockers (see "Scope document"). Approval also files the
   scope as the controlled document `ISMS-REC-01`: it is created when missing and gets one DOCX version per
   approval. Whoever last saved the scope counts as the submitter, so the document is `APPROVED` when a
   different user approves and stays `IN_REVIEW` when the same user does both. A `RETIRED` `ISMS-REC-01`
@@ -263,6 +263,74 @@ Endpoints:
 
 - `GET /corrective-actions/export` → `.xlsx`
 
+## Scope document
+
+The clause 4.3 scope document is generated from registers, not typed into a file. The page
+**ISMS → Scope Document** (`/isms/scope-document`) has one tab per chapter; the download and the filed
+version of `ISMS-REC-01` are one secman-styled Word document (cover with the secman logo and a
+document-control table, running header, footer with page numbers, open items highlighted in yellow).
+It is not the requirement-export company template, and no customer name or logo is embedded: the
+organisation name is text from the cover details.
+
+### Registers and chapters
+
+| Chapter | Source |
+|---|---|
+| Cover | `scope/meta` (authors, owner unit, approving body, review cycle, classification, organisation and ISMS unit names), scope version, status |
+| 1 Introduction | section `PURPOSE` |
+| 2 References | `scope/references` plus an automatic Statement of Applicability row |
+| 3 Context | context issues (3.1) and interested parties (3.2) |
+| 4 Scope | scope statement and boundaries, `scope/entities`, `scope/processes`, `scope/system-categories`, section `PHYSICAL_SECURITY`, `scope/exclusions`, `scope/interfaces` |
+| 5 Roles | section `ORG_INTRO`, responsibilities, process owners generated from the process register |
+| 6 Objectives | objectives; an empty target prints `[target pending]` |
+| 7 Compliance | section `COMPLIANCE_INTRO`, `scope/compliance` |
+| 8 Applicability | section `SOA_NOTE`, counts and the not-applicable controls from the SoA |
+| 9 Review | section `REVIEW_INTRO`, `scope/review-triggers`, version history (`scope/revisions`) |
+
+`${org}` and `${unit}` in chapter texts are replaced by the cover names with literal string substitution;
+there is no template engine. Control characters are stripped. Legacy free-text exclusions stay and are printed as
+"Further exclusions, recorded as free text"; `POST /scope/exclusions/convert-legacy` ("Convert to rows" in the UI) turns
+each line into an exclusion row with the placeholder justification `[to be completed]`. Nothing is converted unasked.
+Context issues, interested parties, responsibilities and objectives keep their own endpoints and lifecycle.
+
+### API (`/api/isms/scope`, ADMIN/SECCHAMPION/ISMS_MANAGER)
+
+- `GET|PUT /meta`, `GET /sections`, `PUT /sections/{key}` (keys `PURPOSE`, `PHYSICAL_SECURITY`, `PROCESS_NOTE`, `SOA_NOTE`, `COMPLIANCE_INTRO`, `REVIEW_INTRO`, `ORG_INTRO`; unknown key 404).
+- `GET|POST /{register}`, `PUT|DELETE /{register}/{id}` for `processes`, `exclusions`, `interfaces`, `compliance`, `references`, `system-categories`, `entities`, `review-triggers`, `revisions` (at most 200 rows each; only manually entered revisions can be edited or deleted).
+- `PUT /order/{register}` body `{ ids }`: puts the named rows first. The plan said `/{register}/order`; the register comes second so the route cannot be confused with `/{register}/{id}`. Also accepts `context-issues`, `interested-parties`, `responsibilities`.
+- `GET /completeness` (findings), `GET /preview` (escaped HTML, findings, `approvable`), `GET /document.docx` (draft download marked "DRAFT - not approved", fixed file name, `nosniff`, logged with the actor), `GET /suggestions/assets`.
+- `POST /scope/approve` with optional `{ decision, comment }`.
+
+Every edit to the scope, the cover details, a chapter text, a register row or the order resets the scope to `DRAFT`, clears the
+approval and names the editor as the document's submitter. Existing context, party, responsibility and objective endpoints do
+not reset the draft (documented decision: they have their own lifecycle); reordering them through `/scope/order/...` does.
+
+### Completeness check and approval
+
+Deterministic, no AI. A **BLOCKER** refuses the approval (400 with the findings): empty scope statement, empty scope version,
+an exclusion without a justification (or with only the placeholder), and any open item `[to be completed]` in a chapter or on the cover.
+A **WARNING** does not: in-scope process without an owner, objective without a target, obligation still `TO_CONFIRM`, referenced document
+not `APPROVED`, not-applicable control without an exclusion (and the reverse), no process in scope, empty approving body, and mixed "Council"/"Committee" wording.
+
+Approval is one service call (`IsmsScopeDocumentService.approve`) used by the UI and the MCP tool. It checks the blockers, renders the
+approved document (including its own history row), files it as a new `ISMS-REC-01` version, writes an `APPROVAL` row in the revision
+history with the document version id, and logs actor, channel (`UI` or `MCP`) and outcome. The segregation of duties is unchanged:
+approving your own last edit leaves the document `IN_REVIEW`.
+
+### AI helpers
+
+Off unless `SECMAN_ISMS_AI_ENABLED`; they propose, never store. AI off gives 400; a CONFIDENTIAL or RESTRICTED cover classification
+is refused unless `SECMAN_ISMS_AI_ALLOW_CONFIDENTIAL`; an unusable answer gives a generic 502. The answer is untrusted JSON: parsed into explicit shapes,
+every string clamped and stripped of control characters, lists capped at 25, names already in the register dropped, and only known ids and enum
+values kept. Obligation applicability is never taken from the model (always `TO_CONFIRM`).
+
+- `POST /api/isms/ai/scope/sections/{key}/suggestions` (chapter draft from notes), `.../processes/suggestions`, `.../exclusions/suggestions`
+  (control references matched against the register), `.../compliance/suggestions`, `.../kpis/suggestions` (KPI wording for existing objectives); body `{ description }` where needed.
+- `POST /api/isms/ai/scope/review` reviews the newest filed version of `ISMS-REC-01` with the document review job (gap findings can become corrective actions).
+- Chapter 4.4 also has a **non-AI** suggestion: `GET /scope/suggestions/assets` aggregates the assets the caller may see (through `AssetFilterService`) by type and returns counts
+  and category proposals only, never an asset name, address or account number.
+- Importing an existing document is not implemented.
+
 ## Overdue notifications
 
 A daily job (`secman.isms.overdue-cron`, default `0 40 6 * * *`) counts overdue document reviews,
@@ -272,8 +340,10 @@ or counts, only a link to the ISMS dashboard.
 
 ## MCP tools
 
-Read-only, permission `ISMS_READ` (granted to delegated `ISMS_MANAGER` and `SECCHAMPION` users).
-Each tool also requires delegation and an `ADMIN`, `SECCHAMPION` or `ISMS_MANAGER` delegated user.
+Each tool requires delegation and an `ADMIN`, `SECCHAMPION` or `ISMS_MANAGER` delegated user. Three permissions, all granted to delegated
+`ISMS_MANAGER`, `SECCHAMPION` and `ADMIN` users and all of which must also be selected on the API key.
+
+`ISMS_READ`:
 
 | Tool | Returns |
 |---|---|
@@ -282,6 +352,21 @@ Each tool also requires delegation and an `ADMIN`, `SECCHAMPION` or `ISMS_MANAGE
 | `list_isms_documents` | document register, filters `status`, paged |
 | `list_isms_corrective_actions` | CAPA register, filters `status`, `kind`, paged |
 | `list_isms_audits` | audit programme, filter `status`, paged |
+| `get_isms_scope_document` | the scope, cover details, chapter texts, every register and the completeness findings |
+| `preview_isms_scope_document` | escaped HTML preview, findings, `approvable` |
+
+`ISMS_WRITE` (same services, limits and draft reset as the UI):
+
+| Tool | Does |
+|---|---|
+| `update_isms_scope` | partial update of scope fields, `meta` and chapter `sections` |
+| `upsert_isms_scope_item` / `delete_isms_scope_item` | one row of `process`, `exclusion`, `interface`, `compliance`, `reference`, `system_category`, `entity`, `review_trigger`, `revision` |
+| `upsert_isms_context_issue`, `upsert_isms_interested_party`, `upsert_isms_responsibility`, `upsert_isms_objective` | one row each |
+| `suggest_isms_scope_items` | AI proposals for `processes`, `exclusions` or `compliance`; stores nothing |
+
+`ISMS_APPROVE`: `approve_isms_scope_document` (`confirm: true` required, optional `decision` and `comment`). It calls the same approval
+service as the UI, so open blockers refuse it and the approver must differ from the last editor for the document to become `APPROVED`.
+Every write and approval logs actor, tool, target and outcome.
 
 ## Auditor export package
 

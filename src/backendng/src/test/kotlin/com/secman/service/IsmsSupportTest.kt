@@ -62,6 +62,8 @@ class IsmsSupportTest {
         assertThat(IsmsPlanningService.trackStatus(BigDecimal("90"), target, IsmsObjectiveDirection.AT_LEAST)).isEqualTo(IsmsTrackStatus.OFF_TRACK)
         assertThat(IsmsPlanningService.trackStatus(BigDecimal("90"), target, IsmsObjectiveDirection.AT_MOST)).isEqualTo(IsmsTrackStatus.ON_TRACK)
         assertThat(IsmsPlanningService.trackStatus(null, target, IsmsObjectiveDirection.AT_MOST)).isEqualTo(IsmsTrackStatus.NO_DATA)
+        // A pending target (scope document chapter 6) cannot be missed, so there is nothing to track yet.
+        assertThat(IsmsPlanningService.trackStatus(BigDecimal("90"), null, IsmsObjectiveDirection.AT_LEAST)).isEqualTo(IsmsTrackStatus.NO_DATA)
     }
 
     @Test
@@ -70,6 +72,20 @@ class IsmsSupportTest {
             assertThat(McpToolPermissions.LISTING[tool]).isEqualTo(setOf(McpPermission.ISMS_READ))
             assertThat(McpToolPermissions.CALLING[tool]).isEqualTo(setOf(McpPermission.ISMS_READ))
             assertThat(McpToolPermissions.allows(McpToolPermissions.CALLING, tool, setOf(McpPermission.VULNERABILITIES_READ))).isFalse()
+        }
+    }
+
+    @Test
+    fun `scope document write tools need ISMS_WRITE and the approval tool needs ISMS_APPROVE`() {
+        for (tool in McpToolPermissions.ISMS_WRITE_TOOLS) {
+            assertThat(McpToolPermissions.LISTING[tool]).isEqualTo(setOf(McpPermission.ISMS_WRITE))
+            assertThat(McpToolPermissions.CALLING[tool]).isEqualTo(setOf(McpPermission.ISMS_WRITE))
+            assertThat(McpToolPermissions.allows(McpToolPermissions.CALLING, tool, setOf(McpPermission.ISMS_READ, McpPermission.ISMS_APPROVE))).isFalse()
+        }
+        for (tool in McpToolPermissions.ISMS_APPROVE_TOOLS) {
+            assertThat(McpToolPermissions.LISTING[tool]).isEqualTo(setOf(McpPermission.ISMS_APPROVE))
+            assertThat(McpToolPermissions.CALLING[tool]).isEqualTo(setOf(McpPermission.ISMS_APPROVE))
+            assertThat(McpToolPermissions.allows(McpToolPermissions.CALLING, tool, setOf(McpPermission.ISMS_READ, McpPermission.ISMS_WRITE))).isFalse()
         }
     }
 
