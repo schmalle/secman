@@ -12,9 +12,11 @@ web_python="${SECMAN_WEB_TEST_PYTHON:-extensions/secman_web_check/.venv/bin/pyth
 for client in secman_ai_github secman_visual_check secman_web_check secman_source; do
     cmp docs/contracts/integration-run-v1.json "extensions/$client/tests/fixtures/integration-run-v1.json"
 done
+cmp docs/contracts/integration-direct-run-v1.json extensions/secman_web_check/tests/fixtures/integration-direct-run-v1.json
 ./gradlew :backendng:test \
     --tests '*IntegrationRunValidatorTest' \
     --tests '*IntegrationRunWriterTest' \
+    --tests '*IntegrationDirectRunIntegrationTest' \
     --tests '*IntegrationHealthNotifierTest' \
     --tests '*IntegrationHealthRepositoryTest' \
     --tests '*IntegrationRelaySnapshotTest' --console=plain

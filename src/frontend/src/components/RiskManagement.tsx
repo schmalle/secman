@@ -1,32 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { formatServerDate } from '../utils/dateUtils';
+import { blankRiskForm, EMAIL_OWNER, ownerLabel, riskFormFrom, riskPayload } from './riskForm';
+import type { RiskFormData, RiskSubject, StoredRisk } from './riskForm';
 
-interface Risk {
+interface Risk extends StoredRisk {
   id: number;
   name: string;
   description: string;
   likelihood: number;
   impact: number;
   riskLevel: number;
-  status?: string;
-  owner?: string;
-  severity?: string;
-  deadline?: string;
   createdAt: string;
   updatedAt: string;
-}
-
-interface RiskFormData {
-  name: string;
-  description: string;
-  likelihood: number;
-  impact: number;
-  status: string;
-  owner: string;
-  severity: string;
-  deadline: string;
-  asset_id: number;
 }
 
 const isFetchAbortedByNavigation = (err: unknown): boolean =>
@@ -38,23 +24,27 @@ const RiskManagement: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isAddingRisk, setIsAddingRisk] = useState(false);
   const [editingRisk, setEditingRisk] = useState<Risk | null>(null);
-  const [formData, setFormData] = useState<RiskFormData>({
-    name: '',
-    description: '',
-    likelihood: 1,
-    impact: 1,
-    status: 'OPEN',
-    owner: '',
-    severity: '',
-    deadline: '',
-    asset_id: 0,
-  });
+  const [formData, setFormData] = useState<RiskFormData>(blankRiskForm);
   const [assets, setAssets] = useState<any[]>([]);
+  const [applications, setApplications] = useState<{ id: number; name: string }[]>([]);
+  const [owners, setOwners] = useState<{ id: number; username: string }[]>([]);
 
   useEffect(() => {
     fetchRisks();
     fetchAssets();
+    fetchOptions('/api/applications', setApplications);
+    fetchOptions('/api/risks/owners', setOwners);
   }, []);
+
+  const fetchOptions = async (url: string, set: (options: any[]) => void) => {
+    try {
+      const response = await authenticatedGet(url);
+      if (response.ok) set(await response.json());
+      else setError(`Failed to load the selection lists: ${response.status}`);
+    } catch (err) {
+      if (!isFetchAbortedByNavigation(err)) setError('Failed to load the selection lists');
+    }
+  };
 
   const fetchAssets = async () => {
     try {
@@ -92,12 +82,7 @@ const RiskManagement: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const submitData = {
-        name: formData.name,
-        description: formData.description,
-        likelihood: Number(formData.likelihood),
-        impact: Number(formData.impact),
-      };
+      const submitData = riskPayload(formData);
       let response;
       if (editingRisk) {
         response = await authenticatedPut(`/api/risks/${editingRisk.id}`, submitData);
@@ -105,7 +90,8 @@ const RiskManagement: React.FC = () => {
         response = await authenticatedPost('/api/risks', submitData);
       }
       if (!response.ok) {
-        throw new Error(`Failed to save risk: ${response.status}`);
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || `Failed to save risk: ${response.status}`);
       }
       resetForm();
       await fetchRisks();
@@ -116,17 +102,7 @@ const RiskManagement: React.FC = () => {
 
   const handleEdit = (risk: Risk) => {
     setEditingRisk(risk);
-    setFormData({
-      name: risk.name,
-      description: risk.description,
-      likelihood: risk.likelihood,
-      impact: risk.impact,
-      status: risk.status || 'OPEN',
-      owner: risk.owner || '',
-      severity: risk.severity || '',
-      deadline: risk.deadline || '',
-      asset_id: 0, // Will need to be populated from asset data
-    });
+    setFormData(riskFormFrom(risk));
     setIsAddingRisk(true);
   };
 
@@ -145,7 +121,7 @@ const RiskManagement: React.FC = () => {
 
   const resetForm = () => {
     setEditingRisk(null);
-    setFormData({ name: '', description: '', likelihood: 1, impact: 1, status: 'OPEN', owner: '', severity: '', deadline: '', asset_id: 0 });
+    setFormData(blankRiskForm);
     setIsAddingRisk(false);
     setError(null);
   };
@@ -246,24 +222,42 @@ const RiskManagement: React.FC = () => {
                       required
                     />
                   </div>
-                  <div className="mb-3">
-                    <label htmlFor="asset_id" className="form-label">Asset *</label>
-                    <select
-                      name="asset_id"
-                      id="asset_id"
-                      className="form-control"
-                      value={formData.asset_id}
-                      onChange={e => setFormData({ ...formData, asset_id: Number(e.target.value) })}
-                      required
-                    >
-                      <option value={0}>Select Asset</option>
-                      {assets.map((asset) => (
-                        <option key={asset.id} value={asset.id}>
-                          {asset.name} ({asset.type})
-                        </option>
-                      ))}
+                  <div className="mb-3" title="What the risk concerns: one asset, one application, or the information security management system as a whole.">
+                    <label htmlFor="subject" className="form-label">Applies to *</label>
+                    <select id="subject" className="form-control" value={formData.subject}
+                      onChange={e => setFormData({ ...formData, subject: e.target.value as RiskSubject })}>
+                      <option value="ASSET">An asset from the asset register</option>
+                      <option value="APPLICATION">An application</option>
+                      <option value="ISMS">ISMS</option>
                     </select>
                   </div>
+                  {formData.subject === 'ASSET' && (
+                    <div className="mb-3">
+                      <label htmlFor="asset_id" className="form-label">Asset *</label>
+                      <select id="asset_id" className="form-control" required value={formData.assetId || ''}
+                        onChange={e => setFormData({ ...formData, assetId: Number(e.target.value) })}>
+                        <option value="">Select Asset</option>
+                        {editingRisk?.asset && !assets.some(a => a.id === editingRisk.asset!.id) && (
+                          <option value={editingRisk.asset.id}>{editingRisk.asset.name} (current)</option>
+                        )}
+                        {assets.map((asset) => (
+                          <option key={asset.id} value={asset.id}>{asset.name} ({asset.type})</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {formData.subject === 'APPLICATION' && (
+                    <div className="mb-3">
+                      <label htmlFor="application_id" className="form-label">Application *</label>
+                      <select id="application_id" className="form-control" required value={formData.applicationId || ''}
+                        onChange={e => setFormData({ ...formData, applicationId: Number(e.target.value) })}>
+                        <option value="">Select Application</option>
+                        {applications.map((application) => (
+                          <option key={application.id} value={application.id}>{application.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="mb-3">
                     <label htmlFor="status" className="form-label">Status</label>
                     <select
@@ -279,17 +273,24 @@ const RiskManagement: React.FC = () => {
                       <option value="CLOSED">Closed</option>
                     </select>
                   </div>
-                  <div className="mb-3">
+                  <div className="mb-3" title="Person responsible for mitigation: a SecMan user, or anyone else by email address.">
                     <label htmlFor="owner" className="form-label">Owner</label>
-                    <input
-                      type="text"
-                      name="owner"
-                      id="owner"
-                      className="form-control"
-                      value={formData.owner}
-                      onChange={e => setFormData({ ...formData, owner: e.target.value })}
-                      placeholder="Person responsible for mitigation"
-                    />
+                    <select id="owner" className="form-control" value={formData.owner}
+                      onChange={e => setFormData({ ...formData, owner: e.target.value })}>
+                      <option value="">Not assigned</option>
+                      <option value={EMAIL_OWNER}>Enter an email address...</option>
+                      {editingRisk?.owner && !owners.some(o => o.id === editingRisk.owner!.id) && (
+                        <option value={editingRisk.owner.id}>{editingRisk.owner.username}</option>
+                      )}
+                      {owners.map((owner) => (
+                        <option key={owner.id} value={owner.id}>{owner.username}</option>
+                      ))}
+                    </select>
+                    {formData.owner === EMAIL_OWNER && (
+                      <input id="ownerEmail" type="email" className="form-control mt-2" required maxLength={255}
+                        aria-label="Owner email" placeholder="name@example.com" value={formData.ownerEmail}
+                        onChange={e => setFormData({ ...formData, ownerEmail: e.target.value })} />
+                    )}
                   </div>
                   <div className="mb-3">
                     <label htmlFor="severity" className="form-label">Severity</label>
@@ -342,6 +343,7 @@ const RiskManagement: React.FC = () => {
                   <thead>
                     <tr>
                       <th>Name</th>
+                      <th>Applies to</th>
                       <th>Description</th>
                       <th>Likelihood</th>
                       <th>Impact</th>
@@ -356,7 +358,7 @@ const RiskManagement: React.FC = () => {
                   <tbody>
                     {risks.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="text-center">
+                        <td colSpan={11} className="text-center">
                           No risks found. Click "Add New Risk" to create one.
                         </td>
                       </tr>
@@ -364,12 +366,13 @@ const RiskManagement: React.FC = () => {
                       risks.map(risk => (
                         <tr key={risk.id}>
                           <td>{risk.name}</td>
+                          <td>{risk.subjectName}</td>
                           <td>{risk.description}</td>
                           <td>{risk.likelihood}</td>
                           <td>{risk.impact}</td>
                           <td>{['Low','Medium','High','Very High'][risk.riskLevel-1] || risk.riskLevel}</td>
                           <td><span className={`badge ${risk.status === 'OPEN' ? 'bg-danger' : risk.status === 'IN_PROGRESS' ? 'bg-warning' : risk.status === 'MITIGATED' ? 'bg-success' : 'bg-secondary'}`}>{risk.status || 'OPEN'}</span></td>
-                          <td>{risk.owner || '-'}</td>
+                          <td>{ownerLabel(risk)}</td>
                           <td>{risk.severity || '-'}</td>
                           <td>{formatServerDate(risk.deadline, undefined, '-')}</td>
                           <td>

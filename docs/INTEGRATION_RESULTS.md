@@ -142,12 +142,146 @@ Disable a scanner to stop ingestion without deleting history. A rejected v1
 request never falls back to a legacy write path. Do not delete integration
 tables as a rollback shortcut; their foreign keys intentionally retain history.
 
+## Direct import (no scanner registration)
+
+`POST /api/integrations/v1/direct-runs` (`ADMIN` or `VULN`) lets the web checker
+push a result without an administrator registering a scanner or binding a subject.
+It reuses `IntegrationRunValidator.validate` and `IntegrationRunWriter.apply`, so
+size limits, run keys, lifecycle and the vulnerability projection are identical to
+`POST /runs`. The canonical request fixture is `docs/contracts/integration-direct-run-v1.json`
+(`extensions/secman_web_check` keeps an exact copy; `scripts/check-integration-contract.sh --run`
+compares them).
+
+Request body: the `POST /runs` fields minus `scannerId`/`subjectId`, plus
+
+| Field | Rule |
+|---|---|
+| `mode` | `security`, `security-extended`, `visual` or `pqc` (closed list, else 400) |
+| `targetUrl` | absolute `http`/`https` URL, host present, no userinfo, query or fragment, at most 2048 characters |
+| `awsAccountNumber` | `null` or 9-12 digits; narrows asset matching to `cloudAccountId` |
+| `runKey`, `status`, `completeCoverage`, `startedAt`, `completedAt`, `metadataJson`, `findings`, `inventory` | exactly as in `POST /runs` |
+| `pqc` | optional, see [Post-quantum TLS readiness](#post-quantum-tls-readiness) |
+
+Response 200: `{ runId, scannerId, subjectId, assetId, assetCreated, status, accepted, resolved, replayed }`.
+`assetCreated` is true only when this call created the asset. Errors keep generic
+bodies: 400 invalid body (including `pqc` on a `visual` run), 403 wrong role or
+disabled scanner, 404 no accessible asset for a non-ADMIN caller, 409 more than one
+accessible asset matches, a stale or simultaneous snapshot, or a `runKey` reused with
+different content.
+
+Server algorithm:
+
+1. Validate `mode`, `targetUrl`, `awsAccountNumber` and the whole run (evidence is
+   decoded once, before anything is created).
+2. Find or create the **system scanner** for the mode, identified by the unique
+   `integration_scanner.system_key`:
+
+   | mode | `system_key` | source |
+   |---|---|---|
+   | `security` | `web-check-direct:security` | `WEB_SECURITY` |
+   | `security-extended` | `web-check-direct:security-extended` | `WEB_SECURITY` |
+   | `visual` | `web-check-direct:visual` | `VISUAL` |
+   | `pqc` | `web-check-direct:pqc` | `WEB_SECURITY` |
+
+   Name `secman-web-check direct (<mode>)`, `staleAfterHours` 24, enabled.
+   `serviceUserId` is the provisioning caller and is metadata only. Separate scanners
+   isolate lifecycles: a complete `pqc` run never resolves baseline `security`
+   findings. A creation race is resolved by the unique key.
+3. Resolve the asset: lower-cased host of `targetUrl`; candidates are assets whose
+   `name` equals it (case-insensitive collation, at most 50) and, when
+   `awsAccountNumber` is set, whose `cloudAccountId` equals it. Only candidates
+   passing `AssetFilterService.canAccessAsset` count. Exactly one is used; more than
+   one is 409; none creates the asset for `ADMIN` (type `SERVER`, owner `CLI-IMPORT` as
+   in `POST /api/vulnerabilities/cli-add`, `uri = targetUrl`, `cloudAccountId =
+   awsAccountNumber`, `manualCreator` = caller) and is 404 for `VULN`, which reveals
+   nothing about assets outside the caller's scope. A creator gets no access from
+   `manualCreator`; a `VULN` user later needs a workgroup, account or domain grant.
+4. Find or create the `(scanner, asset)` subject.
+5. Validate with the real IDs and apply. The writer's direct branch requires `ADMIN`
+   or `VULN`, an **enabled** system scanner, and `canAccessAsset` on the subject's asset.
+
+Lifecycle consequences:
+
+- The system scanners appear in **Scanner settings**. An administrator can disable one;
+  direct runs for that mode then return 403 until it is re-enabled. History is kept.
+- `POST /runs` rejects system scanners with 403 (logged), so the provisioning user
+  cannot bypass the role check there. Conversely, direct runs never write to a
+  registered scanner.
+- The provisioning user cannot be deleted while a system scanner references it
+  (`service_user_id` foreign key); this is the existing scanner behaviour.
+- The 24-hour stale rule and the `INTEGRATION_STALE` notification apply to system
+  scanners like any other scanner.
+- Auto-created assets are ordinary assets. Their integration subject keeps the
+  existing asset-deletion limits: only bulk deletion clears integration rows today.
+- Audit log lines carry actor, mode, target host and outcome (including asset creation
+  and denials); CR/LF is stripped from caller strings, and tokens or bodies are never logged.
+
+## Post-quantum TLS readiness
+
+A `WEB_SECURITY` run (via `POST /runs` or `/direct-runs`) may carry one optional
+additive `pqc` object. It is rejected with 400 for any other scanner source and is
+ignored when the run status is `FAILED` or `SKIPPED`. Existing clients that omit it
+are unaffected (the field is also left out of the replay digest when absent, so old
+run keys keep replaying).
+
+| Field | Rule |
+|---|---|
+| `endpoint` | absolute `https` URL, no userinfo/query/fragment, at most 2048; stored as lower-cased host plus port (default 443) |
+| `status` | `PQ_PREFERRED`, `PQ_SUPPORTED`, `CLASSICAL_ONLY`, `NO_TLS13`, `INCONCLUSIVE` |
+| `ip` | `null` or an IPv4/IPv6 literal (parsed, never resolved), at most 45 |
+| `pqGroup`, `preferredGroup` | `null` or `^[A-Za-z0-9_]{1,64}$` |
+| `certificateKey`, `certificateSignature` | `null`, at most 100 characters, no control characters |
+| `reason` | `null`, at most 500 characters; CR/LF and control characters are stripped on store |
+| `tls13`, `draftKyber`, `certificateQuantumVulnerable` | nullable booleans |
+
+Status meaning:
+
+- `PQ_PREFERRED` - server selects a hybrid ML-KEM group even when classical groups are offered.
+- `PQ_SUPPORTED` - server accepts hybrid ML-KEM when it is the only offer but prefers classical.
+- `CLASSICAL_ONLY` - TLS 1.3 without hybrid ML-KEM ("harvest now, decrypt later" exposure).
+- `NO_TLS13` - TLS 1.3 not offered, so no standard PQ key exchange is possible.
+- `INCONCLUSIVE` - probe could not decide; never treated as proof either way.
+
+Storage: table `pqc_observation` (V314), the latest observation per
+`(asset_id, host, port)` (unique `uk_pqc_observation_endpoint`; foreign keys to asset,
+scanner and the last run). A run overwrites a row only when its `completedAt` is newer
+than the stored `observed_at`, because two direct modes can report the same endpoint;
+`first_seen_at` is kept from creation. The table stores observations, not findings:
+the extension still reports a `WEB-TLS-PQC-*` finding for non-ready endpoints, which
+follows the normal finding lifecycle. Absence never deletes an observation.
+
+Reads (`ADMIN`, `VULN`, `SECCHAMPION`), stored-record authorization like run history,
+filtered and paged in the query (ADMIN/SECCHAMPION are global):
+
+- `GET /api/pqc/summary` returns `{ total, byStatus{all five statuses}, quantumVulnerableCertificates, lastObservedAt }`.
+- `GET /api/pqc/observations?page=0&size=50&status=&search=` returns
+  `{ content[], page, size, totalElements, totalPages }`. `size` is 1-100, `page` at
+  least 0, `status` one of the five values, `search` at most 200 characters and a
+  case-insensitive substring of host or asset name (bound parameter, `%`, `_` and the
+  escape character are escaped). Violations are 400. Order: `NO_TLS13`, `CLASSICAL_ONLY`,
+  `INCONCLUSIVE`, `PQ_SUPPORTED`, `PQ_PREFERRED`, then host and port.
+
+Asset deletion removes the asset's `pqc_observation` rows: bulk deletion clears the
+table with the other integration rows and `AssetCascadeDeleteService` removes the rows
+of the deleted asset. Rows of other assets are untouched.
+
+How the extension feeds it: `secman_web_check --push-to-secman` (security,
+security-extended, visual) and its PQC mode call `POST /direct-runs` with the matching
+`mode`; the PQC mode sends the `pqc` block of each probed endpoint.
+
+Rollout: V314 adds the nullable unique `integration_scanner.system_key` and the new
+table; both are additive. Deploy the backend first, then the extension and the
+frontend. Rollback: older code ignores the new column and table. Do not drop the
+tables or the column as a rollback shortcut; their foreign keys retain history, and
+dropping `pqc_observation` discards the readiness baseline.
+
 ## Security properties
 
 - All reads are scoped through `IntegrationAccessService` and
   `AssetFilterService`.
 - Only the assigned service user can submit a subject run, and it must retain
-  asset access.
+  asset access. System scanners accept submissions only through `/direct-runs`
+  (`ADMIN`/`VULN` with asset access), never through `/runs`.
 - Evidence is decoded, bounded, validated, and re-encoded before storage.
 - Inventory URLs must be credential-free HTTP(S) URLs without queries or fragments;
   raw response bodies and raw header values are never stored in inventory evidence.

@@ -10,6 +10,10 @@ interface RiskRepository : JpaRepository<Risk, Long> {
     
     fun findByAssetId(assetId: Long): List<Risk>
 
+    // Explicit: a derived query would pick up Risk's computed `applicationId`, which is not mapped.
+    @Query("SELECT COUNT(r) > 0 FROM Risk r WHERE r.application.id = :applicationId")
+    fun existsByApplicationId(applicationId: Long): Boolean
+
     fun findByStatus(status: String): List<Risk>
 
     @Query("SELECT r FROM Risk r WHERE r.asset.id = :assetId AND r.status = :status")

@@ -18,7 +18,7 @@ class ApplicationRegisterServiceTest {
 
     private val repository: ApplicationRegisterRepository = mockk()
     private val assetRepository: AssetRepository = mockk()
-    private val service = ApplicationRegisterService(repository, assetRepository)
+    private val service = ApplicationRegisterService(repository, assetRepository, io.mockk.mockk(relaxed = true))
 
     @Test
     fun `create allocates car id and trims required strings before saving`() {

@@ -55,6 +55,32 @@ open class AssetCascadeDeleteService(
     }
 
     /**
+     * Removes one asset's integration data in FK order: attachments, web inventory, PQC observations,
+     * findings, runs, then subjects. Scanner configuration (integration_scanner) is left untouched.
+     */
+    private fun deleteIntegrationRowsForAsset(assetId: Long) {
+        val steps = listOf(
+            "DELETE FROM integration_attachment WHERE finding_id IN (SELECT f.id FROM integration_finding f " +
+                "JOIN integration_subject s ON s.id = f.subject_id WHERE s.asset_id = :assetId) " +
+                "OR run_id IN (SELECT r.id FROM integration_run r " +
+                "JOIN integration_subject s ON s.id = r.subject_id WHERE s.asset_id = :assetId)",
+            "DELETE FROM web_exposure WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM web_component WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM pqc_observation WHERE asset_id = :assetId",
+            "DELETE FROM integration_finding WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM integration_run WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
+            "DELETE FROM integration_subject WHERE asset_id = :assetId"
+        )
+        val counts = steps.map { sql ->
+            entityManager.createNativeQuery(sql).setParameter("assetId", assetId).executeUpdate()
+        }
+        log.info(
+            "Deleted integration rows for asset {}: attachments={}, exposures={}, components={}, pqc={}, findings={}, runs={}, subjects={}",
+            assetId, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6]
+        )
+    }
+
+    /**
      * Exception for asset not found
      */
     class AssetNotFoundException(assetId: Long) : RuntimeException("Asset with ID $assetId not found")
@@ -183,6 +209,9 @@ open class AssetCascadeDeleteService(
                 vulnerabilityRepository.deleteAllStoredByAssetId(assetId)
                 log.info("Deleted ${vulnIds.size} vulnerabilities for asset $assetId")
             }
+
+            // 3c2: Integration results, PQC observations and subject bindings reference the asset.
+            deleteIntegrationRowsForAsset(assetId)
 
             // 3d: Clear workgroup associations (ManyToMany join table must be cleared before asset deletion)
             // This removes entries from asset_workgroups join table to prevent FK constraint violations

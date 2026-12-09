@@ -118,6 +118,22 @@ interface AssetRepository : JpaRepository<Asset, Long> {
     )
     fun findWorkgroupIdsByAssetIds(assetIds: List<Long>): List<Array<Any>>
 
+    /**
+     * Asset counts by type for a caller-chunked id set (JPQL, so each row is a two-element Object[]
+     * of [type, count]). The ids come from AssetFilterService, so this only aggregates what the
+     * caller may already see.
+     */
+    @io.micronaut.data.annotation.Query("SELECT a.type, COUNT(a) FROM Asset a WHERE a.id IN (:assetIds) GROUP BY a.type")
+    fun countByTypeForIds(assetIds: List<Long>): List<Array<Any>>
+
+    /** Distinct cloud account ids of a caller-chunked id set; only their number leaves the service. */
+    @io.micronaut.data.annotation.Query("SELECT DISTINCT a.cloudAccountId FROM Asset a WHERE a.id IN (:assetIds) AND a.cloudAccountId IS NOT NULL AND TRIM(a.cloudAccountId) <> ''")
+    fun findDistinctCloudAccountsForIds(assetIds: List<Long>): List<String>
+
+    /** Distinct AD domains of a caller-chunked id set; only their number leaves the service. */
+    @io.micronaut.data.annotation.Query("SELECT DISTINCT a.adDomain FROM Asset a WHERE a.id IN (:assetIds) AND a.adDomain IS NOT NULL AND TRIM(a.adDomain) <> ''")
+    fun findDistinctAdDomainsForIds(assetIds: List<Long>): List<String>
+
     /** Whole-account notification recipients; a single asset grant is insufficient. */
     @io.micronaut.data.annotation.Query("""
         SELECT DISTINCT u.email

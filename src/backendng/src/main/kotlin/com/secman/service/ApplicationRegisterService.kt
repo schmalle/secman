@@ -6,13 +6,15 @@ import com.secman.dto.ApplicationRegisterRequest
 import com.secman.dto.ApplicationRegisterSummary
 import com.secman.repository.ApplicationRegisterRepository
 import com.secman.repository.AssetRepository
+import com.secman.repository.RiskRepository
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
 
 @Singleton
 open class ApplicationRegisterService(
     private val repository: ApplicationRegisterRepository,
-    private val assetRepository: AssetRepository
+    private val assetRepository: AssetRepository,
+    private val riskRepository: RiskRepository
 ) {
 
     @Transactional
@@ -59,6 +61,7 @@ open class ApplicationRegisterService(
         if (!repository.existsById(id)) {
             throw NoSuchElementException("Application not found")
         }
+        check(!riskRepository.existsByApplicationId(id)) { "Risks are recorded for this application. Reassign or delete them first." }
         repository.deleteById(id)
     }
 

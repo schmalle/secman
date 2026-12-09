@@ -38,10 +38,11 @@ interface Workgroup {
 const ROLE_LABELS: Record<string, string> = {
     BETA: 'BETA — optional beta features; existing access limits apply',
     CYBERDEF: 'CYBERDEF — cyber defence: submits and tracks account tickets; no asset access of its own',
+    ISMS_MANAGER: 'ISMS_MANAGER — ISMS manager: edits the ISMS workspace',
 };
 const roleLabel = (role: string): string => ROLE_LABELS[role] ?? role;
 
-const AVAILABLE_ROLES = ['USER', 'ADMIN', 'VULN', 'RISK', 'REQ', 'REQADMIN', 'SECCHAMPION', 'RELEASE_MANAGER', 'REPORT', 'BETA', 'CYBERDEF', 'DPMANAGER'];
+const AVAILABLE_ROLES = ['USER', 'ADMIN', 'VULN', 'RISK', 'REQ', 'REQADMIN', 'SECCHAMPION', 'RELEASE_MANAGER', 'REPORT', 'BETA', 'CYBERDEF', 'DPMANAGER', 'ISMS_MANAGER'];
 
 const UserManagement = () => {
     const [isAdmin, setIsAdmin] = useState(false);

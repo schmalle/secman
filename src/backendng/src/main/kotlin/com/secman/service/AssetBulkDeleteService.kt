@@ -86,6 +86,7 @@ open class AssetBulkDeleteService(
             listOf(
                 "DELETE FROM integration_attachment",
                 "DELETE FROM web_exposure",
+                "DELETE FROM pqc_observation",
                 "DELETE FROM web_component",
                 "DELETE FROM integration_finding",
                 "DELETE FROM integration_run",

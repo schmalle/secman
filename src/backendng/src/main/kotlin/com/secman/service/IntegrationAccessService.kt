@@ -7,6 +7,9 @@ import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Singleton
 
+/** Removes CR/LF and other control characters from a caller-controlled value before it reaches a log line. */
+fun logSafe(value: String?, max: Int = 255): String = (value ?: "").filterNot { it.isISOControl() }.take(max)
+
 @Singleton
 class IntegrationAccessService(private val assets: AssetFilterService, private val users: UserRepository) {
     private val log = org.slf4j.LoggerFactory.getLogger(IntegrationAccessService::class.java)
@@ -23,8 +26,16 @@ class IntegrationAccessService(private val assets: AssetFilterService, private v
     fun assetIds(auth: Authentication): Set<Long> = assets.getAuthorizedAssetIds(auth)
     fun requireWriter(scanner: IntegrationScanner, auth: Authentication) {
         val user = users.findByUsername(auth.name).orElse(null)
-        if (!scanner.enabled || user?.id != scanner.serviceUserId) {
+        // System scanners accept submissions only through the role-checked direct-run endpoint.
+        if (scanner.systemKey != null || !scanner.enabled || user?.id != scanner.serviceUserId) {
             log.warn("Integration submission denied: actorId={} scannerId={} outcome=denied", user?.id, scanner.id)
+            throw HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
+        }
+    }
+    /** Direct runs: any ADMIN or VULN caller may write to an enabled system scanner; asset access is checked separately. */
+    fun requireDirectWriter(scanner: IntegrationScanner, auth: Authentication) {
+        if (scanner.systemKey == null || !scanner.enabled || ("ADMIN" !in auth.roles && "VULN" !in auth.roles)) {
+            log.warn("Direct integration submission denied: actor={} scannerId={} outcome=denied", logSafe(auth.name), scanner.id)
             throw HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
         }
     }

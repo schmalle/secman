@@ -37,6 +37,14 @@ interface UserRepository : JpaRepository<User, Long> {
     fun findAuthStatusRows(username: String): List<Array<Any?>>
 
     /** Username/email pairs for pickers, without hydrating users or their role collections. */
+    /** People who can be named as an owner: enabled, not a service account. */
+    @Query("SELECT u.username FROM User u WHERE u.enabled = true AND u.serviceAccount = false ORDER BY LOWER(u.username)")
+    fun findAssignableUsernames(): List<String>
+
+    /** `[id, username]` of the same people, for owner references that need the id. */
+    @Query("SELECT u.id, u.username FROM User u WHERE u.enabled = true AND u.serviceAccount = false ORDER BY LOWER(u.username)")
+    fun findAssignableUsers(): List<Array<Any>>
+
     @Query("SELECT u.username, u.email FROM User u ORDER BY LOWER(u.username)")
     fun findUsernameEmailPairs(): List<Array<Any?>>
 

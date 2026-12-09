@@ -18,7 +18,8 @@ open class IntegrationController(
     private val admin: IntegrationAdminService,
     private val reads: IntegrationReadService,
     private val scans: IntegrationScanService,
-    private val health: IntegrationHealthNotifier
+    private val health: IntegrationHealthNotifier,
+    private val direct: IntegrationDirectRunService
 ) {
     @Get("/scanners")
     open fun scanners(authentication: Authentication) = reads.scanners(authentication)
@@ -52,6 +53,14 @@ open class IntegrationController(
     @Post("/runs")
     open fun submit(@Body request: IntegrationRunRequest, authentication: Authentication) =
         scans.submit(request, authentication).also(health::completed)
+
+    /** Direct web-check import; role-gated here, asset access enforced in the service. */
+    @Post("/direct-runs")
+    @Secured("ADMIN", "VULN")
+    open fun submitDirect(@Body request: DirectIntegrationRunRequest, authentication: Authentication) =
+        direct.submit(request, authentication).also {
+            health.completed(IntegrationRunAck(it.runId, it.scannerId, it.subjectId, it.status, it.accepted, it.resolved, it.replayed))
+        }
 
     @Get("/summary")
     open fun summary(authentication: Authentication) = reads.summary(authentication)

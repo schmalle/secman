@@ -103,4 +103,50 @@ class IntegrationRunValidatorTest {
                 .isInstanceOf(io.micronaut.http.exceptions.HttpStatusException::class.java)
         }
     }
+
+    private fun pqc() = PqcObservationInput("https://Example.COM/", "CLASSICAL_ONLY", "203.0.113.10", true, null, "x25519", false,
+        "hybrid ML-KEM groups rejected", "RSA-2048", "sha256WithRSAEncryption", true)
+
+    @Test
+    fun `accepts a valid pqc block and normalizes the endpoint key`() {
+        assertThat(validator.validate(request().copy(pqc = pqc()), time).request.pqc).isNotNull()
+        assertThat(IntegrationRunValidator.pqcEndpointOrNull("https://Example.COM/")).isEqualTo("example.com" to 443)
+        assertThat(IntegrationRunValidator.pqcEndpointOrNull("https://example.com:8443/x")).isEqualTo("example.com" to 8443)
+        assertThat(validator.validate(request().copy(pqc = pqc().copy(ip = "2001:db8::1")), time)).isNotNull()
+    }
+
+    @Test
+    fun `rejects invalid pqc blocks`() {
+        val invalid = listOf(
+            pqc().copy(endpoint = "http://example.com/"), pqc().copy(endpoint = "https://u:p@example.com/"),
+            pqc().copy(endpoint = "https://example.com/?q=1"), pqc().copy(endpoint = "https://example.com/#f"),
+            pqc().copy(endpoint = "https://example.com/" + "a".repeat(2048)), pqc().copy(endpoint = "/relative"),
+            pqc().copy(status = "pq_preferred"), pqc().copy(ip = "example.com"), pqc().copy(ip = "999.1.1.1"),
+            pqc().copy(ip = "1.2.3.4%eth0"), pqc().copy(pqGroup = "x25519-mlkem"), pqc().copy(preferredGroup = "a".repeat(65)),
+            pqc().copy(certificateKey = "RSA\n2048"), pqc().copy(certificateSignature = "a".repeat(101)),
+            pqc().copy(reason = "a".repeat(501))
+        )
+        invalid.forEach { pqc ->
+            assertThatThrownBy { validator.validate(request().copy(pqc = pqc), time) }
+                .isInstanceOf(io.micronaut.http.exceptions.HttpStatusException::class.java)
+        }
+    }
+
+    @Test
+    fun `pqc is absent from the digest input so existing run keys keep replaying`() {
+        val mapper = ObjectMapper().findAndRegisterModules()
+        assertThat(mapper.writeValueAsString(request())).doesNotContain("pqc")
+        assertThat(validator.digest(request())).isNotEqualTo(validator.digest(request().copy(pqc = pqc())))
+    }
+
+    @Test
+    fun `direct contract deserializes and validates as a run`() {
+        val mapper = ObjectMapper().findAndRegisterModules().registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
+        val fixture = java.nio.file.Path.of("../../docs/contracts/integration-direct-run-v1.json")
+        val body = mapper.readValue(java.nio.file.Files.readString(fixture), DirectIntegrationRunRequest::class.java)
+        assertThat(com.secman.service.IntegrationDirectRunService.MODES).containsKey(body.mode)
+        val run = IntegrationRunRequest(1, 1, body.runKey, body.status, body.completeCoverage, body.startedAt,
+            body.completedAt, body.metadataJson, body.findings, body.inventory, body.pqc)
+        assertThat(validator.validate(run, body.completedAt.plusSeconds(60)).request.pqc?.status).isEqualTo("CLASSICAL_ONLY")
+    }
 }

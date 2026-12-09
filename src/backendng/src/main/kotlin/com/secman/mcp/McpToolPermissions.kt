@@ -24,6 +24,26 @@ import com.secman.domain.McpPermission.*
  */
 object McpToolPermissions {
 
+    /**
+     * Read-only ISMS tools. Both maps spell the names out so the OWASP gate can see each
+     * registration; IsmsSupportTest fails if either map stops matching this list.
+     */
+    val ISMS_TOOLS = listOf(
+        "get_isms_dashboard", "get_isms_statement_of_applicability",
+        "list_isms_documents", "list_isms_corrective_actions", "list_isms_audits",
+        "get_isms_scope_document", "preview_isms_scope_document",
+    )
+
+    /** ISMS scope document tools that change data; they need ISMS_WRITE and never approve. */
+    val ISMS_WRITE_TOOLS = listOf(
+        "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
+        "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+        "suggest_isms_scope_items",
+    )
+
+    /** The one approval tool, behind its own permission. */
+    val ISMS_APPROVE_TOOLS = listOf("approve_isms_scope_document")
+
     private fun table(vararg groups: Pair<Set<McpPermission>, List<String>>): Map<String, Set<McpPermission>> =
         groups.flatMap { (permissions, tools) -> tools.map { it to permissions } }.toMap()
 
@@ -143,6 +163,17 @@ object McpToolPermissions {
             "list_my_security_tickets", "get_my_security_ticket", "update_my_security_ticket_status",
         ),
         setOf(TICKETS_SUBMIT, TICKETS_RESPOND) to listOf("add_cyberdef_ticket_comment"),
+        setOf(ISMS_READ) to listOf(
+            "get_isms_dashboard", "get_isms_statement_of_applicability",
+            "list_isms_documents", "list_isms_corrective_actions", "list_isms_audits",
+            "get_isms_scope_document", "preview_isms_scope_document",
+        ),
+        setOf(ISMS_WRITE) to listOf(
+            "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
+            "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+            "suggest_isms_scope_items",
+        ),
+        setOf(ISMS_APPROVE) to listOf("approve_isms_scope_document"),
     )
 
     /**
@@ -282,6 +313,18 @@ object McpToolPermissions {
                 "list_my_security_tickets", "get_my_security_ticket", "update_my_security_ticket_status",
             ),
             setOf(TICKETS_SUBMIT, TICKETS_RESPOND) to listOf("add_cyberdef_ticket_comment"),
+            // ISMS reads; ADMIN/SECCHAMPION/ISMS_MANAGER is re-checked in each execute().
+            setOf(ISMS_READ) to listOf(
+                "get_isms_dashboard", "get_isms_statement_of_applicability",
+                "list_isms_documents", "list_isms_corrective_actions", "list_isms_audits",
+                "get_isms_scope_document", "preview_isms_scope_document",
+            ),
+            setOf(ISMS_WRITE) to listOf(
+                "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
+                "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+                "suggest_isms_scope_items",
+            ),
+            setOf(ISMS_APPROVE) to listOf("approve_isms_scope_document"),
         ))
 
         ToolCategories.CATEGORY_PERMISSIONS.reversed().forEach { (tools, unlocking) ->

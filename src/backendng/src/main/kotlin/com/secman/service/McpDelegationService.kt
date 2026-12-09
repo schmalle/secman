@@ -129,10 +129,15 @@ class McpDelegationService {
             McpPermission.ASSETS_WRITE,
             McpPermission.VULNERABILITIES_READ,
             McpPermission.SCANS_READ,
-            McpPermission.NOTIFICATIONS_SEND
+            McpPermission.NOTIFICATIONS_SEND,
+            McpPermission.ISMS_READ,
+            McpPermission.ISMS_WRITE,
+            McpPermission.ISMS_APPROVE
         ),
         // Ticket surface only: CYBERDEF sees no assets or vulnerabilities through MCP.
-        User.Role.CYBERDEF to setOf(McpPermission.TICKETS_SUBMIT)
+        User.Role.CYBERDEF to setOf(McpPermission.TICKETS_SUBMIT),
+        // The ISMS workspace only; ISMS_MANAGER grants no asset or vulnerability visibility.
+        User.Role.ISMS_MANAGER to setOf(McpPermission.ISMS_READ, McpPermission.ISMS_WRITE, McpPermission.ISMS_APPROVE)
     )
 
     /**
