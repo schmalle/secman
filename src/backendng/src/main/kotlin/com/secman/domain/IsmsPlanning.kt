@@ -85,8 +85,9 @@ class IsmsObjective(
 
     var metric: String? = null,
 
-    @Column(name = "target_value", nullable = false, precision = 12, scale = 2)
-    var targetValue: BigDecimal = BigDecimal.ZERO,
+    /** Null means "target pending": the approving body has not set it yet (scope document chapter 6). */
+    @Column(name = "target_value", precision = 12, scale = 2)
+    var targetValue: BigDecimal? = null,
 
     /** Manually maintained value; ignored when [kpiSource] reads a KPI cache. */
     @Column(name = "current_value", precision = 12, scale = 2)

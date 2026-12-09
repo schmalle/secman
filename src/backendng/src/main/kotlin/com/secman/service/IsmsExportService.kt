@@ -41,7 +41,8 @@ open class IsmsExportService(
     private val planningService: IsmsPlanningService,
     private val reviewRepository: IsmsManagementReviewRepository,
     private val aiReviewRepository: IsmsDocumentAiReviewRepository,
-    private val aiReviewService: IsmsAiReviewService
+    private val aiReviewService: IsmsAiReviewService,
+    private val scopeRegisters: IsmsScopeRegisterService
 ) {
     private val log = LoggerFactory.getLogger(IsmsExportService::class.java)
 
@@ -148,7 +149,37 @@ open class IsmsExportService(
         soaSheet(), treatmentSheet(), objectiveSheet(), awarenessSheet(), auditSheet(),
         findingSheet().renamed("Audit findings"), reviewSheet(), correctiveSheet().renamed("Corrective actions"),
         aiReviewSheet()
+    ) + scopeRegisterSheets()
+
+    /** The scope document registers, appended after the older registers so existing sheet positions stay put. */
+    private fun scopeRegisterSheets(): List<Sheet> = listOf(
+        Sheet(
+            "Processes", listOf("Area", "Process", "Purpose", "Owner", "In scope", "Objective links"),
+            scopeRegisters.listProcesses().map { listOf(it.area, it.name, it.purpose, it.owner, yesNo(it.inScope), it.objectiveIds.size.toString()) }
+        ),
+        Sheet(
+            "Interfaces", listOf("Interface", "Description", "Responsibility", "Party link", "Document link"),
+            scopeRegisters.listInterfaces().map { listOf(it.name, it.description, it.responsibility, it.partyId?.toString(), it.documentId?.toString()) }
+        ),
+        Sheet(
+            "Exclusions", listOf("Excluded item", "Justification", "Linked controls"),
+            scopeRegisters.listExclusions().map { listOf(it.item, it.justification, it.controlIds.size.toString()) }
+        ),
+        Sheet(
+            "Compliance obligations", listOf("Obligation", "Kind", "Applicability", "Note"),
+            scopeRegisters.listCompliance().map { listOf(it.name, it.kind.name, it.applicability.name, it.note) }
+        ),
+        Sheet(
+            "Scope references", listOf("Document link", "External title", "External version", "Content"),
+            scopeRegisters.listReferences().map { listOf(it.documentId?.toString(), it.externalTitle, it.externalVersion, it.content) }
+        ),
+        Sheet(
+            "Scope revisions", listOf("Version", "Date", "Decision", "Comment", "Source", "Recorded by"),
+            scopeRegisters.listRevisions().map { listOf(it.version, it.revisionDate.toString(), it.decision, it.comment, it.source.name, it.createdBy) }
+        )
     )
+
+    private fun yesNo(value: Boolean) = if (value) "Yes" else "No"
 
     private fun Sheet.renamed(name: String) = Sheet(name, headers, rows)
 
@@ -194,7 +225,7 @@ open class IsmsExportService(
     private fun objectiveSheet(): Sheet {
         val rows = readServicePages({ p -> planningService.listObjectives(p, SERVICE_PAGE) }) {
             listOf(
-                it.title, it.metric, it.targetValue.toPlainString(), (it.measuredValue ?: it.currentValue)?.toPlainString(), it.unit,
+                it.title, it.metric, it.targetValue?.toPlainString(), (it.measuredValue ?: it.currentValue)?.toPlainString(), it.unit,
                 it.direction.name, it.kpiSource.name, it.owner, it.dueDate?.toString(), it.trackStatus.name
             )
         }

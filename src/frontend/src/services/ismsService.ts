@@ -45,10 +45,10 @@ function qs(params: object): string {
   return s ? `?${s}` : '';
 }
 
-const get = <T>(path: string, fallback = 'Request failed') => authenticatedGet(`${BASE}${path}`).then((r) => parse<T>(r, fallback));
-const post = <T>(path: string, body?: unknown, fallback = 'Request failed') => authenticatedPost(`${BASE}${path}`, body).then((r) => parse<T>(r, fallback));
-const put = <T>(path: string, body: unknown, fallback = 'Save failed') => authenticatedPut(`${BASE}${path}`, body).then((r) => parse<T>(r, fallback));
-const del = (path: string) => authenticatedDelete(`${BASE}${path}`).then((r) => parse<void>(r, 'Delete failed'));
+export const get = <T>(path: string, fallback = 'Request failed') => authenticatedGet(`${BASE}${path}`).then((r) => parse<T>(r, fallback));
+export const post = <T>(path: string, body?: unknown, fallback = 'Request failed') => authenticatedPost(`${BASE}${path}`, body).then((r) => parse<T>(r, fallback));
+export const put = <T>(path: string, body: unknown, fallback = 'Save failed') => authenticatedPut(`${BASE}${path}`, body).then((r) => parse<T>(r, fallback));
+export const del = (path: string) => authenticatedDelete(`${BASE}${path}`).then((r) => parse<void>(r, 'Delete failed'));
 
 /** For the single-table clause 4/5.3 registers: one page at the server's maximum size, unwrapped. */
 const register = <T>(path: string, params: object = {}) =>
@@ -172,7 +172,7 @@ export interface RiskPickerDto { id: number; name: string; riskLevel: string | n
 export type KpiSource = 'MANUAL' | 'EDR_COVERAGE' | 'AWS_CLEAN_SERVER';
 /** Body for a measurable security objective (clause 6.2). */
 export interface ObjectiveRequest {
-  title: string; description: string; metric: string; targetValue: number; currentValue: number | null; unit: string;
+  title: string; description: string; metric: string; targetValue: number | null; currentValue: number | null; unit: string;
   direction: 'AT_LEAST' | 'AT_MOST'; kpiSource: KpiSource; owner: string; dueDate: string | null;
 }
 /** Objective with the server-computed measured value and track status. */

@@ -27,6 +27,7 @@ export const ISMS_NAV: IsmsNavGroup[] = [
     navGroup('overview', 'Overview', [{ label: 'Dashboard', href: '/isms', icon: 'bi-speedometer2' }]),
     navGroup('plan', 'Plan (Cl. 4-6)', [
         { label: 'Context & Scope', href: '/isms/context', icon: 'bi-bullseye' },
+        { label: 'Scope Document', href: '/isms/scope-document', icon: 'bi-file-earmark-richtext' },
         { label: 'Roles & Responsibilities', href: '/isms/responsibilities', icon: 'bi-person-badge' },
         { label: 'Policies & Documents', href: '/isms/documents', icon: 'bi-file-earmark-text' },
         { label: 'Statement of Applicability', href: '/isms/soa', icon: 'bi-journal-check' },

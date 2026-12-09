@@ -50,7 +50,7 @@ function RoleEditModal({ editing, set, error, busy, onSave, onClose }: {
 }
 
 /** Roles and responsibilities page (clause 5.3): list with an add/edit modal. */
-const IsmsResponsibilities = () => {
+const IsmsResponsibilities = ({ embedded }: { embedded?: boolean }) => {
   const state = useLoad(() => ismsApi.listResponsibilities(), []);
   const [editing, setEditing] = useState<RoleEdit | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -80,7 +80,7 @@ const IsmsResponsibilities = () => {
   const edit = (role: ResponsibilityDto) => { act.setError(null); setEditing({ id: role.id, form: { roleName: role.roleName, responsibilities: role.responsibilities, assignee: role.assignee, deputy: role.deputy } }); };
 
   return (
-    <IsmsPage title="Roles & Responsibilities" subtitle="Clause 5.3"
+    <IsmsPage title="Roles & Responsibilities" subtitle="Clause 5.3" embedded={embedded}
       actions={<>
         <button className="btn btn-outline-primary btn-sm" onClick={addExamples} disabled={act.busy || missing.length === 0}
           title="Adds typical ISO 27001 roles with their responsibilities. Roles that already exist by name are skipped."><i className="bi bi-magic me-1"></i>Add example roles</button>

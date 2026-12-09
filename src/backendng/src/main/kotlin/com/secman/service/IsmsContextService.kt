@@ -32,10 +32,12 @@ open class IsmsContextService(
     private val issueRepository: IsmsContextIssueRepository,
     private val partyRepository: IsmsInterestedPartyRepository,
     private val responsibilityRepository: IsmsResponsibilityRepository,
-    private val scopeDocumentService: IsmsScopeDocumentService
+    private val scopeDocumentService: IsmsScopeDocumentService,
+    private val draftMarker: IsmsScopeDraftMarker
 ) {
     private val log = LoggerFactory.getLogger(IsmsContextService::class.java)
-    private val byId = Sort.of(Sort.Order.asc("id"))
+    /** The user's order first; ties (and rows never reordered) fall back to creation order. */
+    private val byOrder = Sort.of(Sort.Order.asc("sortOrder"), Sort.Order.asc("id"))
 
     // ---- Scope -------------------------------------------------------------------------
 
@@ -47,18 +49,17 @@ open class IsmsContextService(
     /** Creates or updates the single scope record; every edit drops the earlier approval. */
     @Transactional
     open fun saveScope(request: IsmsScopeRequest, actor: String): IsmsScope {
-        val scope = scopeRepository.findAllOrdered().firstOrNull() ?: IsmsScope()
-        scope.scopeStatement = IsmsInput.optional(request.scopeStatement, "Scope statement", LONG_TEXT)
-        scope.boundaries = IsmsInput.optional(request.boundaries, "Boundaries", LONG_TEXT)
-        scope.exclusions = IsmsInput.optional(request.exclusions, "Exclusions", LONG_TEXT)
-        scope.version = IsmsInput.optional(request.version, "Version", 50)
-        // Any edit invalidates the earlier approval: what was approved is no longer what is stored.
-        scope.status = IsmsScopeStatus.DRAFT
-        scope.approvedBy = null
-        scope.approvedAt = null
-        scope.updatedBy = actor
-        scope.updatedAt = Instant.now()
-        val saved = if (scope.id == null) scopeRepository.save(scope) else scopeRepository.update(scope)
+        val statement = IsmsInput.optional(request.scopeStatement, "Scope statement", LONG_TEXT)
+        val boundaries = IsmsInput.optional(request.boundaries, "Boundaries", LONG_TEXT)
+        val exclusions = IsmsInput.optional(request.exclusions, "Exclusions", LONG_TEXT)
+        val version = IsmsInput.optional(request.version, "Version", 50)
+        // Any edit invalidates the earlier approval: the marker resets the status and names the editor.
+        val saved = draftMarker.edit(actor) {
+            it.scopeStatement = statement
+            it.boundaries = boundaries
+            it.exclusions = exclusions
+            it.version = version
+        }
         log.info("ISMS scope saved by {} (outcome=success)", IsmsInput.forLog(actor))
         return saved
     }
@@ -80,7 +81,7 @@ open class IsmsContextService(
 
     @Transactional
     open fun listIssues(kind: IsmsIssueKind?, page: Int?, size: Int?): IsmsPage<IsmsContextIssue> {
-        val pageable = IsmsInput.pageable(page, size, byId)
+        val pageable = IsmsInput.pageable(page, size, byOrder)
         val result = if (kind == null) issueRepository.findAll(pageable) else issueRepository.findByKind(kind, pageable)
         return IsmsPage.of(result) { it }
     }
@@ -88,7 +89,7 @@ open class IsmsContextService(
     /** Creates or updates a context issue; kind is required, impact defaults to MEDIUM. */
     @Transactional
     open fun saveIssue(id: Long?, request: IsmsContextIssueRequest, actor: String): IsmsContextIssue {
-        val issue = if (id == null) IsmsContextIssue() else findIssue(id)
+        val issue = if (id == null) IsmsContextIssue(sortOrder = IsmsInput.nextOrder(issueRepository)) else findIssue(id)
         issue.kind = IsmsInput.present(request.kind, "Kind")
         issue.title = IsmsInput.required(request.title, "Title")
         issue.description = IsmsInput.optional(request.description, "Description", LONG_TEXT)
@@ -112,12 +113,12 @@ open class IsmsContextService(
 
     @Transactional
     open fun listParties(page: Int?, size: Int?): IsmsPage<IsmsInterestedParty> =
-        IsmsPage.of(partyRepository.findAll(IsmsInput.pageable(page, size, byId))) { it }
+        IsmsPage.of(partyRepository.findAll(IsmsInput.pageable(page, size, byOrder))) { it }
 
     /** Creates or updates an interested party; it defaults to in scope. */
     @Transactional
     open fun saveParty(id: Long?, request: IsmsInterestedPartyRequest, actor: String): IsmsInterestedParty {
-        val party = if (id == null) IsmsInterestedParty() else findParty(id)
+        val party = if (id == null) IsmsInterestedParty(sortOrder = IsmsInput.nextOrder(partyRepository)) else findParty(id)
         party.name = IsmsInput.required(request.name, "Name")
         party.category = IsmsInput.present(request.category, "Category")
         party.requirements = IsmsInput.optional(request.requirements, "Requirements", LONG_TEXT)
@@ -141,12 +142,12 @@ open class IsmsContextService(
 
     @Transactional
     open fun listResponsibilities(page: Int?, size: Int?): IsmsPage<IsmsResponsibility> =
-        IsmsPage.of(responsibilityRepository.findAll(IsmsInput.pageable(page, size, byId))) { it }
+        IsmsPage.of(responsibilityRepository.findAll(IsmsInput.pageable(page, size, byOrder))) { it }
 
     /** Creates or updates a role responsibility entry. */
     @Transactional
     open fun saveResponsibility(id: Long?, request: IsmsResponsibilityRequest, actor: String): IsmsResponsibility {
-        val entry = if (id == null) IsmsResponsibility() else findResponsibility(id)
+        val entry = if (id == null) IsmsResponsibility(sortOrder = IsmsInput.nextOrder(responsibilityRepository)) else findResponsibility(id)
         entry.roleName = IsmsInput.required(request.roleName, "Role name")
         entry.responsibilities = IsmsInput.optional(request.responsibilities, "Responsibilities", LONG_TEXT)
         entry.assignee = IsmsInput.optional(request.assignee, "Assignee")

@@ -4,7 +4,7 @@ import type { KpiSource, ObjectiveDto, ObjectiveRequest } from '../../services/i
 import { Field, Flash, FormFooter, IsmsPage, LoadState, Modal, Pager, RowActions, SelectInput, StatusBadge, emptyToNull, numOrNull, useAction, useLoad, PersonSelect } from './IsmsShared';
 
 const SOURCES: KpiSource[] = ['MANUAL', 'EDR_COVERAGE', 'AWS_CLEAN_SERVER'];
-const blank: ObjectiveRequest = { title: '', description: '', metric: '', targetValue: 0, currentValue: null, unit: '', direction: 'AT_LEAST', kpiSource: 'MANUAL', owner: '', dueDate: null };
+const blank: ObjectiveRequest = { title: '', description: '', metric: '', targetValue: null, currentValue: null, unit: '', direction: 'AT_LEAST', kpiSource: 'MANUAL', owner: '', dueDate: null };
 const SIZE = 50;
 
 type ObjectiveEdit = { id: number | null; form: ObjectiveRequest };
@@ -23,7 +23,7 @@ function ObjectiveTable({ objectives, onEdit, onDelete }: {
             <tr key={objective.id}>
               <td>{objective.title}</td>
               <td>{objective.metric}</td>
-              <td>{objective.direction === 'AT_LEAST' ? '>=' : '<='} {objective.targetValue} {objective.unit}</td>
+              <td>{objective.targetValue === null ? <span className="text-muted">Target pending</span> : <>{objective.direction === 'AT_LEAST' ? '>=' : '<='} {objective.targetValue} {objective.unit}</>}</td>
               <td>{objective.measuredValue ?? '-'} {objective.measuredValue !== null && objective.unit}</td>
               <td>{objective.kpiSource.replace(/_/g, ' ').toLowerCase()}</td>
               <td>{objective.owner}</td>
@@ -56,7 +56,7 @@ function ObjectiveEditModal({ editing, set, error, busy, onSave, onClose }: {
             <option value="AT_LEAST">At least</option><option value="AT_MOST">At most</option>
           </select>
         </Field>
-        <Field help="The value that counts as success." className="col-md-4 mb-3" label="Target"><input type="number" step="any" className="form-control form-control-sm" value={editing.form.targetValue} onChange={(e) => set({ targetValue: Number(e.target.value) })} /></Field>
+        <Field help="The value that counts as success. Leave empty while the approving body has not decided it: the scope document then shows the target as pending." className="col-md-4 mb-3" label="Target"><input type="number" step="any" className="form-control form-control-sm" value={editing.form.targetValue ?? ''} onChange={(e) => set({ targetValue: numOrNull(e.target.value) })} /></Field>
         <Field help="Unit of the target and measured values, for example % or days." className="col-md-4 mb-3" label="Unit"><input className="form-control form-control-sm" value={editing.form.unit} onChange={(e) => set({ unit: e.target.value })} /></Field>
         <Field help="Manual: you enter the value. Otherwise SecMan reads it from its own measurements." className="col-md-6 mb-3" label="KPI source"><SelectInput value={editing.form.kpiSource} options={SOURCES} onChange={(v) => v && set({ kpiSource: v })} /></Field>
         <Field help="Latest measurement. Only editable for the manual source." className="col-md-6 mb-3" label="Current value" hint={manual ? undefined : 'Read from the KPI cache'}>
@@ -71,7 +71,7 @@ function ObjectiveEditModal({ editing, set, error, busy, onSave, onClose }: {
 }
 
 /** Security objectives page (clause 6.2): paged list with an add/edit modal. */
-const IsmsObjectives = () => {
+const IsmsObjectives = ({ embedded }: { embedded?: boolean }) => {
   const [page, setPage] = useState(0);
   const state = useLoad(() => ismsApi.listObjectives({ page, size: SIZE }), [page]);
   const [editing, setEditing] = useState<ObjectiveEdit | null>(null);
@@ -93,7 +93,7 @@ const IsmsObjectives = () => {
   };
 
   return (
-    <IsmsPage title="Security Objectives" subtitle="Clause 6.2"
+    <IsmsPage title="Security Objectives" subtitle="Clause 6.2" embedded={embedded}
       actions={<button className="btn btn-primary btn-sm" onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add objective</button>}>
       <LoadState state={state} />
       <Flash error={editing ? null : act.error} />

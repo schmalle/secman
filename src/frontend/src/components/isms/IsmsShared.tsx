@@ -12,8 +12,8 @@ export const errorMessage = (e: unknown, fallback = 'Something went wrong'): str
  * Page frame: title, access gate and a shared error slot. The role check reads
  * sessionStorage like the sidebar; the backend remains the real boundary.
  */
-export function IsmsPage({ title, subtitle, actions, children }: {
-  title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode;
+export function IsmsPage({ title, subtitle, actions, children, embedded }: {
+  title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode; embedded?: boolean;
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => {
@@ -24,10 +24,10 @@ export function IsmsPage({ title, subtitle, actions, children }: {
   }, []);
 
   return (
-    <div className="container-fluid py-3">
+    <div className={embedded ? '' : 'container-fluid py-3'}>
       <div className="d-flex flex-wrap align-items-start justify-content-between mb-3 gap-2">
         <div>
-          <h2 className="mb-0">{title}</h2>
+          {embedded ? <h5 className="mb-0">{title}</h5> : <h2 className="mb-0">{title}</h2>}
           {subtitle && <div className="text-muted small">{subtitle}</div>}
         </div>
         {allowed && <div className="d-flex gap-2">{actions}</div>}
