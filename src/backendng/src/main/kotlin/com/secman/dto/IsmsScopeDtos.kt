@@ -9,6 +9,7 @@ import com.secman.domain.IsmsObligationApplicability
 import com.secman.domain.IsmsObligationKind
 import com.secman.domain.IsmsProcess
 import com.secman.domain.IsmsRevisionSource
+import com.secman.domain.IsmsScope
 import com.secman.domain.IsmsScopeEntity
 import com.secman.domain.IsmsScopeExclusion
 import com.secman.domain.IsmsScopeMeta
@@ -271,3 +272,22 @@ data class IsmsScopePreview(val html: String, val findings: List<IsmsScopeFindin
 /** Optional decision text sent with an approval. */
 @Serdeable
 data class IsmsScopeApprovalRequest(val decision: String? = null, val comment: String? = null)
+
+/** Everything a client needs to read the scope document as data: the scope, every register and the readiness findings. */
+@Serdeable
+@JsonInclude(JsonInclude.Include.ALWAYS)
+data class IsmsScopeOverview(
+    val scope: IsmsScope?,
+    val meta: IsmsScopeMetaDto,
+    val sections: List<IsmsScopeSectionDto>,
+    val processes: List<IsmsProcessDto>,
+    val exclusions: List<IsmsScopeExclusionDto>,
+    val interfaces: List<IsmsInterfaceDto>,
+    val obligations: List<IsmsComplianceDto>,
+    val references: List<IsmsScopeReferenceDto>,
+    val systemCategories: List<IsmsScopeSystemCategoryDto>,
+    val entities: List<IsmsScopeEntityDto>,
+    val reviewTriggers: List<IsmsScopeReviewTriggerDto>,
+    val revisions: List<IsmsScopeRevisionDto>,
+    val findings: List<IsmsScopeFinding>
+)

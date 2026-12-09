@@ -76,6 +76,20 @@ class IsmsSupportTest {
     }
 
     @Test
+    fun `scope document write tools need ISMS_WRITE and the approval tool needs ISMS_APPROVE`() {
+        for (tool in McpToolPermissions.ISMS_WRITE_TOOLS) {
+            assertThat(McpToolPermissions.LISTING[tool]).isEqualTo(setOf(McpPermission.ISMS_WRITE))
+            assertThat(McpToolPermissions.CALLING[tool]).isEqualTo(setOf(McpPermission.ISMS_WRITE))
+            assertThat(McpToolPermissions.allows(McpToolPermissions.CALLING, tool, setOf(McpPermission.ISMS_READ, McpPermission.ISMS_APPROVE))).isFalse()
+        }
+        for (tool in McpToolPermissions.ISMS_APPROVE_TOOLS) {
+            assertThat(McpToolPermissions.LISTING[tool]).isEqualTo(setOf(McpPermission.ISMS_APPROVE))
+            assertThat(McpToolPermissions.CALLING[tool]).isEqualTo(setOf(McpPermission.ISMS_APPROVE))
+            assertThat(McpToolPermissions.allows(McpToolPermissions.CALLING, tool, setOf(McpPermission.ISMS_READ, McpPermission.ISMS_WRITE))).isFalse()
+        }
+    }
+
+    @Test
     fun `the ISMS role and chat event exist`() {
         assertThat(User.Role.valueOf("ISMS_MANAGER")).isNotNull
         assertThat(NotificationEventType.fromNameOrNull("isms_items_overdue")).isEqualTo(NotificationEventType.ISMS_ITEMS_OVERDUE)

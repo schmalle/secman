@@ -10,6 +10,7 @@ import com.secman.domain.IsmsScopeStatus
 import com.secman.dto.IsmsDocumentRequest
 import com.secman.dto.IsmsScopeFinding
 import com.secman.dto.IsmsScopeFindingSeverity
+import com.secman.dto.IsmsScopeOverview
 import com.secman.dto.IsmsScopePreview
 import com.secman.dto.IsmsScopeRevisionDto
 import com.secman.exception.IsmsNotFoundException
@@ -57,6 +58,18 @@ open class IsmsScopeDocumentService(
     open fun findings(): List<IsmsScopeFinding> {
         val snapshot = assembler.load()
         return completeness.findingsFor(snapshot, assembler.assemble(snapshot, IsmsScopeBuildContext(DRAFT_LABEL, LocalDate.now())))
+    }
+
+    /** The registers and the findings as data, for API clients that edit the scope. */
+    @Transactional
+    open fun overview(): IsmsScopeOverview {
+        val snapshot = assembler.load()
+        val model = assembler.assemble(snapshot, IsmsScopeBuildContext(DRAFT_LABEL, LocalDate.now()))
+        return IsmsScopeOverview(
+            snapshot.scope, snapshot.meta, registers.listSections(), snapshot.processes, snapshot.exclusions, snapshot.interfaces,
+            snapshot.obligations, snapshot.references, snapshot.categories, snapshot.entities, snapshot.triggers, snapshot.revisions,
+            completeness.findingsFor(snapshot, model)
+        )
     }
 
     /** Escaped HTML of the draft plus its findings. */

@@ -8,11 +8,14 @@ import com.secman.domain.IsmsDocumentStatus
 import com.secman.domain.IsmsImplementationStatus
 import com.secman.domain.McpOperation
 import com.secman.dto.mcp.McpExecutionContext
+import com.secman.exception.IsmsNotFoundException
+import com.secman.exception.IsmsValidationException
 import com.secman.service.IsmsAuditService
 import com.secman.service.IsmsControlService
 import com.secman.service.IsmsCorrectiveActionService
 import com.secman.service.IsmsDashboardService
 import com.secman.service.IsmsDocumentService
+import com.secman.service.IsmsInput
 import io.micronaut.json.JsonMapper
 import jakarta.inject.Singleton
 import org.slf4j.LoggerFactory
@@ -55,6 +58,29 @@ internal object IsmsToolSupport {
     } catch (e: Exception) {
         ismsToolLog.warn("ISMS MCP tool {} failed ({})", name, e.javaClass.simpleName)
         McpToolResult.error("EXECUTION_ERROR", "The ISMS tool failed")
+    }
+
+    /**
+     * Like [run] for the tools that change data: validation and not-found messages are written for
+     * the caller (they name fields, never internals) and are passed on; anything else stays generic.
+     */
+    fun runWrite(name: String, block: () -> McpToolResult): McpToolResult = try {
+        block()
+    } catch (e: IsmsValidationException) {
+        McpToolResult.error("VALIDATION_ERROR", e.message ?: "Invalid input")
+    } catch (e: IsmsNotFoundException) {
+        McpToolResult.error("NOT_FOUND", e.message ?: "Not found")
+    } catch (e: Exception) {
+        ismsToolLog.warn("ISMS MCP tool {} failed ({})", name, e.javaClass.simpleName)
+        McpToolResult.error("EXECUTION_ERROR", "The ISMS tool failed")
+    }
+
+    /** The delegated user as the actor name the services record; guard() has already proven a delegation exists. */
+    fun actor(context: McpExecutionContext): String = context.delegatedUsername ?: context.delegatedUserEmail ?: "mcp"
+
+    /** One audit line per write: actor, tool, target and outcome. */
+    fun audit(tool: String, actor: String, target: String, outcome: String) {
+        ismsToolLog.info("ISMS MCP {} by {} target={} outcome={}", tool, IsmsInput.forLog(actor), IsmsInput.forLog(target), outcome)
     }
 
     val PAGING = mapOf(
