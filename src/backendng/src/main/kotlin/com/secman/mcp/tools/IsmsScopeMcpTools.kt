@@ -3,11 +3,13 @@ package com.secman.mcp.tools
 import com.secman.domain.IsmsClassification
 import com.secman.domain.IsmsScopeSectionKey
 import com.secman.domain.McpOperation
+import com.secman.dto.IsmsAiScopeRequest
 import com.secman.dto.IsmsScopeMetaRequest
 import com.secman.dto.IsmsScopeRequest
 import com.secman.dto.IsmsScopeSectionRequest
 import com.secman.dto.mcp.McpExecutionContext
 import com.secman.exception.IsmsValidationException
+import com.secman.service.IsmsAiScopeService
 import com.secman.service.IsmsContextService
 import com.secman.service.IsmsScopeDocumentService
 import com.secman.service.IsmsScopeRegisterService
@@ -290,6 +292,43 @@ class ApproveIsmsScopeDocumentTool(
             val scope = contextService.approveScope(actor, arguments["decision"] as? String, arguments["comment"] as? String, "MCP")
             IsmsToolSupport.audit(name, actor, "scope:${scope.version}", "success")
             McpToolResult.success(IsmsToolSupport.plain(jsonMapper, scope))
+        }
+    }
+}
+
+/** Asks the AI helper for proposals (processes, exclusions or obligations); stores nothing. */
+@Singleton
+class SuggestIsmsScopeItemsTool(
+    private val helpers: IsmsAiScopeService,
+    private val jsonMapper: JsonMapper
+) : McpTool {
+    override val name = "suggest_isms_scope_items"
+    override val description = "Ask the AI helper for proposals for the scope document. kind: processes, exclusions or compliance; " +
+        "description: what the organisation does (max 4000 characters, sent to the AI service). Nothing is stored; add what you accept with upsert_isms_scope_item. " +
+        "Refused while AI is disabled or the document is classified CONFIDENTIAL/RESTRICTED."
+    override val operation = McpOperation.WRITE
+    override val inputSchema = mapOf(
+        "type" to OBJECT,
+        "properties" to mapOf(
+            "kind" to mapOf("type" to "string", "enum" to listOf("processes", "exclusions", "compliance")),
+            "description" to mapOf("type" to "string")
+        ),
+        "required" to listOf("kind", "description")
+    )
+
+    override suspend fun execute(arguments: Map<String, Any>, context: McpExecutionContext): McpToolResult {
+        scopeGuard(context)?.let { return it }
+        val actor = IsmsToolSupport.actor(context)
+        val request = IsmsAiScopeRequest(arguments["description"] as? String)
+        return IsmsToolSupport.runWrite(name) {
+            val answer: Any = when ((arguments["kind"] as? String)?.trim()?.lowercase()) {
+                "processes" -> helpers.suggestProcesses(request, actor)
+                "exclusions" -> helpers.suggestExclusions(request, actor)
+                "compliance" -> helpers.suggestCompliance(request, actor)
+                else -> return@runWrite McpToolResult.error("VALIDATION_ERROR", "kind must be processes, exclusions or compliance")
+            }
+            IsmsToolSupport.audit(name, actor, arguments["kind"].toString(), "success")
+            McpToolResult.success(IsmsToolSupport.plain(jsonMapper, answer))
         }
     }
 }

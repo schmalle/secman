@@ -25,10 +25,12 @@ import com.secman.dto.IsmsScopeSectionRequest
 import com.secman.dto.IsmsScopeSystemCategoryDto
 import com.secman.dto.IsmsScopeSystemCategoryRequest
 import com.secman.exception.IsmsNotFoundException
+import com.secman.dto.IsmsAssetSuggestions
 import com.secman.dto.IsmsScopeFinding
 import com.secman.dto.IsmsScopePreview
 import com.secman.service.IsmsInput
 import com.secman.service.IsmsOrderKind
+import com.secman.service.IsmsScopeAssetSuggestionService
 import com.secman.service.IsmsScopeDocumentService
 import com.secman.service.IsmsScopeRegisterService
 import io.micronaut.http.HttpResponse
@@ -56,12 +58,17 @@ import org.slf4j.LoggerFactory
 @ExecuteOn(TaskExecutors.BLOCKING)
 open class IsmsScopeDocumentController(
     private val registers: IsmsScopeRegisterService,
-    private val documentService: IsmsScopeDocumentService
+    private val documentService: IsmsScopeDocumentService,
+    private val assetSuggestions: IsmsScopeAssetSuggestionService
 ) {
     private val log = LoggerFactory.getLogger(IsmsScopeDocumentController::class.java)
 
     @Get("/completeness")
     open fun completeness(): List<IsmsScopeFinding> = documentService.findings()
+
+    /** Aggregate counts from the caller's own asset scope; no AI involved and nothing stored. */
+    @Get("/suggestions/assets")
+    open fun assetSuggestions(authentication: Authentication): IsmsAssetSuggestions = assetSuggestions.suggest(authentication)
 
     @Get("/preview")
     open fun preview(): IsmsScopePreview = documentService.preview()

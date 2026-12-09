@@ -38,6 +38,7 @@ object McpToolPermissions {
     val ISMS_WRITE_TOOLS = listOf(
         "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
         "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+        "suggest_isms_scope_items",
     )
 
     /** The one approval tool, behind its own permission. */
@@ -170,6 +171,7 @@ object McpToolPermissions {
         setOf(ISMS_WRITE) to listOf(
             "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
             "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+            "suggest_isms_scope_items",
         ),
         setOf(ISMS_APPROVE) to listOf("approve_isms_scope_document"),
     )
@@ -320,6 +322,7 @@ object McpToolPermissions {
             setOf(ISMS_WRITE) to listOf(
                 "update_isms_scope", "upsert_isms_scope_item", "delete_isms_scope_item",
                 "upsert_isms_context_issue", "upsert_isms_interested_party", "upsert_isms_responsibility", "upsert_isms_objective",
+                "suggest_isms_scope_items",
             ),
             setOf(ISMS_APPROVE) to listOf("approve_isms_scope_document"),
         ))

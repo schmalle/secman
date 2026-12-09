@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { REGISTERS, SCOPE_TABS, SECTIONS, countFindings, groupByArea, moveId, orderSlug } from './ismsScopeConfig.ts';
+import { REGISTERS, SCOPE_TABS, SECTIONS, countFindings, groupByArea, moveId, orderSlug, suggestionBody, suggestionTitle } from './ismsScopeConfig.ts';
 
 test('every scope field explains itself', () => {
   for (const register of Object.values(REGISTERS)) {
@@ -51,4 +51,13 @@ test('groupByArea keeps the first appearance of each area', () => {
 test('findings are counted by severity', () => {
   assert.deepEqual(countFindings([{ severity: 'BLOCKER' }, { severity: 'WARNING' }, { severity: 'WARNING' }]), { blockers: 1, warnings: 2 });
   assert.deepEqual(countFindings([]), { blockers: 0, warnings: 0 });
+});
+
+test('accepted suggestions become register bodies and obligations stay to be confirmed', () => {
+  assert.deepEqual(suggestionBody('processes', { area: 'IT', name: 'Hosting', purpose: null, owner: null, reason: 'x' }), { area: 'IT', name: 'Hosting', purpose: '', owner: '', inScope: true });
+  assert.deepEqual(suggestionBody('exclusions', { item: 'Cafeteria', justification: 'Not ours', controlIds: [3], controlRefs: ['A.7.4'] }), { item: 'Cafeteria', justification: 'Not ours', controlIds: [3] });
+  const obligation = suggestionBody('compliance', { name: 'Example Act', kind: 'LEGAL', note: null });
+  assert.equal(obligation.applicability, 'TO_CONFIRM');
+  assert.equal(suggestionTitle('exclusions', { item: 'Cafeteria', justification: 'x', controlIds: [], controlRefs: [] }), 'Cafeteria');
+  assert.equal(suggestionTitle('processes', { area: 'IT', name: 'Hosting', purpose: null, owner: null, reason: null }), 'Hosting');
 });

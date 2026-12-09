@@ -17,6 +17,16 @@ import com.secman.service.IsmsAiAvailability
 import com.secman.service.IsmsAiGapService
 import com.secman.service.IsmsAiJobService
 import com.secman.service.IsmsAiPartyService
+import com.secman.service.IsmsAiScopeService
+import com.secman.service.IsmsAiScopeReviewService
+import com.secman.exception.IsmsNotFoundException
+import com.secman.dto.IsmsAiSectionSuggestion
+import com.secman.dto.IsmsAiScopeRequest
+import com.secman.dto.IsmsAiProcessSuggestions
+import com.secman.dto.IsmsAiKpiSuggestions
+import com.secman.dto.IsmsAiExclusionSuggestions
+import com.secman.dto.IsmsAiComplianceSuggestions
+import com.secman.domain.IsmsScopeSectionKey
 import com.secman.service.IsmsAiReviewService
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.Body
@@ -43,7 +53,9 @@ open class IsmsAiController(
     private val reviews: IsmsAiReviewService,
     private val gaps: IsmsAiGapService,
     private val analysis: IsmsAiAnalysisService,
-    private val partySuggestions: IsmsAiPartyService
+    private val partySuggestions: IsmsAiPartyService,
+    private val scopeHelpers: IsmsAiScopeService,
+    private val scopeReviews: IsmsAiScopeReviewService
 ) {
 
     @Get("/ai/status")
@@ -90,6 +102,33 @@ open class IsmsAiController(
     @Post("/ai/interested-parties/suggestions")
     open fun suggestParties(@Body request: IsmsAiPartySuggestionRequest, authentication: Authentication): IsmsAiPartySuggestionDto =
         partySuggestions.suggest(request, authentication.name)
+
+    /** The chapter key is parsed here so an unknown one is a 404; the draft is returned, never stored. */
+    @Post("/ai/scope/sections/{key}/suggestions")
+    open fun draftScopeSection(@PathVariable key: String, @Body request: IsmsAiScopeRequest, authentication: Authentication): IsmsAiSectionSuggestion {
+        val section = IsmsScopeSectionKey.entries.firstOrNull { it.name.equals(key, ignoreCase = true) } ?: throw IsmsNotFoundException("Section")
+        return scopeHelpers.draftSection(section, request, authentication.name)
+    }
+
+    @Post("/ai/scope/processes/suggestions")
+    open fun suggestProcesses(@Body request: IsmsAiScopeRequest, authentication: Authentication): IsmsAiProcessSuggestions =
+        scopeHelpers.suggestProcesses(request, authentication.name)
+
+    @Post("/ai/scope/exclusions/suggestions")
+    open fun suggestExclusions(@Body request: IsmsAiScopeRequest, authentication: Authentication): IsmsAiExclusionSuggestions =
+        scopeHelpers.suggestExclusions(request, authentication.name)
+
+    @Post("/ai/scope/compliance/suggestions")
+    open fun suggestCompliance(@Body request: IsmsAiScopeRequest, authentication: Authentication): IsmsAiComplianceSuggestions =
+        scopeHelpers.suggestCompliance(request, authentication.name)
+
+    @Post("/ai/scope/kpis/suggestions")
+    open fun suggestKpis(authentication: Authentication): IsmsAiKpiSuggestions = scopeHelpers.suggestKpis(authentication.name)
+
+    /** A6: reviews the filed scope document file with the document review job. */
+    @Post("/ai/scope/review")
+    open fun reviewScope(@Body request: IsmsAiReviewRequest?, authentication: Authentication): HttpResponse<IsmsAiJobDto> =
+        HttpResponse.accepted<IsmsAiJobDto>().body(scopeReviews.submit(request, authentication.name))
 
     @Get("/ai/analysis")
     open fun analysis(): IsmsAiAnalysisDto = analysis.analysis()

@@ -34,6 +34,8 @@ export default function IsmsScopeStatusBar({ onApproved }: { onApproved: () => v
         <div className="d-flex flex-wrap gap-2 align-items-center">
           <button className="btn btn-outline-primary btn-sm" onClick={check} disabled={act.busy} title="Checks the document for open items and shows a preview.">Check and preview</button>
           <button className="btn btn-outline-secondary btn-sm" onClick={() => act.run(() => ismsApi.downloadScopeDraft())} disabled={act.busy} title="Downloads the current state as a Word file marked as a draft.">Download draft (.docx)</button>
+          <button className="btn btn-outline-secondary btn-sm" disabled={act.busy} title="Starts the AI review of the filed, approved scope document. The result appears under AI assistance."
+            onClick={async () => { if (await act.run(() => ismsScopeApi.reviewFiledDocument())) setNotice('AI review started. Follow it under AI assistance.'); }}>AI review of filed document</button>
           {counts && <span className={`badge ${counts.blockers ? 'text-bg-danger' : 'text-bg-success'}`}>{counts.blockers} blockers</span>}
           {counts && <span className="badge text-bg-warning">{counts.warnings} warnings</span>}
         </div>

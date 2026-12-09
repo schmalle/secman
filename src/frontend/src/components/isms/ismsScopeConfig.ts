@@ -1,3 +1,4 @@
+import type { AnySuggestion, ComplianceSuggestion, ExclusionSuggestion, ProcessSuggestion, SuggestKind } from '../../services/ismsScopeService';
 import type { OrderableSlug, RegisterSlug, SectionKey } from '../../services/ismsScopeService';
 
 /*
@@ -190,3 +191,26 @@ export const countFindings = (findings: Array<{ severity: 'BLOCKER' | 'WARNING' 
   blockers: findings.filter((f) => f.severity === 'BLOCKER').length,
   warnings: findings.filter((f) => f.severity === 'WARNING').length,
 });
+
+/** The register slug a suggestion kind is added to. */
+export const SUGGEST_SLUG = { processes: 'processes', exclusions: 'exclusions', compliance: 'compliance' } as const;
+
+/** The first line shown for a suggestion in the list. */
+export function suggestionTitle(kind: SuggestKind, s: AnySuggestion): string {
+  if (kind === 'exclusions') return (s as ExclusionSuggestion).item;
+  return (s as ProcessSuggestion | ComplianceSuggestion).name;
+}
+
+/** The register request body for an accepted suggestion; applicability is always left for a person to confirm. */
+export function suggestionBody(kind: SuggestKind, s: AnySuggestion): Record<string, unknown> {
+  if (kind === 'processes') {
+    const p = s as ProcessSuggestion;
+    return { area: p.area, name: p.name, purpose: p.purpose ?? '', owner: p.owner ?? '', inScope: true };
+  }
+  if (kind === 'exclusions') {
+    const e = s as ExclusionSuggestion;
+    return { item: e.item, justification: e.justification, controlIds: e.controlIds };
+  }
+  const c = s as ComplianceSuggestion;
+  return { name: c.name, kind: c.kind, applicability: 'TO_CONFIRM', note: c.note ?? '' };
+}

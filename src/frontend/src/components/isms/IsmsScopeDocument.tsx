@@ -9,6 +9,7 @@ import IsmsObjectives from './IsmsObjectives';
 import IsmsResponsibilities from './IsmsResponsibilities';
 import { ScopeRegister } from './IsmsScopeRegister';
 import IsmsScopeStatusBar from './IsmsScopeStatusBar';
+import { AssetCategorySuggestions, KpiAiSupport, ScopeAiSupport, SectionAiDraft } from './IsmsScopeAi';
 
 const CLASSIFICATIONS = ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'] as const;
 const TEXT_LIMIT = 4000;
@@ -74,6 +75,7 @@ function SectionCard({ sectionKey, sections, onSaved }: { sectionKey: SectionKey
           <textarea className="form-control" rows={5} maxLength={TEXT_LIMIT} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
         <button className="btn btn-primary btn-sm" onClick={save} disabled={act.busy || body === stored}>Save</button>
+        <SectionAiDraft sectionKey={sectionKey} onDraft={setBody} />
       </div>
     </div>
   );
@@ -117,6 +119,17 @@ function SoaTab({ sections, onSaved }: { sections: ScopeSection[]; onSaved: () =
   );
 }
 
+/** Chapter 4.4: the register with the inventory-based proposals above it; adding one reloads the register. */
+function SystemsTab() {
+  const [version, setVersion] = useState(0);
+  return (
+    <>
+      <AssetCategorySuggestions onAdded={() => setVersion((v) => v + 1)} />
+      <ScopeRegister key={version} slug="system-categories" />
+    </>
+  );
+}
+
 /** The tab bodies in the order of SCOPE_TABS. */
 function TabBody({ tab, sections, reloadSections }: { tab: string; sections: ScopeSection[]; reloadSections: () => void }) {
   const card = (key: SectionKey) => <SectionCard sectionKey={key} sections={sections} onSaved={reloadSections} />;
@@ -127,13 +140,13 @@ function TabBody({ tab, sections, reloadSections }: { tab: string; sections: Sco
     case 'references': return <ScopeRegister slug="references" />;
     case 'context': return <><IssuesSection /><PartiesSection /></>;
     case 'scope': return <><ScopeEditor /><ScopeRegister slug="entities" />{card('PHYSICAL_SECURITY')}</>;
-    case 'processes': return <><ScopeRegister slug="processes" />{card('PROCESS_NOTE')}</>;
-    case 'systems': return <ScopeRegister slug="system-categories" />;
-    case 'exclusions': return <ScopeRegister slug="exclusions" note={exclusionsNote} />;
+    case 'processes': return <><ScopeRegister slug="processes" headerExtra={(reload) => <ScopeAiSupport kind="processes" onAdded={reload} />} />{card('PROCESS_NOTE')}</>;
+    case 'systems': return <SystemsTab />;
+    case 'exclusions': return <ScopeRegister slug="exclusions" note={exclusionsNote} headerExtra={(reload) => <ScopeAiSupport kind="exclusions" onAdded={reload} />} />;
     case 'interfaces': return <ScopeRegister slug="interfaces" />;
     case 'organisation': return <>{card('ORG_INTRO')}<IsmsResponsibilities embedded /></>;
-    case 'objectives': return <IsmsObjectives embedded />;
-    case 'compliance': return <>{card('COMPLIANCE_INTRO')}<ScopeRegister slug="compliance" /></>;
+    case 'objectives': return <><KpiAiSupport /><IsmsObjectives embedded /></>;
+    case 'compliance': return <>{card('COMPLIANCE_INTRO')}<ScopeRegister slug="compliance" headerExtra={(reload) => <ScopeAiSupport kind="compliance" onAdded={reload} />} /></>;
     case 'soa': return <SoaTab sections={sections} onSaved={reloadSections} />;
     default: return <>{card('REVIEW_INTRO')}<ScopeRegister slug="review-triggers" /><ScopeRegister slug="revisions" /></>;
   }

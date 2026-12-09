@@ -131,7 +131,7 @@ function RegisterTable({ def, rows, links, orderable, busy, onEdit, onDelete, on
 }
 
 /** A register of the scope document: table with add, edit, delete and (where it applies) move up/down. */
-export function ScopeRegister({ slug, note }: { slug: RegisterSlug; note?: React.ReactNode }) {
+export function ScopeRegister({ slug, note, headerExtra }: { slug: RegisterSlug; note?: React.ReactNode; headerExtra?: (reload: () => void) => React.ReactNode }) {
   const def = REGISTERS[slug];
   const state = useLoad(() => ismsScopeApi.list(slug), [slug]);
   const links = useLinkOptions(def);
@@ -153,7 +153,10 @@ export function ScopeRegister({ slug, note }: { slug: RegisterSlug; note?: React
     <div className="card mb-4">
       <div className="card-header d-flex justify-content-between align-items-center">
         <span title={def.help}><strong>{def.title}</strong> <span className="text-muted small">({def.clause})</span></span>
-        <button className="btn btn-primary btn-sm" title={`Add a row to ${def.title.toLowerCase()}.`} onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add</button>
+        <span className="d-flex gap-2">
+          {headerExtra?.(state.reload)}
+          <button className="btn btn-primary btn-sm" title={`Add a row to ${def.title.toLowerCase()}.`} onClick={() => open()}><i className="bi bi-plus-lg me-1"></i>Add</button>
+        </span>
       </div>
       <div className="card-body">
         <div className="text-muted small mb-2">{def.help}</div>

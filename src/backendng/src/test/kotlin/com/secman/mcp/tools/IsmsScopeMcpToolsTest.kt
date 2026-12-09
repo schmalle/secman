@@ -4,6 +4,7 @@ import com.secman.domain.IsmsScope
 import com.secman.domain.McpPermission
 import com.secman.exception.IsmsValidationException
 import com.secman.dto.mcp.McpExecutionContext
+import com.secman.service.IsmsAiScopeService
 import com.secman.service.IsmsContextService
 import io.micronaut.json.JsonMapper
 import io.mockk.every
@@ -19,6 +20,8 @@ class IsmsScopeMcpToolsTest {
     private val writer = mockk<IsmsScopeItemWriter>(relaxed = true) { every { scopeKinds } returns listOf("process") }
     private val approve = ApproveIsmsScopeDocumentTool(contextService, mockk<JsonMapper>(relaxed = true))
     private val upsert = UpsertIsmsScopeItemTool(writer, mockk(relaxed = true))
+    private val helpers = mockk<IsmsAiScopeService>()
+    private val suggest = SuggestIsmsScopeItemsTool(helpers, mockk(relaxed = true))
 
     private fun context(roles: Set<String>?, delegated: Boolean = true) = McpExecutionContext(
         apiKeyId = 1, apiKeyName = "key", delegatedUserId = if (delegated) 5 else null,
@@ -65,5 +68,13 @@ class IsmsScopeMcpToolsTest {
         val unknown = run(upsert, mapOf("kind" to "everything", "item" to mapOf("name" to "x")), context(setOf("ISMS_MANAGER"))) as McpToolResult.Error
         assertThat(unknown.code).isEqualTo("VALIDATION_ERROR")
         verify(exactly = 0) { writer.upsert(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `the suggestion tool is guarded and refuses an unknown kind before calling the helper`() {
+        val args = mapOf("kind" to "everything", "description" to "Example Corp")
+        assertThat((run(suggest, args, context(setOf("USER"))) as McpToolResult.Error).code).isEqualTo("AUTHORIZATION_ERROR")
+        assertThat((run(suggest, args, context(setOf("ISMS_MANAGER"))) as McpToolResult.Error).code).isEqualTo("VALIDATION_ERROR")
+        verify(exactly = 0) { helpers.suggestProcesses(any(), any()) }
     }
 }
