@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-11 — source-scan personal-data inventory mail
+
+- **Source-scan personal-data inventory mail (2026-12-11)** — `POST /api/integrations/v1/privacy-notifications` lets `secman_source --personal-data --privacy-contact EMAIL` mail its inventory (counts, rule, category, file:line; no free text) through `EmailSender`, so the checker reuses SecMan's SMTP/SES configuration and needs no mail settings. Same authorization as `POST /runs` (assigned service user, asset access); recipients must be enabled `DPMANAGER` users (1–5), 422 otherwise; 10 requests per scanner per hour; template `integration-privacy-inventory`; nothing stored. `DPMANAGER` still grants no permissions. See `docs/INTEGRATION_RESULTS.md` §Personal-data inventory mail.
+
 ## 2026-12-11 — scanner integration efficiency and contract gate
 
 - **Scanner integration efficiency and contract gate (2026-12-11)** — `GET /api/integrations/v1/subjects/{id}` (stored-record scope, 404 outside it) and `GET /api/integrations/v1/capabilities` (limits, sources, direct modes; authenticated, informative only) are additive; `IntegrationPage` gains `page` beside `number`; `ADMIN`/`SECCHAMPION` subject and run pages use an `unscoped` predicate instead of binding every asset ID (`IntegrationAccessService.storedScope`). `integration-contract.yml` now checks out `secman_source` (new `source_extension_ref` input) and `check-integration-contract.sh` runs the web conformance tests. `secman_web_check` tests its production upload path and dropped its unused builders; both checkers cache subject listings, read the capabilities, renew an expired session once, and `secman_source` sends `lineRange`, a commit-pinned `url` and `issueUrl`. Plan: `docs/SCANNER_INTEGRATION_OPTIMIZATION_PLAN.md`; API: `docs/INTEGRATION_RESULTS.md`.

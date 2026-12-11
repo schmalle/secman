@@ -19,7 +19,8 @@ open class IntegrationController(
     private val reads: IntegrationReadService,
     private val scans: IntegrationScanService,
     private val health: IntegrationHealthNotifier,
-    private val direct: IntegrationDirectRunService
+    private val direct: IntegrationDirectRunService,
+    private val privacy: IntegrationPrivacyNotificationService
 ) {
     @Get("/scanners")
     open fun scanners(authentication: Authentication) = reads.scanners(authentication)
@@ -61,6 +62,11 @@ open class IntegrationController(
     @Post("/runs")
     open fun submit(@Body request: IntegrationRunRequest, authentication: Authentication) =
         scans.submit(request, authentication).also(health::completed)
+
+    /** Personal-data inventory mail to DPMANAGER users; scanner service user and asset access checked in the service. */
+    @Post("/privacy-notifications")
+    open fun privacyNotification(@Body request: IntegrationPrivacyNotificationRequest, authentication: Authentication) =
+        privacy.send(request, authentication)
 
     /** Direct web-check import; role-gated here, asset access enforced in the service. */
     @Post("/direct-runs")

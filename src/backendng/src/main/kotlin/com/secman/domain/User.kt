@@ -123,7 +123,8 @@ data class User(
      * - REPORT: Receives CLI-triggered email notifications (outdated assets, vulnerabilities)
      * - CYBERDEF: Cyber defence team; submits and tracks account tickets. Grants no asset or
      *   vulnerability visibility of its own (docs/CYBERDEF_TICKETS.md)
-     * - DPMANAGER: Data protection manager. Assignable only; grants no permissions or visibility yet
+     * - DPMANAGER: Data protection manager. Grants no permissions or visibility; only DPMANAGER users can
+     *   receive a source scanner's personal-data inventory mail (POST /api/integrations/v1/privacy-notifications)
      */
     enum class Role {
         USER, ADMIN, VULN, RELEASE_MANAGER, REQ, RISK, SECCHAMPION, REQADMIN, REPORT, BETA, CYBERDEF, DPMANAGER, ISMS_MANAGER

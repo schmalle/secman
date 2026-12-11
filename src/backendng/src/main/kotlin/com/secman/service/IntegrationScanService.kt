@@ -40,6 +40,10 @@ open class IntegrationRunWriter(
         access.requireAsset(subject.assetId, auth)
     }
 
+    /** The subject's asset, for display after [authorize] has checked access. */
+    @Transactional
+    open fun subjectAssetId(subjectId: Long): Long? = repository.find(IntegrationSubject::class.java, subjectId)?.assetId
+
     /** Applies one validated snapshot atomically: findings, inventory, PQC observation and subject state. */
     @Transactional
     open fun apply(validated: ValidatedIntegrationRun, auth: Authentication, direct: Boolean = false): IntegrationRunAck {

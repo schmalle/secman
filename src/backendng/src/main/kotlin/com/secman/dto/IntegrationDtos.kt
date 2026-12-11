@@ -131,3 +131,20 @@ data class WebExposureFilter(val reachability: String? = null)
 data class WebComponentFilter(
     val category: String? = null, val state: String? = "OPEN", val search: String? = null
 )
+
+/** One personal-data trace location; names a rule and category, never source text. */
+@Serdeable data class PrivacyTraceLocation(
+    val file: String, val line: Int? = null, val rule: String, val category: String, val severity: String
+)
+/** Counts only; category values are file counts. */
+@Serdeable data class PrivacyInventorySummary(
+    val traces: Int, val categories: Map<String, Int> = emptyMap(), val specialCategories: Boolean = false,
+    val lifecycleEvidence: Boolean = false, val dataInRepository: Boolean = false
+)
+/** Request to mail a source scanner's personal-data inventory to registered data protection managers. */
+@Serdeable data class IntegrationPrivacyNotificationRequest(
+    val scannerId: Long, val subjectId: Long, val recipients: List<String>,
+    val revision: String? = null, val scanStatus: String? = null,
+    val inventory: PrivacyInventorySummary, val locations: List<PrivacyTraceLocation> = emptyList()
+)
+@Serdeable data class IntegrationPrivacyNotificationAck(val scannerId: Long, val subjectId: Long, val delivered: Int, val failed: Int)

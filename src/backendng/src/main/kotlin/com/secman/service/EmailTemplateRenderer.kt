@@ -63,7 +63,8 @@ open class EmailTemplateRenderer {
             "cyberdef-ticket-created",
             "cyberdef-ticket-update",
             "cyberdef-ticket-digest",
-            "cyberdef-ticket-reminder"
+            "cyberdef-ticket-reminder",
+            "integration-privacy-inventory"
         )
     }
 

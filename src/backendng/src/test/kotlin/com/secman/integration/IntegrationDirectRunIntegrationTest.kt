@@ -188,6 +188,21 @@ class IntegrationDirectRunIntegrationTest {
     }
 
     @Test
+    fun `privacy notifications need a login and the scanner service user`() {
+        val ack = post(admin, body("https://${host()}/", 1))
+        val request = IntegrationPrivacyNotificationRequest(
+            ack.scannerId, ack.subjectId, listOf("privacy@example.test"), null, "COMPLETE",
+            PrivacyInventorySummary(1, mapOf("contact" to 1), false, false, false),
+            listOf(PrivacyTraceLocation("src/app.py", 3, "PDP-CONTACT", "contact", "low")))
+        fun send(token: String?) = http.toBlocking().exchange(
+            HttpRequest.POST("/api/integrations/v1/privacy-notifications", request).apply { token?.let { bearerAuth(it) } },
+            IntegrationPrivacyNotificationAck::class.java)
+
+        assertThat(status { send(null) }).isEqualTo(HttpStatus.UNAUTHORIZED)
+        assertThat(status { send(token(com.secman.domain.User.Role.VULN)) }).isIn(HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND)
+    }
+
+    @Test
     fun `disabled system scanner rejects direct runs and the regular runs path rejects system scanners`() {
         val token = admin
         val ack = post(token, body("https://${host()}/", 1))

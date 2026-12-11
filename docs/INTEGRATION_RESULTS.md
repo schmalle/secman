@@ -302,6 +302,39 @@ frontend. Rollback: older code ignores the new column and table. Do not drop the
 tables or the column as a rollback shortcut; their foreign keys retain history, and
 dropping `pqc_observation` discards the readiness baseline.
 
+## Personal-data inventory mail
+
+`POST /api/integrations/v1/privacy-notifications` lets the source checker mail its
+personal-data inventory (`secman_source --personal-data --privacy-contact EMAIL`) through
+SecMan's own mail backend, so the checker needs no SMTP settings of its own.
+`IntegrationPrivacyNotificationService` sends with `EmailSender`, which uses the active
+SMTP or Amazon SES configuration from **Admin → Email configuration** (falling back to
+the YAML SMTP settings) and its retry policy. Template: `integration-privacy-inventory`
+(text and HTML).
+
+Request: `{scannerId, subjectId, recipients[], revision?, scanStatus?, inventory:
+{traces, categories{name: fileCount}, specialCategories, lifecycleEvidence,
+dataInRepository}, locations: [{file, line?, rule, category, severity}]}`. Response:
+`{scannerId, subjectId, delivered, failed}`.
+
+Rules, in the order they are checked:
+
+1. Same authorization as `POST /runs`: only the scanner's assigned service user, with
+   access to the subject's asset (`IntegrationRunWriter.authorize`; 403/404).
+2. Strict validation (422): 1–5 recipients, each a plain address without CR/LF;
+   at most 500 locations; rule `PDP-…`, severity `info|low|medium`, category
+   `[a-z][a-z-]*` (at most 20), revision a hex commit ID, `scanStatus` one of the run
+   statuses. No free text (titles, evidence, model output) is accepted.
+3. Every recipient must be an enabled SecMan user holding `DPMANAGER` (422 otherwise), so
+   the endpoint can only mail registered data protection managers, never arbitrary
+   addresses.
+4. Rate limit: 10 requests per scanner per hour (429), shared limiter
+   `AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION`.
+
+The log line names actor, scanner, subject, recipient user IDs and delivered/failed
+counts, never addresses or locations. Nothing is stored. A partially failed delivery
+returns 200 with `failed > 0`; the client reports it and exits non-zero.
+
 ## Security properties
 
 - All reads are scoped through `IntegrationAccessService` and
@@ -309,6 +342,8 @@ dropping `pqc_observation` discards the readiness baseline.
 - Only the assigned service user can submit a subject run, and it must retain
   asset access. System scanners accept submissions only through `/direct-runs`
   (`ADMIN`/`VULN` with asset access), never through `/runs`.
+- Privacy-inventory mail goes only to enabled `DPMANAGER` users, carries no free text,
+  and is rate-limited per scanner.
 - Evidence is decoded, bounded, validated, and re-encoded before storage.
 - Inventory URLs must be credential-free HTTP(S) URLs without queries or fragments;
   raw response bodies and raw header values are never stored in inventory evidence.

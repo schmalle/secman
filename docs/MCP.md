@@ -81,7 +81,7 @@ Implied per role:
 | `RISK` | `ASSESSMENTS_READ/WRITE/EXECUTE` |
 | `SECCHAMPION` | `INTEGRATIONS_READ/WRITE`, `REQUIREMENTS_READ/WRITE/DELETE`, `ASSESSMENTS_READ/WRITE`, `ASSETS_READ/WRITE`, `VULNERABILITIES_READ`, `SCANS_READ`, `NOTIFICATIONS_SEND` |
 | `CYBERDEF` | `TICKETS_SUBMIT` only — no asset or vulnerability permission |
-| `DPMANAGER` | none (assignable role, no rights yet) |
+| `DPMANAGER` | none (grants no rights; marks recipients of personal-data inventory mail) |
 
 Every delegated user additionally receives `PERSONAL_INVENTORY_READ` and `TICKETS_RESPOND` before the intersection: the tools behind them scope every result to the caller's own accounts. The API key still caps both.
 

@@ -1,0 +1,23 @@
+SecMan personal-data inventory: {subject}
+================================================================
+A source scanner reported traces that this code processes personal data.
+These are leads for a privacy review, not a legal assessment or proof of absence.
+
+Subject: {subject}
+Revision: {revision}
+Scan status: {scanStatus}
+Traces: {traces}
+Special categories (GDPR Art. 9/10): {specialCategories}
+Retention, erasure or consent code found: {lifecycleEvidence}
+Probable real personal data in the repository: {dataInRepository}
+
+Categories:
+{categories}
+
+Locations:
+{locations}
+
+---
+You are receiving this because your SecMan account holds the data protection manager
+(DPMANAGER) role and the scanner named you as the privacy contact. Evidence and data
+values are never included; see the scanner's local report for details.
