@@ -304,36 +304,40 @@ dropping `pqc_observation` discards the readiness baseline.
 
 ## Personal-data inventory mail
 
-`POST /api/integrations/v1/privacy-notifications` lets the source checker mail its
-personal-data inventory (`secman_source --personal-data --privacy-contact EMAIL`) through
-SecMan's own mail backend, so the checker needs no SMTP settings of its own.
-`IntegrationPrivacyNotificationService` sends with `EmailSender`, which uses the active
-SMTP or Amazon SES configuration from **Admin → Email Configuration** (falling back to
-the YAML SMTP settings) and its retry policy. Template: `integration-privacy-inventory`
+`secman_source --engine personal-data` decides whether a repository potentially processes
+personal data: SQL and ORM table names (`customers`, `patients`, `employees`, `kunden`, …),
+columns and identifiers, logging and third-party calls. With `--privacy-contact EMAIL` it
+notifies the data privacy contact named on its command line through
+`POST /api/integrations/v1/privacy-notifications`, so the checker needs no SMTP settings of
+its own. `IntegrationPrivacyNotificationService` sends with `EmailSender`, which uses the
+active SMTP or Amazon SES configuration from **Admin → Email Configuration** (falling back
+to the YAML SMTP settings) and its retry policy. Template: `integration-privacy-inventory`
 (text and HTML).
 
 Request: `{scannerId, subjectId, recipients[], revision?, scanStatus?, inventory:
 {traces, categories{name: fileCount}, specialCategories, lifecycleEvidence,
-dataInRepository}, locations: [{file, line?, rule, category, severity}]}`. Response:
-`{scannerId, subjectId, delivered, failed}`.
+dataInRepository}, locations: [{file, line?, rule, category, severity}], tables[]}`.
+Response: `{scannerId, subjectId, delivered, failed}`.
 
 Rules, in the order they are checked:
 
 1. Same authorization as `POST /runs`: only the scanner's assigned service user, with
    access to the subject's asset (`IntegrationRunWriter.authorize`; 403/404).
-2. Strict validation (422): 1–5 recipients, each a plain address without CR/LF;
-   at most 500 locations; rule `PDP-…`, severity `info|low|medium`, category
-   `[a-z][a-z-]*` (at most 20), revision a hex commit ID, `scanStatus` one of the run
-   statuses. No free text (titles, evidence, model output) is accepted.
-3. Every recipient must be an enabled SecMan user holding `DPMANAGER` (422 otherwise), so
-   the endpoint can only mail registered data protection managers, never arbitrary
-   addresses.
-4. Rate limit: 10 requests per scanner per hour (429), shared limiter
+2. The operator must list the allowed mail domains in
+   `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS`; without it the endpoint answers 403.
+3. Strict validation (422): 1–5 recipients, each a plain address without CR/LF; at most
+   500 locations and 100 table names (SQL identifiers, optionally `schema.table`); rule
+   `PDP-…`, severity `info|low|medium`, category `[a-z][a-z-]*` (at most 20), revision a
+   hex commit ID, `scanStatus` one of the run statuses. No free text (titles, evidence,
+   model output) is accepted.
+4. Every recipient's domain must be on the allowlist (exact match, case-insensitive; 422
+   otherwise). Recipients need not be SecMan users.
+5. Rate limit: 10 requests per scanner per hour (429), shared limiter
    `AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION`.
 
-The log line names actor, scanner, subject, recipient user IDs and delivered/failed
-counts, never addresses or locations. Nothing is stored. A partially failed delivery
-returns 200 with `failed > 0`; the client reports it and exits non-zero.
+The log line names actor, scanner, subject, recipient domains and delivered/failed counts,
+never full addresses or locations. Nothing is stored. A partially failed delivery returns
+200 with `failed > 0`; the client reports it and exits non-zero.
 
 ## Security properties
 
@@ -342,8 +346,8 @@ returns 200 with `failed > 0`; the client reports it and exits non-zero.
 - Only the assigned service user can submit a subject run, and it must retain
   asset access. System scanners accept submissions only through `/direct-runs`
   (`ADMIN`/`VULN` with asset access), never through `/runs`.
-- Privacy-inventory mail goes only to enabled `DPMANAGER` users, carries no free text,
-  and is rate-limited per scanner.
+- Privacy-inventory mail goes only to operator-allowed domains, is off until those are
+  configured, carries no free text, and is rate-limited per scanner.
 - Evidence is decoded, bounded, validated, and re-encoded before storage.
 - Inventory URLs must be credential-free HTTP(S) URLs without queries or fragments;
   raw response bodies and raw header values are never stored in inventory evidence.

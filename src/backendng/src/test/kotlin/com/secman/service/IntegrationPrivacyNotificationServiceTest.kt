@@ -1,11 +1,9 @@
 package com.secman.service
 
-import com.secman.domain.User
 import com.secman.dto.IntegrationPrivacyNotificationRequest
 import com.secman.dto.PrivacyInventorySummary
 import com.secman.dto.PrivacyTraceLocation
 import com.secman.repository.AssetRepository
-import com.secman.repository.UserRepository
 import com.secman.testutil.TestDataFactory
 import io.micronaut.http.HttpStatus
 import io.micronaut.http.exceptions.HttpStatusException
@@ -23,23 +21,22 @@ import java.util.Optional
 /** Synthetic addresses on reserved domains only. */
 class IntegrationPrivacyNotificationServiceTest {
     private val writer = mockk<IntegrationRunWriter>()
-    private val users = mockk<UserRepository>()
     private val assets = mockk<AssetRepository>()
     private val sender = mockk<EmailSender>()
     private val limiter = AccountOnboardingRateLimiter()
-    private val service = IntegrationPrivacyNotificationService(writer, users, assets, sender, EmailTemplateRenderer(), limiter)
+    private val service = IntegrationPrivacyNotificationService(
+        writer, assets, sender, EmailTemplateRenderer(), limiter, "example.com, Privacy.Example.org, not a domain")
     private val auth = Authentication.build("scanner-bot", listOf("USER"))
-    private val dpo = TestDataFactory.createUserWithRoles("dpo", "dpo@example.com", User.Role.USER, User.Role.DPMANAGER)
-        .also { it.id = 7 }
     private val asset = TestDataFactory.createAsset().also { it.id = 3; it.name = "org/payments" }
 
     private fun request(recipients: List<String> = listOf("dpo@example.com"),
                         locations: List<PrivacyTraceLocation> = listOf(
-                            PrivacyTraceLocation("app/models.py", 6, "PDP-SINK", "special-category", "medium"))) =
+                            PrivacyTraceLocation("app/models.py", 6, "PDP-SINK", "special-category", "medium")),
+                        tables: List<String> = listOf("patients", "billing.customers")) =
         IntegrationPrivacyNotificationRequest(
             scannerId = 1, subjectId = 2, recipients = recipients, revision = "a".repeat(40), scanStatus = "COMPLETE",
             inventory = PrivacyInventorySummary(3, mapOf("special-category" to 1, "contact" to 2), specialCategories = true),
-            locations = locations)
+            locations = locations, tables = tables)
 
     @BeforeEach
     fun setUp() {
@@ -47,12 +44,11 @@ class IntegrationPrivacyNotificationServiceTest {
         every { writer.authorize(1, 2, auth) } returns Unit
         every { writer.subjectAssetId(2) } returns 3
         every { assets.findById(3) } returns Optional.of(asset)
-        every { users.findByEmailIgnoreCase("dpo@example.com") } returns Optional.of(dpo)
         every { sender.sendEmail(any()) } returns EmailSender.SendResult(true, attemptCount = 1)
     }
 
     @Test
-    fun `mails the inventory to a DPMANAGER through the shared email sender`() {
+    fun `mails the inventory to the named privacy contact through the shared email sender`() {
         val mail = slot<EmailSender.EmailMessage>()
         every { sender.sendEmail(capture(mail)) } returns EmailSender.SendResult(true, attemptCount = 1)
 
@@ -64,6 +60,7 @@ class IntegrationPrivacyNotificationServiceTest {
         assertThat(mail.captured.subject).isEqualTo("SecMan personal-data inventory: org/payments")
         assertThat(mail.captured.plainTextBody).contains("- [medium] PDP-SINK special-category app/models.py:6")
             .contains("Special categories (GDPR Art. 9/10): yes").contains("- contact: 2 file(s)")
+            .contains("potentially processes personal data").contains("- billing.customers\n- patients")
         assertThat(mail.captured.htmlBody).contains("PDP-SINK")
     }
 
@@ -72,23 +69,29 @@ class IntegrationPrivacyNotificationServiceTest {
         every { writer.authorize(1, 2, auth) } throws HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
         assertThatThrownBy { service.send(request(), auth) }.isInstanceOf(HttpStatusException::class.java)
         verify(exactly = 0) { sender.sendEmail(any()) }
-        verify(exactly = 0) { users.findByEmailIgnoreCase(any()) }
     }
 
     @Test
-    fun `recipients must be enabled DPMANAGER users`() {
-        val plain = TestDataFactory.createUserWithRoles("user", "user@example.com", User.Role.USER).also { it.id = 8 }
-        val disabled = TestDataFactory.createUserWithRoles("old", "old@example.com", User.Role.DPMANAGER)
-            .also { it.id = 9; it.enabled = false }
-        every { users.findByEmailIgnoreCase("user@example.com") } returns Optional.of(plain)
-        every { users.findByEmailIgnoreCase("old@example.com") } returns Optional.of(disabled)
-        every { users.findByEmailIgnoreCase("nobody@example.com") } returns Optional.empty()
-        for (address in listOf("user@example.com", "old@example.com", "nobody@example.com")) {
+    fun `recipients must be on an allowed domain and need no SecMan account`() {
+        assertThat(service.send(request(listOf("DPO@Privacy.Example.ORG")), auth).delivered).isEqualTo(1)
+        verify { sender.sendEmail(match { it.to == "dpo@privacy.example.org" }) }
+        for (address in listOf("dpo@example.net", "dpo@sub.example.com", "dpo@example.com.attacker.test")) {
             assertThatThrownBy { service.send(request(listOf(address)), auth) }
-                .isInstanceOf(HttpStatusException::class.java)
-                .hasMessageContaining("DPMANAGER")
+                .isInstanceOfSatisfying(HttpStatusException::class.java) {
+                    assertThat(it.status).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY)
+                }
         }
+        verify(exactly = 1) { sender.sendEmail(any()) }
+    }
+
+    @Test
+    fun `endpoint is off without an allowlist`() {
+        val off = IntegrationPrivacyNotificationService(writer, assets, sender, EmailTemplateRenderer(), limiter, "")
+        assertThatThrownBy { off.send(request(), auth) }
+            .isInstanceOfSatisfying(HttpStatusException::class.java) { assertThat(it.status).isEqualTo(HttpStatus.FORBIDDEN) }
         verify(exactly = 0) { sender.sendEmail(any()) }
+        assertThat(IntegrationPrivacyNotificationService.parseDomains(" a.example , *.b.example, c.example\r\n"))
+            .containsExactlyInAnyOrder("a.example", "c.example")
     }
 
     @Test
@@ -100,7 +103,9 @@ class IntegrationPrivacyNotificationServiceTest {
             request(locations = listOf(PrivacyTraceLocation("a.py", 1, "alice@example.com", "contact", "info"))),
             request(locations = listOf(PrivacyTraceLocation("a.py", 1, "PDP-IDENT", "Contact <b>", "info"))),
             request(locations = listOf(PrivacyTraceLocation("a.py", 1, "PDP-IDENT", "contact", "critical"))),
-            request(locations = listOf(PrivacyTraceLocation("a.py", 0, "PDP-IDENT", "contact", "info")))
+            request(locations = listOf(PrivacyTraceLocation("a.py", 0, "PDP-IDENT", "contact", "info"))),
+            request(tables = listOf("users; DROP TABLE x")),
+            request(tables = List(101) { "t$it" })
         )
         bad.forEach { assertThatThrownBy { service.send(it, auth) }.isInstanceOf(HttpStatusException::class.java) }
         verify(exactly = 0) { sender.sendEmail(any()) }

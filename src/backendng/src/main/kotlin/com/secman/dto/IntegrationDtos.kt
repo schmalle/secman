@@ -141,10 +141,14 @@ data class WebComponentFilter(
     val traces: Int, val categories: Map<String, Int> = emptyMap(), val specialCategories: Boolean = false,
     val lifecycleEvidence: Boolean = false, val dataInRepository: Boolean = false
 )
-/** Request to mail a source scanner's personal-data inventory to registered data protection managers. */
+/**
+ * Request to mail a source scanner's personal-data inventory to the privacy contacts named on its
+ * command line; `tables` are SQL/ORM table names that suggest records about people.
+ */
 @Serdeable data class IntegrationPrivacyNotificationRequest(
     val scannerId: Long, val subjectId: Long, val recipients: List<String>,
     val revision: String? = null, val scanStatus: String? = null,
-    val inventory: PrivacyInventorySummary, val locations: List<PrivacyTraceLocation> = emptyList()
+    val inventory: PrivacyInventorySummary, val locations: List<PrivacyTraceLocation> = emptyList(),
+    val tables: List<String> = emptyList()
 )
 @Serdeable data class IntegrationPrivacyNotificationAck(val scannerId: Long, val subjectId: Long, val delivered: Int, val failed: Int)
