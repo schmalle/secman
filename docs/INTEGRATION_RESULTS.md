@@ -308,7 +308,7 @@ dropping `pqc_observation` discards the readiness baseline.
 personal-data inventory (`secman_source --personal-data --privacy-contact EMAIL`) through
 SecMan's own mail backend, so the checker needs no SMTP settings of its own.
 `IntegrationPrivacyNotificationService` sends with `EmailSender`, which uses the active
-SMTP or Amazon SES configuration from **Admin → Email configuration** (falling back to
+SMTP or Amazon SES configuration from **Admin → Email Configuration** (falling back to
 the YAML SMTP settings) and its retry policy. Template: `integration-privacy-inventory`
 (text and HTML).
 
