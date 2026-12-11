@@ -10,6 +10,9 @@ import jakarta.inject.Singleton
 /** Removes CR/LF and other control characters from a caller-controlled value before it reaches a log line. */
 fun logSafe(value: String?, max: Int = 255): String = (value ?: "").filterNot { it.isISOControl() }.take(max)
 
+/** Which assets a stored-record read may touch: everything (`unscoped`), or exactly [assetIds]. */
+data class StoredScope(val unscoped: Boolean, val assetIds: Set<Long>)
+
 @Singleton
 class IntegrationAccessService(private val assets: AssetFilterService, private val users: UserRepository) {
     private val log = org.slf4j.LoggerFactory.getLogger(IntegrationAccessService::class.java)
@@ -22,6 +25,14 @@ class IntegrationAccessService(private val assets: AssetFilterService, private v
     fun requireCurrentAsset(assetId: Long, auth: Authentication) {
         if (!assets.canReadCurrentAsset(assetId, auth)) notFound()
     }
+    /**
+     * Stored-record scope for paged reads. ADMIN and SECCHAMPION see every asset, so they skip the ID list
+     * (which would otherwise load and bind every asset ID on each page); everyone else keeps the exact IDs.
+     * The IDs stay the authorization boundary: `unscoped` is true only for the two global roles.
+     */
+    fun storedScope(auth: Authentication): StoredScope =
+        if ("ADMIN" in auth.roles || "SECCHAMPION" in auth.roles) StoredScope(true, setOf(-1L))
+        else StoredScope(false, assets.getAuthorizedAssetIds(auth).ifEmpty { setOf(-1L) })
     fun currentAssetIds(auth: Authentication): Set<Long> = assets.getAccessibleAssetIds(auth)
     fun assetIds(auth: Authentication): Set<Long> = assets.getAuthorizedAssetIds(auth)
     fun requireWriter(scanner: IntegrationScanner, auth: Authentication) {

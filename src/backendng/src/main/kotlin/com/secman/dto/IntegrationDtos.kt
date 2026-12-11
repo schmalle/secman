@@ -68,7 +68,14 @@ data class PqcObservationFilter(val status: String? = null, val search: String? 
     val confidence: Double, val evidenceType: String, val evidence: String, val sourceUrl: String? = null
 )
 @Serdeable data class IntegrationRunAck(val id: Long, val scannerId: Long, val subjectId: Long, val status: String, val accepted: Int, val resolved: Int, val replayed: Boolean)
-@Serdeable data class IntegrationPage<T>(val content: List<T>, val totalElements: Long, val totalPages: Int, val number: Int, val size: Int)
+/** `page` repeats `number` so integration pages share the field name the PQC pages already use. */
+@Serdeable data class IntegrationPage<T>(val content: List<T>, val totalElements: Long, val totalPages: Int, val number: Int, val size: Int, val page: Int = number)
+/** Informative limits so clients can refuse a request early; the server still enforces every one of them. */
+@Serdeable data class IntegrationCapabilitiesDto(
+    val contractVersion: Int, val maxFindingsPerRun: Int, val maxComponentsPerRun: Int, val maxAttachmentsPerFinding: Int,
+    val maxAttachmentBytes: Int, val maxEvidenceBytesPerRun: Int, val maxPageSize: Int,
+    val sources: List<String>, val directModes: List<String>
+)
 @Serdeable data class IntegrationSummaryDto(val scanners: Long, val totalSubjects: Long, val healthySubjects: Long, val failedSubjects: Long, val unscannedSubjects: Long, val staleSubjects: Long, val openFindings: Long)
 @Serdeable data class IntegrationSubjectDto(
     val id: Long, val scannerId: Long, val assetId: Long, val githubRepositoryId: Long?,

@@ -113,6 +113,30 @@ class IntegrationDirectRunIntegrationTest {
     }
 
     @Test
+    fun `single subject route follows the listing scope and capabilities need a login`() {
+        val ack = post(admin, body("https://${host()}/", 1))
+        fun subject(token: String) = http.toBlocking().retrieve(
+            HttpRequest.GET<Any>("/api/integrations/v1/subjects/${ack.subjectId}").bearerAuth(token), IntegrationSubjectDto::class.java)
+
+        val found = subject(admin)
+        assertThat(found.id).isEqualTo(ack.subjectId)
+        assertThat(found.scannerId).isEqualTo(ack.scannerId)
+        assertThat(found.assetId).isEqualTo(ack.assetId)
+        assertThat(status { subject(token(com.secman.domain.User.Role.VULN)) }).isEqualTo(HttpStatus.NOT_FOUND)
+        assertThat(status { http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/integrations/v1/subjects/${ack.subjectId}")) })
+            .isEqualTo(HttpStatus.UNAUTHORIZED)
+
+        val limits = http.toBlocking().retrieve(
+            HttpRequest.GET<Any>("/api/integrations/v1/capabilities").bearerAuth(token(com.secman.domain.User.Role.VULN)),
+            IntegrationCapabilitiesDto::class.java)
+        assertThat(limits.maxFindingsPerRun).isEqualTo(500)
+        assertThat(limits.directModes).containsExactlyInAnyOrder("security", "security-extended", "visual", "pqc")
+        assertThat(limits.sources).contains("SOURCE_CODE", "WEB_SECURITY")
+        assertThat(status { http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/integrations/v1/capabilities")) })
+            .isEqualTo(HttpStatus.UNAUTHORIZED)
+    }
+
+    @Test
     fun `vuln user without an accessible asset gets 404 and nothing is created`() {
         val host = host()
         assertThat(status { post(token(com.secman.domain.User.Role.VULN), body("https://$host/", 1)) }).isEqualTo(HttpStatus.NOT_FOUND)

@@ -48,6 +48,9 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
                 uri.rawQuery != null || uri.rawFragment != null || port !in 1..65535) return null
             return host to port
         }
+        const val MAX_FINDINGS = 500
+        const val MAX_COMPONENTS = 500
+        const val MAX_ATTACHMENTS_PER_FINDING = 10
         const val MAX_ATTACHMENT_BYTES = 1024 * 1024
         const val MAX_RUN_BYTES = 5 * MAX_ATTACHMENT_BYTES
     }
@@ -59,7 +62,7 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         check(request.status in STATUSES, "Invalid status")
         check(request.startedAt >= Instant.parse("2000-01-01T00:00:00Z") &&
             request.startedAt <= request.completedAt && request.completedAt <= now.plusSeconds(300), "Invalid timestamps")
-        check(request.findings.size <= 500, "At most 500 findings are allowed")
+        check(request.findings.size <= MAX_FINDINGS, "At most $MAX_FINDINGS findings are allowed")
         check(request.findings.map { it.externalId }.toSet().size == request.findings.size, "Duplicate external IDs")
         text(request.metadataJson, 16000)
         check(parseJson(request.metadataJson).isObject, "metadataJson must be an object")
@@ -108,7 +111,7 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         try { java.net.InetAddress.getByName(value) is java.net.Inet6Address } catch (_: Exception) { false }
 
     private fun validateInventory(inventory: WebInventoryInput): Long {
-        check(inventory.components.size <= 500, "At most 500 components are allowed")
+        check(inventory.components.size <= MAX_COMPONENTS, "At most $MAX_COMPONENTS components are allowed")
         check(inventory.components.map { it.componentKey }.toSet().size == inventory.components.size,
             "Duplicate component keys")
         if (inventory.completeCoverage) {
@@ -165,7 +168,7 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         check(f.confidence == null || (f.confidence.isFinite() && f.confidence in 0.0..1.0), "Invalid confidence")
         check(f.legacyIds.size <= 10 && f.legacyIds.toSet().size == f.legacyIds.size, "Invalid legacy IDs")
         f.legacyIds.forEach { text(it, 255, true) }
-        check(f.attachments.size <= 10, "At most 10 attachments per finding")
+        check(f.attachments.size <= MAX_ATTACHMENTS_PER_FINDING, "At most $MAX_ATTACHMENTS_PER_FINDING attachments per finding")
     }
 
     private fun validateAttachment(input: IntegrationAttachmentInput): ValidatedIntegrationAttachment {

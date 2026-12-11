@@ -11,6 +11,8 @@ Base path: `/api/integrations/v1`.
 | Operation | REST | MCP |
 |---|---|---|
 | Discover assigned subjects | `GET /scanners/{id}/subjects` | `list_integration_subjects` |
+| Read one subject | `GET /subjects/{id}` | - |
+| Server limits and supported sources/modes | `GET /capabilities` | - |
 | Submit one terminal snapshot | `POST /runs` | `submit_integration_run` |
 | Health summary | `GET /summary` | `get_integration_summary` |
 | Current findings | `GET /findings[/{id}]` | `list_integration_findings`, `get_integration_finding` |
@@ -38,6 +40,31 @@ clients with:
 The mirrored `/integration-contract-test` skill documents the complete gate for
 Claude Code and Codex. CI accepts immutable 40-character extension revisions
 through `.github/workflows/integration-contract.yml`.
+
+## Single-subject lookup, capabilities and paging
+
+- `GET /api/integrations/v1/subjects/{id}` returns one `IntegrationSubjectDto` with the same
+  stored-record asset scope as the listing and 404 outside it. Clients that already know the
+  subject ID (queued deliveries, `--secman-target`) use it instead of paging through every
+  subject. It does not check the scanner: the client compares `scannerId` itself.
+- `GET /api/integrations/v1/capabilities` (any authenticated caller, no data) returns
+  `{contractVersion, maxFindingsPerRun, maxComponentsPerRun, maxAttachmentsPerFinding,
+  maxAttachmentBytes, maxEvidenceBytesPerRun, maxPageSize, sources[], directModes[]}`. The
+  numbers come from the same constants the validator enforces. They let a client refuse a
+  request early; they never replace server validation, and a client treats a 404 as an
+  older server and keeps its built-in limits.
+- `IntegrationPage` repeats its index as `page` next to `number`, matching the PQC pages.
+- Stored-record reads of subjects and runs (`GET /scanners/{id}/subjects`, `GET /runs`) no
+  longer load and bind every asset ID for `ADMIN` and `SECCHAMPION`; those two roles use an
+  `unscoped` predicate (`IntegrationAccessService.storedScope`). Everyone else still
+  filters by the exact ID list from `AssetFilterService`. Current-only reads (findings,
+  web exposure) keep their existing scope calls.
+
+Both checkers cache one subject listing per delivery run, use the single-subject lookup
+where they know the ID, read the capabilities once per run, and renew an expired session
+with one new login per run (same persisted body and run key). See the clients' own docs
+(`extensions/secman_source/docs/secman-integration.md`,
+`extensions/secman_web_check/docs/SECMAN.md`).
 
 ## Lifecycle and retained evidence
 

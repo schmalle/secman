@@ -50,6 +50,14 @@ open class IntegrationController(
                       @QueryValue(defaultValue = "100") size: Int, authentication: Authentication) =
         reads.subjects(id, page, size, authentication)
 
+    /** One authorized subject by ID: the same stored-record scope as the listing, 404 outside it. */
+    @Get("/subjects/{id}")
+    open fun subject(@PathVariable id: Long, authentication: Authentication) = reads.subject(id, authentication)
+
+    /** Limits and supported sources/modes; carries no data, so any authenticated caller may read it. */
+    @Get("/capabilities")
+    open fun capabilities() = reads.capabilities()
+
     @Post("/runs")
     open fun submit(@Body request: IntegrationRunRequest, authentication: Authentication) =
         scans.submit(request, authentication).also(health::completed)

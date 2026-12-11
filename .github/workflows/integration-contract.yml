@@ -11,6 +11,9 @@ on:
       web_extension_ref:
         description: Published web scanner commit (full 40-character SHA)
         required: true
+      source_extension_ref:
+        description: Published source checker commit (full 40-character SHA)
+        required: true
 permissions:
   contents: read
 jobs:
@@ -26,10 +29,12 @@ jobs:
           GITHUB_REF_INPUT: ${{ inputs.github_extension_ref }}
           VISUAL_REF_INPUT: ${{ inputs.visual_extension_ref }}
           WEB_REF_INPUT: ${{ inputs.web_extension_ref }}
+          SOURCE_REF_INPUT: ${{ inputs.source_extension_ref }}
         run: |
           [[ "$GITHUB_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$VISUAL_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$WEB_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@v4
         with:
           repository: schmalle/secman_ai_github
@@ -48,6 +53,12 @@ jobs:
           ref: ${{ inputs.web_extension_ref }}
           path: extensions/secman_web_check
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: schmalle/secman_source
+          ref: ${{ inputs.source_extension_ref }}
+          path: extensions/secman_source
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -63,5 +74,7 @@ jobs:
           extensions/secman_visual_check/.venv/bin/pip install -e 'extensions/secman_visual_check[dev]'
           python -m venv extensions/secman_web_check/.venv
           extensions/secman_web_check/.venv/bin/pip install -e extensions/secman_web_check pytest
+          python -m venv extensions/secman_source/.venv
+          extensions/secman_source/.venv/bin/pip install -e extensions/secman_source pytest
       - name: Check shared fixture and clients
         run: bash scripts/check-integration-contract.sh --run

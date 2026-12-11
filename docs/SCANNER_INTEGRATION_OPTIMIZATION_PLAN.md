@@ -7,7 +7,7 @@ has its own plan for its side:*
 - `secman_source`: `docs/secman-integration-optimization-plan.md`
 - `secman_web_check`: `docs/plans/2026-12-11-secman-integration-optimization.md`
 
-*Status: plan only. No code has been changed.*
+*Status: Phases 0-2 implemented on 2026-12-11 (see section 6); Phase 3 awaits decisions.*
 
 ---
 
@@ -195,3 +195,28 @@ the extension repos and are not pushed from the SecMan workflow.
   scope), A03 (new filters bound), A04 (limits stay server-enforced; capabilities are
   informative only), A07 (re-auth and API keys), A09 (actor + target + outcome on new
   denials).
+
+## 6. Implementation status (2026-12-11)
+
+Implemented on `claude/practical-mayer-ybpyxn` in all three repositories.
+
+| Step | Status | Notes |
+|---|---|---|
+| 0.1, 0.2 | done | Workflow checks out `secman_source` (`source_extension_ref`); the gate runs the web conformance and direct tests. |
+| 0.3 | done | `secman_web_check` conformance tests target `delivery.templates` / `direct_templates`; the unused builders were deleted and their assertions ported. |
+| 0.4 | done | Source fixture test checks finding keys and value types. |
+| 0.5 | done | `/integration-contract-test` updated in both skill trees. |
+| 1.1 | done | `GET /subjects/{id}`. |
+| 1.2 | **cut** | Subject filters (`assetId`, `host`, `cloudAccountId`). With the per-run cache the N+1 is gone; a server filter on `host` would also have to reproduce the client's URI/name matching exactly. Revisit only if measurements show large listings still hurt. |
+| 1.3 | done for subjects and runs | `ADMIN`/`SECCHAMPION` use an `unscoped` predicate. Findings and web-exposure reads are current-only and keep their scope calls. |
+| 1.4 | done | Both clients cache one listing per scanner and run; `secman_source` uses `GET /subjects/{id}` with a cached-listing fallback. |
+| 2.1, 2.2 | done | `GET /capabilities` from the validator constants; clients check limits (and source / direct mode) before sending and ignore a 404. The planned `integration-capabilities-v1.json` fixture was not added; the integration test pins the values. |
+| 2.3 | **deferred** | Queue spec and parity tests; the two queue copies still differ as before. |
+| 2.4 | done | One re-login per client, same persisted body and run key. |
+| 2.5 | done | `lineRange`, commit-pinned `url`, `issueUrl` (only for the scanned repository; dropped when the report's repository is not the subject's; run key recomputed). |
+| 2.6 | done | `scannerVersion` from package metadata. |
+| 2.7 | done | `page` next to `number`. |
+
+Verification and open gates are recorded in the pull request descriptions. Backend
+tests that need MariaDB were written but not run in this environment; `/finalizer`
+owns them.

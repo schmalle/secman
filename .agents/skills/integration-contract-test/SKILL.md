@@ -1,11 +1,11 @@
 ---
 name: integration-contract-test
 description: >
-  Verify that secman_web_check, secman_visual_check, and secman_ai_github use
-  SecMan's shared version-1 integration-result contract. Compares the canonical
+  Verify that secman_web_check, secman_visual_check, secman_ai_github, and
+  secman_source use SecMan's shared version-1 integration-result contract. Compares the canonical
   fixture and runs the focused backend and extension client tests without a
   database or running stack. Use when changing integration DTOs, scanner
-  subject discovery, run submission, or any of the three checker clients.
+  subject discovery, run submission, or any of the four checker clients.
 context: fork
 ---
 
@@ -17,12 +17,12 @@ context: fork
 
 # Integration contract test
 
-This is a read-only, database-free contract gate for the GitHub, visual, and
-web-security checkers. It does not start SecMan, scan targets, or submit data.
+This is a read-only contract gate for the GitHub, visual, web-security, and
+source checkers. It does not start SecMan, scan targets, or submit data.
 
 ## Run
 
-1. Confirm the root repository and all three extension repositories are on
+1. Confirm the root repository and all four extension repositories are on
    `dev` unless the user explicitly selected another branch.
 2. Ensure each extension has its project-local virtual environment. Set these
    only when the defaults are unsuitable:
@@ -31,6 +31,7 @@ web-security checkers. It does not start SecMan, scan targets, or submit data.
    export SECMAN_GITHUB_TEST_PYTHON=/path/to/python
    export SECMAN_VISUAL_TEST_PYTHON=/path/to/python
    export SECMAN_WEB_TEST_PYTHON=/path/to/python
+   export SECMAN_SOURCE_TEST_PYTHON=/path/to/python
    ```
 
 3. Run:
@@ -39,9 +40,12 @@ web-security checkers. It does not start SecMan, scan targets, or submit data.
    ./scripts/check-integration-contract.sh --run
    ```
 
-The script must prove all three fixtures exactly match
-`docs/contracts/integration-run-v1.json`, then pass the focused backend and
-Python client tests. A fixture-only pass is insufficient.
+The script must prove all four run fixtures exactly match
+`docs/contracts/integration-run-v1.json` (and the web checker's direct fixture
+matches `docs/contracts/integration-direct-run-v1.json`), then pass the focused
+backend and Python client tests. The web checker's conformance tests
+(`tests/test_contract_conformance.py`) check the bodies its production upload
+path builds, not a separate builder. A fixture-only pass is insufficient.
 
 ## Failure loop
 
@@ -51,5 +55,5 @@ error. Never weaken validation or delete assertions to make the gate green.
 
 ## Completion
 
-Report the canonical fixture comparison and the backend, GitHub, visual, and
-web checker test results separately. Also report `./scripts/check-skill-sync.sh`.
+Report the canonical fixture comparison and the backend, GitHub, visual, web,
+and source checker test results separately. Also report `./scripts/check-skill-sync.sh`.
