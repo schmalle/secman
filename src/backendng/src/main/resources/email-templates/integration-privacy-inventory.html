@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SecMan personal-data inventory</title>
+</head>
+<body style="font-family: Arial, sans-serif; color: #222; max-width: 720px; margin: 0 auto; padding: 24px;">
+  <h2 style="color: #1f4e79;">Personal-data inventory: {subject}</h2>
+
+  <p><strong>This repository potentially processes personal data.</strong> A source scanner
+     found table names, columns, identifiers or code paths that suggest it. These are leads
+     for a privacy review, not a legal assessment or proof of absence.</p>
+
+  <table style="border-collapse: collapse; margin: 16px 0;">
+    <tr><td style="padding: 2px 12px 2px 0;">Revision</td><td><code>{revision}</code></td></tr>
+    <tr><td style="padding: 2px 12px 2px 0;">Scan status</td><td>{scanStatus}</td></tr>
+    <tr><td style="padding: 2px 12px 2px 0;">Traces</td><td>{traces}</td></tr>
+    <tr><td style="padding: 2px 12px 2px 0;">Special categories (GDPR Art. 9/10)</td><td>{specialCategories}</td></tr>
+    <tr><td style="padding: 2px 12px 2px 0;">Retention, erasure or consent code found</td><td>{lifecycleEvidence}</td></tr>
+    <tr><td style="padding: 2px 12px 2px 0;">Probable real personal data in the repository</td><td>{dataInRepository}</td></tr>
+  </table>
+
+  <h3>Tables that suggest records about people</h3>
+  <pre style="background: #f5f5f5; padding: 8px;">{tables}</pre>
+
+  <h3>Categories</h3>
+  <pre style="background: #f5f5f5; padding: 8px;">{categories}</pre>
+
+  <h3>Locations</h3>
+  <pre style="background: #f5f5f5; padding: 8px; white-space: pre-wrap;">{locations}</pre>
+
+  <hr style="border: none; border-top: 1px solid #ddd; margin: 32px 0 16px;">
+
+  <p style="color: #777; font-size: 0.85em;">
+    You are receiving this because the scanner named you as the privacy contact for this
+    repository. Evidence and data values are never included; see the scanner's local
+    report for details.
+  </p>
+</body>
+</html>

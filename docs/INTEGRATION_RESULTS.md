@@ -11,6 +11,8 @@ Base path: `/api/integrations/v1`.
 | Operation | REST | MCP |
 |---|---|---|
 | Discover assigned subjects | `GET /scanners/{id}/subjects` | `list_integration_subjects` |
+| Read one subject | `GET /subjects/{id}` | - |
+| Server limits and supported sources/modes | `GET /capabilities` | - |
 | Submit one terminal snapshot | `POST /runs` | `submit_integration_run` |
 | Health summary | `GET /summary` | `get_integration_summary` |
 | Current findings | `GET /findings[/{id}]` | `list_integration_findings`, `get_integration_finding` |
@@ -38,6 +40,31 @@ clients with:
 The mirrored `/integration-contract-test` skill documents the complete gate for
 Claude Code and Codex. CI accepts immutable 40-character extension revisions
 through `.github/workflows/integration-contract.yml`.
+
+## Single-subject lookup, capabilities and paging
+
+- `GET /api/integrations/v1/subjects/{id}` returns one `IntegrationSubjectDto` with the same
+  stored-record asset scope as the listing and 404 outside it. Clients that already know the
+  subject ID (queued deliveries, `--secman-target`) use it instead of paging through every
+  subject. It does not check the scanner: the client compares `scannerId` itself.
+- `GET /api/integrations/v1/capabilities` (any authenticated caller, no data) returns
+  `{contractVersion, maxFindingsPerRun, maxComponentsPerRun, maxAttachmentsPerFinding,
+  maxAttachmentBytes, maxEvidenceBytesPerRun, maxPageSize, sources[], directModes[]}`. The
+  numbers come from the same constants the validator enforces. They let a client refuse a
+  request early; they never replace server validation, and a client treats a 404 as an
+  older server and keeps its built-in limits.
+- `IntegrationPage` repeats its index as `page` next to `number`, matching the PQC pages.
+- Stored-record reads of subjects and runs (`GET /scanners/{id}/subjects`, `GET /runs`) no
+  longer load and bind every asset ID for `ADMIN` and `SECCHAMPION`; those two roles use an
+  `unscoped` predicate (`IntegrationAccessService.storedScope`). Everyone else still
+  filters by the exact ID list from `AssetFilterService`. Current-only reads (findings,
+  web exposure) keep their existing scope calls.
+
+Both checkers cache one subject listing per delivery run, use the single-subject lookup
+where they know the ID, read the capabilities once per run, and renew an expired session
+with one new login per run (same persisted body and run key). See the clients' own docs
+(`extensions/secman_source/docs/secman-integration.md`,
+`extensions/secman_web_check/docs/SECMAN.md`).
 
 ## Lifecycle and retained evidence
 
@@ -275,6 +302,48 @@ frontend. Rollback: older code ignores the new column and table. Do not drop the
 tables or the column as a rollback shortcut; their foreign keys retain history, and
 dropping `pqc_observation` discards the readiness baseline.
 
+## Personal-data inventory mail
+
+`secman_source --engine personal-data` decides whether a repository potentially processes
+personal data: SQL and ORM table names (`customers`, `patients`, `employees`, `kunden`, …),
+columns and identifiers, logging and third-party calls. With `--privacy-contact EMAIL` it
+notifies the data privacy contact named on its command line through
+`POST /api/integrations/v1/privacy-notifications`, so the checker needs no SMTP settings of
+its own. `IntegrationPrivacyNotificationService` sends with `EmailSender`, which uses the
+active SMTP or Amazon SES configuration from **Admin → Email Configuration** (falling back
+to the YAML SMTP settings) and its retry policy. Template: `integration-privacy-inventory`
+(text and HTML).
+
+Request: `{scannerId, subjectId, recipients[], revision?, scanStatus?, inventory:
+{traces, categories{name: fileCount}, specialCategories, lifecycleEvidence,
+dataInRepository}, locations: [{file, line?, rule, category, severity}], tables[]}`.
+Response: `{scannerId, subjectId, delivered, failed}`.
+
+Rules, in the order they are checked:
+
+1. Same authorization as `POST /runs`: only the scanner's assigned service user, with
+   access to the subject's asset (`IntegrationRunWriter.authorize`; 403/404).
+2. The operator must list the allowed mail domains in
+   `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS`; without it the endpoint answers 403.
+3. Strict validation (422): 1–5 recipients, each a plain address without CR/LF; at most
+   500 locations and 100 table names (SQL identifiers, optionally `schema.table`); rule
+   `PDP-…`, severity `info|low|medium`, category `[a-z][a-z-]*` (at most 20), revision a
+   hex commit ID, `scanStatus` one of the run statuses. No free text (titles, evidence,
+   model output) is accepted.
+4. Every recipient's domain must be on the allowlist (exact match, case-insensitive; 422
+   otherwise). Recipients need not be SecMan users.
+5. Rate limit: 10 requests per scanner per hour (429), shared limiter
+   `AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION`.
+
+The log line names actor, scanner, subject, recipient domains and delivered/failed counts,
+never full addresses or locations. Nothing is stored. A partially failed delivery returns
+200 with `failed > 0`; the client reports it and exits non-zero.
+
+Online help: **Integration results → Scanner settings** shows these rules (allowlist, rate
+limit, mail content, example command) in a collapsible panel whenever the source is
+*Source code review* (`SourcePrivacyHelp.tsx`). The tab is ADMIN-only, like scanner
+configuration. On the checker side, `secman --help` ends with the same examples.
+
 ## Security properties
 
 - All reads are scoped through `IntegrationAccessService` and
@@ -282,6 +351,8 @@ dropping `pqc_observation` discards the readiness baseline.
 - Only the assigned service user can submit a subject run, and it must retain
   asset access. System scanners accept submissions only through `/direct-runs`
   (`ADMIN`/`VULN` with asset access), never through `/runs`.
+- Privacy-inventory mail goes only to operator-allowed domains, is off until those are
+  configured, carries no free text, and is rate-limited per scanner.
 - Evidence is decoded, bounded, validated, and re-encoded before storage.
 - Inventory URLs must be credential-free HTTP(S) URLs without queries or fragments;
   raw response bodies and raw header values are never stored in inventory evidence.

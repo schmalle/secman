@@ -1,0 +1,27 @@
+SecMan personal-data inventory: {subject}
+================================================================
+This repository potentially processes personal data. A source scanner found table
+names, columns, identifiers or code paths that suggest it. These are leads for a
+privacy review, not a legal assessment or proof of absence.
+
+Subject: {subject}
+Revision: {revision}
+Scan status: {scanStatus}
+Traces: {traces}
+Special categories (GDPR Art. 9/10): {specialCategories}
+Retention, erasure or consent code found: {lifecycleEvidence}
+Probable real personal data in the repository: {dataInRepository}
+
+Tables that suggest records about people:
+{tables}
+
+Categories:
+{categories}
+
+Locations:
+{locations}
+
+---
+You are receiving this because the scanner named you as the privacy contact for this
+repository. Evidence and data values are never included; see the scanner's local
+report for details.

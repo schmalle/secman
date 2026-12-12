@@ -23,6 +23,6 @@ cmp docs/contracts/integration-direct-run-v1.json extensions/secman_web_check/te
 "$github_python" -m pytest extensions/secman_ai_github/tests/test_integration_results.py \
     extensions/secman_ai_github/tests/test_cli_integration_results.py -q
 "$visual_python" -m pytest extensions/secman_visual_check/tests/test_secman_integration_results.py -q
-"$web_python" -m pytest extensions/secman_web_check/tests/test_secman_integration_results.py extensions/secman_web_check/tests/test_delivery.py extensions/secman_web_check/tests/test_integration_outbox.py -q
+"$web_python" -m pytest extensions/secman_web_check/tests/test_secman_integration_results.py extensions/secman_web_check/tests/test_contract_conformance.py extensions/secman_web_check/tests/test_secman_direct.py extensions/secman_web_check/tests/test_delivery.py extensions/secman_web_check/tests/test_integration_outbox.py -q
 
 "${SECMAN_SOURCE_TEST_PYTHON:-extensions/secman_source/.venv/bin/python}" -m pytest extensions/secman_source/tests/test_integration_results.py extensions/secman_source/tests/test_integration_outbox.py -q

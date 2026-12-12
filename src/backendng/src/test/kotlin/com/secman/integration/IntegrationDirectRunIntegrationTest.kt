@@ -113,6 +113,30 @@ class IntegrationDirectRunIntegrationTest {
     }
 
     @Test
+    fun `single subject route follows the listing scope and capabilities need a login`() {
+        val ack = post(admin, body("https://${host()}/", 1))
+        fun subject(token: String) = http.toBlocking().retrieve(
+            HttpRequest.GET<Any>("/api/integrations/v1/subjects/${ack.subjectId}").bearerAuth(token), IntegrationSubjectDto::class.java)
+
+        val found = subject(admin)
+        assertThat(found.id).isEqualTo(ack.subjectId)
+        assertThat(found.scannerId).isEqualTo(ack.scannerId)
+        assertThat(found.assetId).isEqualTo(ack.assetId)
+        assertThat(status { subject(token(com.secman.domain.User.Role.VULN)) }).isEqualTo(HttpStatus.NOT_FOUND)
+        assertThat(status { http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/integrations/v1/subjects/${ack.subjectId}")) })
+            .isEqualTo(HttpStatus.UNAUTHORIZED)
+
+        val limits = http.toBlocking().retrieve(
+            HttpRequest.GET<Any>("/api/integrations/v1/capabilities").bearerAuth(token(com.secman.domain.User.Role.VULN)),
+            IntegrationCapabilitiesDto::class.java)
+        assertThat(limits.maxFindingsPerRun).isEqualTo(500)
+        assertThat(limits.directModes).containsExactlyInAnyOrder("security", "security-extended", "visual", "pqc")
+        assertThat(limits.sources).contains("SOURCE_CODE", "WEB_SECURITY")
+        assertThat(status { http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/integrations/v1/capabilities")) })
+            .isEqualTo(HttpStatus.UNAUTHORIZED)
+    }
+
+    @Test
     fun `vuln user without an accessible asset gets 404 and nothing is created`() {
         val host = host()
         assertThat(status { post(token(com.secman.domain.User.Role.VULN), body("https://$host/", 1)) }).isEqualTo(HttpStatus.NOT_FOUND)
@@ -161,6 +185,21 @@ class IntegrationDirectRunIntegrationTest {
         )
         invalid.forEach { assertThat(status { post(token, it) }).isEqualTo(HttpStatus.BAD_REQUEST) }
         assertThat(count("SELECT COUNT(*) FROM asset WHERE name = ?", host)).isZero()
+    }
+
+    @Test
+    fun `privacy notifications need a login and the scanner service user`() {
+        val ack = post(admin, body("https://${host()}/", 1))
+        val request = IntegrationPrivacyNotificationRequest(
+            ack.scannerId, ack.subjectId, listOf("privacy@example.test"), null, "COMPLETE",
+            PrivacyInventorySummary(1, mapOf("contact" to 1), false, false, false),
+            listOf(PrivacyTraceLocation("src/app.py", 3, "PDP-CONTACT", "contact", "low")))
+        fun send(token: String?) = http.toBlocking().exchange(
+            HttpRequest.POST("/api/integrations/v1/privacy-notifications", request).apply { token?.let { bearerAuth(it) } },
+            IntegrationPrivacyNotificationAck::class.java)
+
+        assertThat(status { send(null) }).isEqualTo(HttpStatus.UNAUTHORIZED)
+        assertThat(status { send(token(com.secman.domain.User.Role.VULN)) }).isIn(HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND)
     }
 
     @Test

@@ -38,12 +38,17 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
             mapOf("unscoped" to admin, "assets" to ids.ifEmpty { setOf(-1L) }), 0, 100).content.map(IntegrationAdminService::scannerDto)
     }
 
+    open fun capabilities() = IntegrationCapabilitiesDto(
+        1, IntegrationRunValidator.MAX_FINDINGS, IntegrationRunValidator.MAX_COMPONENTS,
+        IntegrationRunValidator.MAX_ATTACHMENTS_PER_FINDING, IntegrationRunValidator.MAX_ATTACHMENT_BYTES,
+        IntegrationRunValidator.MAX_RUN_BYTES, MAX_PAGE_SIZE,
+        IntegrationRunValidator.SOURCES.sorted(), IntegrationDirectRunService.MODES.keys.toList())
+
     open fun subjects(scannerId: Long, page: Int, size: Int, auth: Authentication): IntegrationPage<IntegrationSubjectDto> {
         pagination(page, size)
-        val ids = access.assetIds(auth)
-        if (ids.isEmpty()) return emptyPage(page, size)
+        val scope = access.storedScope(auth)
         val result = repository.page(IntegrationSubject::class.java, IntegrationPageQuery.SUBJECTS,
-            mapOf("scanner" to scannerId, "assets" to ids), page, size)
+            mapOf("scanner" to scannerId, "unscoped" to scope.unscoped, "assets" to scope.assetIds), page, size)
         return mapped(result, subjectDtos(result.content))
     }
 
@@ -55,10 +60,9 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
 
     open fun runs(page: Int, size: Int, scannerId: Long?, subjectId: Long?, auth: Authentication): IntegrationPage<IntegrationRunDto> {
         pagination(page, size)
-        val ids = access.assetIds(auth)
-        if (ids.isEmpty()) return emptyPage(page, size)
+        val scope = access.storedScope(auth)
         val result = repository.page(IntegrationRun::class.java, IntegrationPageQuery.RUNS,
-            mapOf("assets" to ids, "scanner" to scannerId, "subject" to subjectId), page, size)
+            mapOf("unscoped" to scope.unscoped, "assets" to scope.assetIds, "scanner" to scannerId, "subject" to subjectId), page, size)
         val subjects = repository.findMany(IntegrationSubject::class.java, result.content.map { it.subjectId }).associateBy { it.id }
         val assets = repository.findMany(Asset::class.java, subjects.values.map { it.assetId }).associateBy { it.id }
         val scanners = repository.findMany(IntegrationScanner::class.java, result.content.map { it.scannerId }).associateBy { it.id }
@@ -240,7 +244,8 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
         }
     }
 
-    private fun pagination(page: Int, size: Int) { if (page !in 0..100000 || size !in 1..100) invalid("Invalid pagination") }
+    private fun pagination(page: Int, size: Int) { if (page !in 0..100000 || size !in 1..MAX_PAGE_SIZE) invalid("Invalid pagination") }
+    private companion object { const val MAX_PAGE_SIZE = 100 }
     private fun invalid(message: String): Nothing = throw HttpStatusException(HttpStatus.BAD_REQUEST, message)
     private fun <T> emptyPage(page: Int, size: Int) = IntegrationPage<T>(emptyList(), 0, 0, page, size)
     private fun <T, R> mapped(page: IntegrationPage<T>, content: List<R>) = IntegrationPage(content, page.totalElements, page.totalPages, page.number, page.size)

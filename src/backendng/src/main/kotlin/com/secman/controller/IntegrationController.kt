@@ -19,7 +19,8 @@ open class IntegrationController(
     private val reads: IntegrationReadService,
     private val scans: IntegrationScanService,
     private val health: IntegrationHealthNotifier,
-    private val direct: IntegrationDirectRunService
+    private val direct: IntegrationDirectRunService,
+    private val privacy: IntegrationPrivacyNotificationService
 ) {
     @Get("/scanners")
     open fun scanners(authentication: Authentication) = reads.scanners(authentication)
@@ -50,9 +51,22 @@ open class IntegrationController(
                       @QueryValue(defaultValue = "100") size: Int, authentication: Authentication) =
         reads.subjects(id, page, size, authentication)
 
+    /** One authorized subject by ID: the same stored-record scope as the listing, 404 outside it. */
+    @Get("/subjects/{id}")
+    open fun subject(@PathVariable id: Long, authentication: Authentication) = reads.subject(id, authentication)
+
+    /** Limits and supported sources/modes; carries no data, so any authenticated caller may read it. */
+    @Get("/capabilities")
+    open fun capabilities() = reads.capabilities()
+
     @Post("/runs")
     open fun submit(@Body request: IntegrationRunRequest, authentication: Authentication) =
         scans.submit(request, authentication).also(health::completed)
+
+    /** Personal-data inventory mail to DPMANAGER users; scanner service user and asset access checked in the service. */
+    @Post("/privacy-notifications")
+    open fun privacyNotification(@Body request: IntegrationPrivacyNotificationRequest, authentication: Authentication) =
+        privacy.send(request, authentication)
 
     /** Direct web-check import; role-gated here, asset access enforced in the service. */
     @Post("/direct-runs")

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { saveScanner, bindIntegrationSubject, type Scanner } from '../services/integrationsService';
 import { authenticatedGet } from '../utils/auth';
+import SourcePrivacyHelp from './SourcePrivacyHelp';
 
 export default function IntegrationScannerConfig({ scanner, onSaved }: { scanner?: Scanner; onSaved: () => void }) {
   const [name, setName] = useState(scanner?.name || '');
@@ -68,6 +69,7 @@ export default function IntegrationScannerConfig({ scanner, onSaved }: { scanner
       <div className="col-md-4 align-self-center"><label className="form-check"><input className="form-check-input" type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /><span className="form-check-label">Accept scan submissions</span></label></div>
       <div className="col-md-4 align-self-center"><button className="btn btn-primary" disabled={busy}>Save scanner</button></div>
     </form>
+    {source === 'SOURCE_CODE' && <SourcePrivacyHelp />}
     {scanner && <div className="border-top mt-3 pt-3">
       <form onSubmit={preview}>
         <label className="form-label">Target type<select className="form-select" value={targetKind} disabled={busy} onChange={e => { setTargetKind(e.target.value as typeof targetKind); setTarget(null); }}>

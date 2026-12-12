@@ -85,6 +85,35 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `global roles page subjects and runs without an ID list while other users stay scoped`() {
+        scans.submit(body(1), auth)
+        val champion = Authentication.build("champion-${UUID.randomUUID()}", listOf("SECCHAMPION", "USER"))
+        assertThat(reads.subjects(scannerId, 0, 100, champion).content.map { it.id }).contains(subjectId)
+        assertThat(reads.runs(0, 100, scannerId, null, champion).content).hasSize(1)
+
+        val outsider = Authentication.build("unassigned-user", listOf("USER"), mapOf("userId" to Long.MAX_VALUE))
+        val none = reads.subjects(scannerId, 0, 100, outsider)
+        assertThat(none.content).isEmpty()
+        assertThat(none.totalElements).isZero()
+        assertThat(reads.runs(0, 100, scannerId, null, outsider).content).isEmpty()
+        assertThatThrownBy { reads.subject(subjectId, outsider) }.isInstanceOf(HttpStatusException::class.java)
+    }
+
+    @Test
+    fun `pages repeat their index as page and capabilities mirror the enforced limits`() {
+        val page = reads.subjects(scannerId, 0, 100, auth)
+        assertThat(page.page).isEqualTo(page.number)
+        val limits = reads.capabilities()
+        assertThat(limits.maxFindingsPerRun).isEqualTo(IntegrationRunValidator.MAX_FINDINGS)
+        assertThat(limits.maxComponentsPerRun).isEqualTo(IntegrationRunValidator.MAX_COMPONENTS)
+        assertThat(limits.maxPageSize).isEqualTo(100)
+        assertThat(limits.directModes).containsExactlyInAnyOrderElementsOf(IntegrationDirectRunService.MODES.keys)
+        assertThat(limits.sources).containsExactlyInAnyOrderElementsOf(IntegrationRunValidator.SOURCES)
+        val tooMany = (1..IntegrationRunValidator.MAX_FINDINGS + 1).map { IntegrationFindingInput("f$it", severity = "LOW", title = "t") }
+        assertThatThrownBy { scans.submit(body(9, tooMany), auth) }.isInstanceOf(HttpStatusException::class.java)
+    }
+
+    @Test
     fun `atomic snapshots replay resolve reopen and retain historic evidence`() {
         val first = scans.submit(body(1, listOf(evidence())), auth)
         assertThat(scans.submit(body(1, listOf(evidence())), auth).replayed).isTrue()

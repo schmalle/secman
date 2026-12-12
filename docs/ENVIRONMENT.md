@@ -218,6 +218,12 @@ below are decompression-bomb guards checked **before** any parse — not tuning 
 | `SECMAN_ISMS_AI_MAX_INPUT_CHARS` | `150000` | document text sent for a review is truncated to this many characters. |
 | `SECMAN_ISMS_AI_ALLOW_CONFIDENTIAL` | `false` | when `false`, documents classified `CONFIDENTIAL` or `RESTRICTED` are never sent to OpenRouter. |
 
+### Source-scan privacy notifications (see `docs/INTEGRATION_RESULTS.md`)
+
+| Var | Default | Effect |
+|---|---|---|
+| `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS` | empty (off) | comma-separated exact mail domains, such as `example.com,privacy.example.org`, that `POST /api/integrations/v1/privacy-notifications` may mail. The privacy contact comes from the source checker's command line and need not be a SecMan user, so this list keeps the endpoint from becoming a mail relay. Subdomains are not included automatically. Empty: the endpoint answers 403. |
+
 ### Debug & logging
 | Var | Default | Effect |
 |---|---|---|

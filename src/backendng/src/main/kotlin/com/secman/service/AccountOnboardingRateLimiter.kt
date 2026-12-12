@@ -7,7 +7,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Fixed-window rate limiting for the account-onboarding surfaces.
+ * Fixed-window rate limiting for the account-onboarding surfaces, also reused for the scanner
+ * privacy-inventory mail ([Bucket.PRIVACY_NOTIFICATION]) so SecMan keeps one limiter.
  *
  * SecMan has no general-purpose limiter — the only existing limits are per-MCP-tool — and this
  * feature adds the first genuinely unauthenticated write path in the codebase
@@ -58,6 +59,10 @@ open class AccountOnboardingRateLimiter {
         const val SIMULATE_WINDOW_SECONDS = 3600L
         const val SIMULATE_DRY_LIMIT = 200
 
+        /** Privacy-inventory mails per scanner per hour; each one mails up to five people. */
+        const val PRIVACY_NOTIFICATION_LIMIT = 10
+        const val PRIVACY_NOTIFICATION_WINDOW_SECONDS = 3600L
+
         /** Upper bound on distinct keys held at once, across all buckets. */
         const val MAX_TRACKED_KEYS = 10_000
     }
@@ -68,7 +73,9 @@ open class AccountOnboardingRateLimiter {
         PUBLIC_POST(POST_LIMIT, POST_WINDOW_SECONDS),
         FAILED_LOOKUP(FAILED_LOOKUP_LIMIT, FAILED_LOOKUP_WINDOW_SECONDS),
         SIMULATE(SIMULATE_LIMIT, SIMULATE_WINDOW_SECONDS),
-        SIMULATE_DRY(SIMULATE_DRY_LIMIT, SIMULATE_WINDOW_SECONDS)
+        SIMULATE_DRY(SIMULATE_DRY_LIMIT, SIMULATE_WINDOW_SECONDS),
+        /** Scanner privacy-inventory mails, keyed by scanner id ([IntegrationPrivacyNotificationService]). */
+        PRIVACY_NOTIFICATION(PRIVACY_NOTIFICATION_LIMIT, PRIVACY_NOTIFICATION_WINDOW_SECONDS)
     }
 
     private data class Counter(val windowStart: Long, val count: AtomicInteger)
