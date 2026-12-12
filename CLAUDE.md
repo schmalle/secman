@@ -4,12 +4,12 @@ Security requirement, vulnerability and risk management platform.
 
 ## Stack
 
-- Backend: Kotlin 2.5.0 / Java 25, Micronaut 5.2.9, Hibernate JPA → `src/backendng/`
-- Frontend: Astro 7.4.14 + React 19 islands, Axios, JWT in the HttpOnly `secman_auth` cookie → `src/frontend/`
+- Backend: Kotlin 2.5.0 / Java 25, Micronaut 5.2.10, Hibernate JPA → `src/backendng/`
+- Frontend: Astro 7.5.1 + React 19 islands, Axios, JWT in the HttpOnly `secman_auth` cookie → `src/frontend/`
 - CLI: Kotlin + Picocli 4.7.7, AWS SDK v2 → `src/cli/`
 - Mobile relay: Go 1.24, **zero third-party dependencies** (stdlib only, incl. its own RFC 8555 ACME client) → `src/relay/`
 - DB: MariaDB 11.4, Flyway + Hibernate auto-migration
-- Build: Gradle 9.9.3 (Kotlin DSL)
+- Build: Gradle 9.9.4 (Kotlin DSL)
 - MCP: Streamable HTTP / JSON-RPC 2.0. `X-MCP-User-Email` header is **mandatory** on `tools/list` and `tools/call` (only `initialize` and `ping` exempt).
 
 ## Roles (RBAC)
@@ -349,15 +349,15 @@ Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`,
 
 ---
 
-*Last updated: 2026-12-11*
+*Last updated: 2026-12-12*
 
 ## Recent Changes
 
 Summaries of the three newest only. Every entry is written **verbatim** to `docs/CHANGELOG.md` when it happens — grep there for the full detail.
 
+- **Dependency refresh (2026-12-12)** — Micronaut 5.2.10, Flyway 13.14.0 (`flyway-core`, `flyway-mysql`), OGNL 3.4.18, AWS SDK 2.60.4 and the Gradle 9.9.4 wrapper; frontend Astro 7.5.1, `@astrojs/node` 11.2.0, `@astrojs/react` 7.1.10, chart.js 4.6.3, ESLint 10.17.0, typescript-eslint 8.75.0, `@types/node` 26.6.12, with the `glob` 15.0.3, `minimatch` 11.0.12 and `cross-spawn` 8.0.0 overrides and a new `css-what` 8.1.0 override that clears the five moderate `npm audit` findings (astro → svgo → css-select → css-what, build time only); `mcp-remote` 0.18.3 and `qs` 6.17.2 at the repository root. Already current and unchanged: Kotlin 2.5.0, KSP 2.3.15, the Micronaut application plugin 5.1.0, Shadow 9.6.1, picocli 4.7.7, JUnit 6.1.3 and the other pinned libraries. The mobile relay needs no change: it has no third-party dependencies. The two extension repositories were refreshed in the same pass (secman_web_check: sslyze 7, rich 15, mypy 2, pytest 9, httpx 0.28; secman_source: PyGithub 2.11.0). **Verified here**: `npm ci`, `npm test` (446 passing) and `npm run build` for the frontend, `npm audit` clean in both manifests, the relay's `go build`, `go vet`, `gofmt` and `go test`, and a clean Gradle compile of `backendng` (main and test sources). **Not verified here**: the database-backed backend tests, a clean backend startup (Micronaut bean wiring and Flyway only check at startup) and the `/e2ejs` and `/e2evulnexception` gates; `/finalizer` owns them before this is released. **OWASP: A06 touched** — versions stay pinned exactly and `package-lock.json` stays in step with `package.json`.
+
 - **Source-scan personal-data inventory mail (2026-12-11)** — `secman_source --engine personal-data` detects that a repository potentially processes personal data (SQL/ORM table names such as `customers` or `patients`, columns, identifiers, logging and third-party calls) and `--privacy-contact EMAIL` notifies the contact named on its command line through `POST /api/integrations/v1/privacy-notifications`, which sends with `EmailSender` so the checker reuses SecMan's SMTP/SES configuration and holds no mail settings. Same authorization as `POST /runs` (assigned service user, asset access); recipients (1–5) need not be SecMan users but must be on a domain in `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS` (exact domains, comma-separated; endpoint off with 403 when unset, 422 for other domains); payload is counts, table names, rule, category and file:line only, no free text; 10 requests per scanner per hour; template `integration-privacy-inventory`; log names recipient domains, not addresses; nothing stored. See `docs/INTEGRATION_RESULTS.md` §Personal-data inventory mail.
 
 - **Scanner integration efficiency and contract gate (2026-12-11)** — `GET /api/integrations/v1/subjects/{id}` (stored-record scope, 404 outside it) and `GET /api/integrations/v1/capabilities` (limits, sources, direct modes; authenticated, informative only) are additive; `IntegrationPage` gains `page` beside `number`; `ADMIN`/`SECCHAMPION` subject and run pages use an `unscoped` predicate instead of binding every asset ID (`IntegrationAccessService.storedScope`). `integration-contract.yml` now checks out `secman_source` (new `source_extension_ref` input) and `check-integration-contract.sh` runs the web conformance tests. `secman_web_check` tests its production upload path and dropped its unused builders; both checkers cache subject listings, read the capabilities, renew an expired session once, and `secman_source` sends `lineRange`, a commit-pinned `url` and `issueUrl`. Plan: `docs/SCANNER_INTEGRATION_OPTIMIZATION_PLAN.md`; API: `docs/INTEGRATION_RESULTS.md`.
-
-- **ISMS scope document (2026-12-09)** — the clause 4.3 scope is now a document generated from registers: **ISMS → Scope Document** (`/isms/scope-document`, 14 tabs) holds cover details, seven free-text chapters and registers for processes, exclusions (rows with justification and Annex A links; legacy free text kept, "Convert to rows" on request), interfaces, obligations, references, system categories, entities, review triggers and the revision history (V319, `/api/isms/scope/…`). The Word download and every `ISMS-REC-01` version are one secman-styled DOCX (cover with the secman logo, header/footer with page numbers, open items `[to be completed]` / `[target pending]` highlighted; no customer name, not the requirement-export company template). A deterministic completeness check separates BLOCKERs (empty statement or version, exclusion without justification, open item in the text) from WARNINGs; approval is one service call (`IsmsScopeDocumentService.approve`) shared by the UI and the new MCP tool `approve_isms_scope_document` (`ISMS_APPROVE`, `confirm: true`), keeps the two-person rule, writes an `APPROVAL` history row and logs the channel. Any scope-document edit resets the scope to DRAFT. MCP gets two read tools, seven write tools and `suggest_isms_scope_items` behind the new `ISMS_WRITE` permission; objectives may now have a pending target. AI helpers (chapter drafts, process, exclusion, obligation and KPI proposals, review of the filed document) only propose and are off unless `SECMAN_ISMS_AI_ENABLED`; chapter 4.4 also proposes categories from the asset inventory without AI, scoped through `AssetFilterService` and returned as counts only. Importing an existing document is not implemented. New skill `/isms-scope-document`. See `docs/ISMS.md`.
 
