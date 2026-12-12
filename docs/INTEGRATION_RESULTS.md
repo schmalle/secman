@@ -339,6 +339,11 @@ The log line names actor, scanner, subject, recipient domains and delivered/fail
 never full addresses or locations. Nothing is stored. A partially failed delivery returns
 200 with `failed > 0`; the client reports it and exits non-zero.
 
+Online help: **Integration results → Scanner settings** shows these rules (allowlist, rate
+limit, mail content, example command) in a collapsible panel whenever the source is
+*Source code review* (`SourcePrivacyHelp.tsx`). The tab is ADMIN-only, like scanner
+configuration. On the checker side, `secman --help` ends with the same examples.
+
 ## Security properties
 
 - All reads are scoped through `IntegrationAccessService` and

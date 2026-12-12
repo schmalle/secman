@@ -9,3 +9,10 @@ test('web security scanners can be registered and filtered', () => {
   assert.match(configSource, /<option value="WEB_SECURITY">Web security scanner<\/option>/);
   assert.match(findingsSource, /<option value="WEB_SECURITY">Web security scanner<\/option>/);
 });
+
+test('source code scanners show the personal-data notification help', () => {
+  const helpSource = readFileSync(new URL('./SourcePrivacyHelp.tsx', import.meta.url), 'utf8');
+  assert.match(configSource, /source === 'SOURCE_CODE' && <SourcePrivacyHelp \/>/);
+  assert.match(helpSource, /SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS/);
+  assert.match(helpSource, /--privacy-contact/);
+});
