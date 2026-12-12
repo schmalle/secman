@@ -1,8 +1,8 @@
 {
   "dependencies": {
-    "mcp-remote": "0.17.4"
+    "mcp-remote": "0.18.3"
   },
   "overrides": {
-    "qs": "6.17.1"
+    "qs": "6.17.2"
   }
 }
