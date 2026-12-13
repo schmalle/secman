@@ -258,14 +258,6 @@ data class McpToolsCallResult(
     val isError: Boolean? = false
 )
 
-// ===== MCP PING =====
-
-/**
- * Empty result for ping method.
- */
-@Serdeable
-class McpPingResult
-
 // ===== MCP PROTOCOL CONSTANTS =====
 
 /**
