@@ -40,6 +40,9 @@ open class DemandClassificationController(
         // data imports — 5MB is generous headroom while still bounding the in-memory
         // String/Jackson parse below (A08: upload validated before parsing).
         const val MAX_FILE_SIZE = 5 * 1024 * 1024L
+
+        // Anonymous classify stores its input, so cap the stored text.
+        const val MAX_PUBLIC_INPUT_CHARS = 20_000
     }
 
     @Serdeable
@@ -86,6 +89,8 @@ open class DemandClassificationController(
     @Secured(SecurityRule.IS_ANONYMOUS)
     @Transactional
     open fun publicClassify(@Valid @Body input: ClassificationInput): HttpResponse<ClassificationResponse> {
+        // Anonymous callers are rate-limited by AnonymousAbuseFilter; the stored row is bounded here.
+        if (input.toString().length > MAX_PUBLIC_INPUT_CHARS) return HttpResponse.badRequest()
         return try {
             log.info("Public classification request received")
             val response = classificationService.classifyDemand(input)

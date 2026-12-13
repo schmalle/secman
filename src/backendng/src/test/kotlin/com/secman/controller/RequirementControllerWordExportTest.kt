@@ -59,10 +59,6 @@ class RequirementControllerWordExportTest {
         standardExportScopeService = mockk<StandardExportScopeService>(relaxed = true),
         maxAdHocTemplateSizeBytes = 5_242_880L
     )
-    private val publicController = PublicRequirementDownloadController(
-        requirementRepository = mockk<RequirementRepository>(relaxed = true),
-        useCaseRepository = mockk<UseCaseRepository>(relaxed = true)
-    )
 
     @Test
     fun `translated word export prints each chapter once for grouped requirements`() {
@@ -169,25 +165,6 @@ class RequirementControllerWordExportTest {
 
         assertThat(paragraphTexts).contains("ID 1.1")
         assertThat(paragraphTexts).doesNotContain("ID 1.1.Appsec.Aws_Cov")
-    }
-
-    @Test
-    fun `public word export rebases visible requirement numbering to one`() {
-        val requirements = listOf(
-            requirement(id = 285L, internalId = "REQ-285", shortreq = "Use SSM for EC2 console access")
-        )
-
-        val document = createPublicWordDocument(requirements)
-        val paragraphTexts = document.paragraphs.map { it.text }
-
-        assertThat(paragraphTexts).contains(
-            "REQ-1: Use SSM for EC2 console access",
-            "ID 1.1"
-        )
-        assertThat(paragraphTexts).doesNotContain(
-            "REQ-285: Use SSM for EC2 console access",
-            "ID 285.1"
-        )
     }
 
     @Test
@@ -500,16 +477,6 @@ class RequirementControllerWordExportTest {
         )
         method.isAccessible = true
         return method.invoke(controller, requirements, "All Requirements") as XWPFDocument
-    }
-
-    private fun createPublicWordDocument(requirements: List<Requirement>): XWPFDocument {
-        val method = PublicRequirementDownloadController::class.java.getDeclaredMethod(
-            "createWordDocument",
-            List::class.java,
-            String::class.java
-        )
-        method.isAccessible = true
-        return method.invoke(publicController, requirements, "All Requirements") as XWPFDocument
     }
 
     private fun shadingFillToHex(fill: Any): String =

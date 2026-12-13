@@ -15,4 +15,6 @@ interface NormRepository : JpaRepository<Norm, Long> {
     fun findByVersion(version: String): List<Norm>
 
     fun existsByName(name: String): Boolean
+
+    fun findByIdIn(ids: Collection<Long>): List<Norm>
 }

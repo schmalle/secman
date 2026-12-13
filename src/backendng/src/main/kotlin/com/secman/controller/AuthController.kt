@@ -52,6 +52,8 @@ open class AuthController(
     // (username, client address) pair, so a remote caller cannot lock out someone else's
     // account, and failures per client address, so one address cannot spray passwords across
     // many usernames.
+    // shortcut: counters are per process, so N backend instances allow N times the limit and a restart
+    // resets them; move them to the database when we run more than one instance.
     // Uses Caffeine cache to prevent unbounded memory growth and ensure entries expire
     // after the lockout window, even under sustained enumeration attacks.
     private data class LoginAttemptRecord(val count: Int, val firstAttemptAt: Instant)

@@ -106,6 +106,18 @@ open class UserMappingController(
                 else -> throw IllegalArgumentException("Invalid status filter: $status (use ACTIVE or PENDING)")
             }
 
+            // No filter at all: let the database page instead of loading every mapping
+            if (email == null && domain == null && awsAccountId == null && statusFilter == null) {
+                val mappingPage = userMappingRepository.findAll(Pageable.from(pageNumber, pageSize))
+                return HttpResponse.ok(mapOf(
+                    "content" to mappingPage.content.map { it.toResponse() },
+                    "totalElements" to mappingPage.totalSize,
+                    "totalPages" to mappingPage.totalPages,
+                    "page" to pageNumber,
+                    "size" to pageSize
+                ))
+            }
+
             // Fetch base set based on primary filter: email > domain > awsAccountId > status > all
             var allMappings = when {
                 email != null -> userMappingRepository.findByEmail(email)

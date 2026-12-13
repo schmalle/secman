@@ -276,9 +276,8 @@ XLSX importers.
 
 Excel exports have no template concept.
 
-Three other code paths build Word documents and are **not** template-aware:
-`PublicRequirementDownloadController` (`/api/reqdl`), the MCP
-`export_requirements` tool, and the translated-export builders when
+Two other code paths build Word documents and are **not** template-aware: the MCP
+`export_requirements` tool and the translated-export builders when
 `templateMode=NONE`. That is pre-existing and unchanged here.
 
 ## 10. Testing

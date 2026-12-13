@@ -18,6 +18,8 @@ interface UseCaseRepository : JpaRepository<UseCase, Long> {
     fun findByNameContainingIgnoreCase(name: String, pageable: Pageable): Page<UseCase>
 
     fun existsByName(name: String): Boolean
+
+    fun findByIdIn(ids: Collection<Long>): List<UseCase>
     
     // Case-insensitive name validation for uniqueness
     @Query("SELECT u FROM UseCase u WHERE LOWER(u.name) = LOWER(:name)")

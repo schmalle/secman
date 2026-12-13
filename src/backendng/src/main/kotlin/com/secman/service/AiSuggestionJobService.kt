@@ -221,7 +221,11 @@ open class AiSuggestionJobService(
             finalize(jobId)
         } catch (e: Exception) {
             log.error("AI job {} crashed", jobId, e)
-            try { markFailed(jobId, e.message?.take(2000) ?: "Unknown error") } catch (_: Exception) {}
+            try {
+                markFailed(jobId, e.message?.take(2000) ?: "Unknown error")
+            } catch (inner: Exception) {
+                log.warn("AI job {} could not be marked failed; it may stay in RUNNING", jobId, inner)
+            }
         } finally {
             runningFutures.remove(jobId)
             cancelFlags.remove(jobId)

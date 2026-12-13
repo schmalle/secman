@@ -1,8 +1,4 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import ReqDownload from '../components/ReqDownload.tsx';
+// Legacy address: the public download now lives at /requirements/download.
+return Astro.redirect('/requirements/download', 301);
 ---
-
-<BaseLayout title="Download Requirements - Secman">
-    <ReqDownload client:load />
-</BaseLayout>

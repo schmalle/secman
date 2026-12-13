@@ -11,8 +11,7 @@ import org.apache.poi.xwpf.usermodel.XWPFParagraph
  * motivation / example / norm reference, and the internal ID line — using [WordExportStyle].
  *
  * This is the single implementation shared by every `.docx` builder that needs a requirement
- * list: the built-in (no-template) requirement export, the public download endpoint
- * (`PublicRequirementDownloadController`), the MCP `export_requirements` tool, and in-place /
+ * list: the built-in (no-template) requirement export, the MCP `export_requirements` tool, and in-place /
  * append rendering into a company template (`RequirementController.createTemplatedWordDocument`).
  * Before this, four call sites hand-rolled the same loop with drifting styling; this is the fix.
  *

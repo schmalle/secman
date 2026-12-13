@@ -251,8 +251,8 @@ open class ReleaseController(
             // Batch-resolve use case and norm IDs to full objects for display
             val allUsecaseIds = snapshots.flatMap { parseJsonIds(it.usecaseIdsSnapshot) }.distinct().toSet()
             val allNormIds = snapshots.flatMap { parseJsonIds(it.normIdsSnapshot) }.distinct().toSet()
-            val useCaseMap = if (allUsecaseIds.isNotEmpty()) useCaseRepository.findAll().filter { it.id!! in allUsecaseIds }.associateBy { it.id!! } else emptyMap()
-            val normMap = if (allNormIds.isNotEmpty()) normRepository.findAll().filter { it.id!! in allNormIds }.associateBy { it.id!! } else emptyMap()
+            val useCaseMap = if (allUsecaseIds.isNotEmpty()) useCaseRepository.findByIdIn(allUsecaseIds).associateBy { it.id!! } else emptyMap()
+            val normMap = if (allNormIds.isNotEmpty()) normRepository.findByIdIn(allNormIds).associateBy { it.id!! } else emptyMap()
 
             val responseDtos = snapshots.map { toSnapshotResponse(it, useCaseMap, normMap) }
 

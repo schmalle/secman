@@ -211,7 +211,11 @@ const Header = () => {
                                     {/* Every authenticated user configures their own Slack/Telegram
                                         destination and picks which events they want, so this is role-independent. */}
                                     <li><a className="dropdown-item" href="/chat-notifications"><i className="bi bi-chat-dots me-2"></i>Chat Notifications</a></li>
-                                    <li><a className="dropdown-item" href="#">Settings</a></li> {/* Placeholder */}
+                                    {/* Same destination as the gear icon, which is hidden in the collapsed mobile menu's
+                                        top row; only users who have the Administration workspace get the entry. */}
+                                    {available.includes('administration') && (
+                                        <li><a className="dropdown-item" {...workspaceLink('administration')}><i className="bi bi-gear me-2"></i>Settings</a></li>
+                                    )}
                                     <li><hr className="dropdown-divider" /></li>
                                     <li>
                                         <button className="dropdown-item" type="button" onClick={handleLogout}>

@@ -1,11 +1,13 @@
+import os
+
 import requests
 
 # Setup
-api_key = "your-api-key-here"
+api_key = os.environ["SECMAN_MCP_KEY"]
 base_url = "http://localhost:8080/api/mcp"
 
 headers = {
-    "X-MCP-API-Key": "YOURKEY",
+    "X-MCP-API-Key": api_key,
     "Content-Type": "application/json"
 }
 
