@@ -45,8 +45,6 @@ interface DemandClassificationResultRepository : JpaRepository<DemandClassificat
     @Query("SELECT r FROM DemandClassificationResult r WHERE r.appliedRule.id = :ruleId")
     fun findByAppliedRuleId(ruleId: Long): List<DemandClassificationResult>
 
-    fun findByOverriddenBy_Id(overriddenById: Long): List<DemandClassificationResult>
-
     /**
      * Nullify the overriddenBy reference when a user is deleted.
      * Preserves the classification result without blocking user deletion via

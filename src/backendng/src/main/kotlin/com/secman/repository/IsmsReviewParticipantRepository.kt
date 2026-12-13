@@ -20,8 +20,6 @@ interface IsmsReviewParticipantRepository : JpaRepository<IsmsReviewParticipant,
 
     fun findByIdIn(ids: Collection<Long>): List<IsmsReviewParticipant>
 
-    fun existsByReviewIdAndUserId(reviewId: Long, userId: Long): Boolean
-
     fun deleteByReviewId(reviewId: Long)
 
     /** The caller's own rows for reviews that are still DRAFT, newest review first. */

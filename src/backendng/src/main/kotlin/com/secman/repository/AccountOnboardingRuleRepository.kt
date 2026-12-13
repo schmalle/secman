@@ -33,23 +33,7 @@ interface AccountOnboardingRuleRepository : JpaRepository<AccountOnboardingRule,
     )
     fun findByActiveTrueOrderByPriorityOrderAscIdAsc(): List<AccountOnboardingRule>
 
-    fun findByActiveTrueAndIsDefaultTrue(): List<AccountOnboardingRule>
-
     fun findByIsDefaultTrue(): List<AccountOnboardingRule>
 
     fun countByActiveTrue(): Long
-
-    /**
-     * Rules that resolve to a given use case. Used before deleting a use case elsewhere and
-     * by the admin UI's "what breaks if I remove this" view.
-     */
-    @Query(
-        """
-        SELECT r FROM AccountOnboardingRule r
-        JOIN r.useCases u
-        WHERE u.id = :useCaseId
-        ORDER BY r.priorityOrder ASC, r.id ASC
-        """
-    )
-    fun findByUseCaseId(useCaseId: Long): List<AccountOnboardingRule>
 }

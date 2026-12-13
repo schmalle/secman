@@ -9,10 +9,6 @@ import io.micronaut.data.model.Pageable
 @Repository
 interface EolReleaseRepository : JpaRepository<EolRelease, Long> {
 
-    fun findByEolProductId(eolProductId: Long): List<EolRelease>
-
-    fun findByEolProductIdAndCycle(eolProductId: Long, cycle: String): EolRelease?
-
     @Query("DELETE FROM EolRelease r WHERE r.eolProductId = :eolProductId")
     fun deleteByEolProductId(eolProductId: Long): Int
 

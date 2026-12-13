@@ -11,8 +11,6 @@ interface EolProductRepository : JpaRepository<EolProduct, Long> {
 
     fun findBySourceKeyAndProductKey(sourceKey: String, productKey: String): EolProduct?
 
-    fun findBySourceKey(sourceKey: String, pageable: Pageable): List<EolProduct>
-
     @Query("SELECT COUNT(p) FROM EolProduct p WHERE p.sourceKey = :sourceKey")
     fun countBySourceKey(sourceKey: String): Long
 

@@ -152,13 +152,6 @@ interface UserRepository : JpaRepository<User, Long> {
     fun countByRolesContaining(role: User.Role): Long
 
     /**
-     * Users belonging to any of the given workgroups, in one query.
-     * Batch variant of [findByWorkgroupsIdOrderByUsernameAsc]; a user in several
-     * of the workgroups appears once per membership — deduplicate by id.
-     */
-    fun findByWorkgroupsIdInOrderByUsernameAsc(workgroupIds: Collection<Long>): List<User>
-
-    /**
      * Find all users that have logged in at least once.
      * Used by the admin broadcast feature to skip pending (never-activated) accounts.
      */
@@ -206,7 +199,6 @@ interface UserRepository : JpaRepository<User, Long> {
 
     @Query(value = "SELECT * FROM users WHERE username = :username FOR UPDATE", nativeQuery = true)
     fun findByUsernameForUpdate(username: String): Optional<User>
-
 
     /** Integration scanners that run as this user; `service_user_id` is a NOT NULL FK. */
     @Query("SELECT COUNT(s) FROM IntegrationScanner s WHERE s.serviceUserId = :userId")

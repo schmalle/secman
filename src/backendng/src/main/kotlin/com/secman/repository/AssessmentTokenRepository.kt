@@ -19,8 +19,6 @@ interface AssessmentTokenRepository : JpaRepository<AssessmentToken, Long> {
     @Query("SELECT t FROM AssessmentToken t WHERE t.riskAssessment.id = :assessmentId AND t.email = :email")
     fun findByRiskAssessmentIdAndEmail(assessmentId: Long, email: String): Optional<AssessmentToken>
 
-    @Query("SELECT t FROM AssessmentToken t WHERE t.riskAssessment.id = :assessmentId AND t.isUsed = false AND t.expiresAt > :now")
-    fun findValidTokensByRiskAssessmentId(assessmentId: Long, now: LocalDateTime): List<AssessmentToken>
     
     fun deleteByRiskAssessmentId(riskAssessmentId: Long): Long
 

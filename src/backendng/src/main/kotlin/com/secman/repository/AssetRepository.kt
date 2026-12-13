@@ -55,7 +55,6 @@ interface AssetRepository : JpaRepository<Asset, Long> {
     @io.micronaut.data.annotation.Query(value = AssetAccessSql.CONTAINS, nativeQuery = true)
     fun countAccessibleById(assetId: Long, userId: Long, userEmail: String): Long
 
-
     /**
      * All asset ids as a projection — for the ADMIN/SECCHAMPION short-circuit paths in
      * AssetFilterService that only need id sets. Avoids materializing the full table
@@ -151,13 +150,6 @@ interface AssetRepository : JpaRepository<Asset, Long> {
     )
     fun findAccessibleAssetIds(userId: Long, userEmail: String): List<Long>
 
-    @io.micronaut.data.annotation.Query(
-        value = AssetAccessSql.PAGE,
-        countQuery = AssetAccessSql.COUNT,
-        nativeQuery = true
-    )
-    fun findAccessibleAssetPage(userId: Long, userEmail: String, pageable: Pageable): Page<Asset>
-
     /** Read-only migration preview, keyset paginated; these metadata fields no longer grant access. */
     @io.micronaut.data.annotation.Query(value = """
         SELECT a.id FROM asset a WHERE a.id > :afterId
@@ -244,8 +236,6 @@ interface AssetRepository : JpaRepository<Asset, Long> {
             ORDER BY a.id
     """, countQuery = "SELECT COUNT(a) FROM Asset a WHERE a.crowdStrikeLastImportedAt IS NOT NULL OR a.owner = :ownerLiteral")
     fun findCleanupPopulation(ownerLiteral: String, pageable: io.micronaut.data.model.Pageable): io.micronaut.data.model.Page<Asset>
-
-    fun findByCrowdStrikeLastImportedAtBefore(cutoff: LocalDateTime): List<Asset>
 
     /** Retention candidates require both an old import and old or unknown provider contact. */
     @io.micronaut.data.annotation.Query("""
@@ -370,8 +360,6 @@ interface AssetRepository : JpaRepository<Asset, Long> {
         nativeQuery = true
     )
     fun countCurrentAwsAssetsWithInstanceId(): Long
-
-
 
     /**
      * EDR-coverage KPI: EC2 instances excluded from the denominator by an approved,

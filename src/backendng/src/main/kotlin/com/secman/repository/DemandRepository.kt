@@ -13,7 +13,6 @@ interface DemandRepository : JpaRepository<Demand, Long> {
     
     fun findByRequestorId(requestorId: Long): List<Demand>
     
-    fun findByApproverId(approverId: Long): List<Demand>
     
     fun findByStatus(status: DemandStatus): List<Demand>
     
