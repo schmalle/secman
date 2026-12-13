@@ -21,7 +21,7 @@ subprojects {
 // Common dependency versions
 ext {
     set("kotlinVersion", "2.5.0")
-    set("micronautVersion", "5.2.9")
+    set("micronautVersion", "5.2.10")
     set("jvmTarget", "25")
     set("picocliVersion", "4.7.7")
 }

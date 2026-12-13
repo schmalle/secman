@@ -37,8 +37,8 @@ dependencies {
     runtimeOnly("org.mariadb.jdbc:mariadb-java-client:4.0.0")
 
 	implementation("io.micronaut.flyway:micronaut-flyway:8.1.1")
-	runtimeOnly("org.flywaydb:flyway-core:13.13.0")
-	runtimeOnly("org.flywaydb:flyway-mysql:13.13.0")
+	runtimeOnly("org.flywaydb:flyway-core:13.14.0")
+	runtimeOnly("org.flywaydb:flyway-mysql:13.14.0")
 
     // Security
     implementation("io.micronaut.security:micronaut-security-jwt:5.5.4")
@@ -64,7 +64,7 @@ dependencies {
     implementation("org.thymeleaf:thymeleaf:3.1.7.RELEASE")
 
     constraints {
-        implementation("ognl:ognl:3.4.17") {
+        implementation("ognl:ognl:3.4.18") {
             because("Fix CVE-2026-113730 in Thymeleaf's transitive expression evaluator")
         }
     }
@@ -180,7 +180,7 @@ allOpen {
 
 graalvmNative.toolchainDetection.set(false)
 micronaut {
-    version("5.2.9")
+    version("5.2.10")
     runtime("netty")
     processing {
         incremental(true)
