@@ -3,6 +3,7 @@ package com.secman.service
 import com.secman.crowdstrike.dto.CrowdStrikeDeviceSelection
 import com.secman.crowdstrike.dto.CrowdStrikeDeviceRecord
 import com.secman.crowdstrike.dto.hostnameScope
+import com.secman.crowdstrike.dto.isForeignEc2Hardware
 import com.secman.crowdstrike.dto.selectLatestCrowdStrikeDevices
 import com.secman.domain.Asset
 import com.secman.domain.CrowdStrikeAssetIdentity
@@ -36,7 +37,8 @@ class CrowdStrikeDeviceReplacementService(
         val relocatedBindings: List<CrowdStrikeAssetIdentity> = emptyList(),
         val preservedHistoricalAids: Set<String> = emptySet(),
         val azureSubscriptionMove: CrowdStrikeAssetIdentity? = null,
-        val retainedContact: LocalDateTime? = null)
+        val retainedContact: LocalDateTime? = null,
+        val foreignIdentityCleared: Boolean = false)
 
     /** Includes transaction completion, so concurrent first imports cannot create two assets. */
     fun <T> withSelectionLocks(selection: CrowdStrikeDeviceSelection?, action: () -> T): T =
@@ -151,7 +153,9 @@ class CrowdStrikeDeviceReplacementService(
                 .any { it.crowdStrikeAid !in relocatedBindings.map { binding -> binding.crowdStrikeAid } }) {
             throw CrowdStrikeIdentityConflict("UNEXPLAINED_AID", "Stored asset has an unverified Falcon device identity")
         }
-        val changingInstance = knownWinner?.asset?.let {
+        // Falcon stamped an EC2 identity onto non-Amazon hardware that an earlier import stored.
+        val foreignCorrection = knownWinner?.takeIf { verifiesForeignIdentity(it, selection) }?.asset
+        val changingInstance = foreignCorrection == null && knownWinner?.asset?.let {
             !it.cloudInstanceId.isNullOrBlank() && !it.cloudInstanceId.equals(selected.instanceId, ignoreCase = true)
         } == true
         // A roaming enrollment lands on an instance that first booted with a short-lived
@@ -203,6 +207,7 @@ class CrowdStrikeDeviceReplacementService(
                 conflict("INSTANCE_ALREADY_BOUND", "Incoming cloud instance already belongs to another asset")
         }
         fun compatible(asset: Asset): Boolean {
+            if (asset.id == foreignCorrection?.id) return true
             fun compatibleValue(stored: String?, incoming: String?) = stored.isNullOrBlank() ||
                 (!incoming.isNullOrBlank() && stored.trim().equals(incoming.trim(), ignoreCase = true))
             val provenIdentity = identities.any { it.asset.id == asset.id }
@@ -307,7 +312,7 @@ class CrowdStrikeDeviceReplacementService(
                 }
         }) throw CrowdStrikeIdentityConflict("DUPLICATE_ASSET_CONFLICT",
             "Duplicate assets do not have proven superseded Falcon identities", instanceId = selected.instanceId, aid = selected.aid)
-        if (canonical != null && !canonical.cloudInstanceId.isNullOrBlank() &&
+        if (canonical != null && canonical.id != foreignCorrection?.id && !canonical.cloudInstanceId.isNullOrBlank() &&
             !canonical.cloudInstanceId.equals(selected.instanceId, ignoreCase = true)) {
             if (selected.instanceId.isNullOrBlank()) throw CrowdStrikeIdentityConflict("INCOMPLETE_IDENTITY",
                 "Missing replacement cloud instance metadata", canonical.id, canonical.cloudInstanceId, selected.instanceId, selected.aid, canonical.updatedAt)
@@ -322,7 +327,25 @@ class CrowdStrikeDeviceReplacementService(
                 bindings.size != 1 || bindings.singleOrNull()?.crowdStrikeAid != selected.aid ||
                     bindings.singleOrNull()?.falconFirstSeenAt == null
             }), canonical?.cloudInstanceId?.takeIf { changingInstance }, relocatedBindings, preservedHistoricalAids,
-            retainedContact = retainedContact)
+            retainedContact = retainedContact,
+            foreignIdentityCleared = canonical != null && canonical.id == foreignCorrection?.id)
+    }
+
+    /** Every condition must hold; anything missing keeps the ordinary rejection codes. */
+    private fun verifiesForeignIdentity(binding: CrowdStrikeAssetIdentity, selection: CrowdStrikeDeviceSelection): Boolean {
+        val selected = selection.selected
+        val rejected = selected.rejectedCloudIdentity ?: return false
+        val asset = binding.asset
+        fun clearable(stored: String?, reported: String?) = stored.isNullOrBlank() || sameIdentityValue(stored, reported)
+        val observed = LocalDateTime.ofInstant(selection.observedAt, ZoneOffset.UTC)
+        return selected.instanceId.isNullOrBlank() && selected.cloudAccountId.isNullOrBlank() &&
+            isForeignEc2Hardware(selected.serviceProvider, rejected.systemManufacturer) &&
+            (!asset.cloudInstanceId.isNullOrBlank() || !asset.cloudAccountId.isNullOrBlank()) &&
+            clearable(asset.cloudInstanceId, rejected.instanceId) && clearable(asset.cloudAccountId, rejected.cloudAccountId) &&
+            binding.falconFirstSeenAt != null && binding.falconFirstSeenAt == selected.firstSeen?.toFalconEnrollmentTime() &&
+            sameIdentityValue(asset.adDomain, selected.adDomain) &&
+            binding.identityObservedAt?.let { observed > it } == true &&
+            identityRepository.findByAssetIdIn(listOf(requireNotNull(asset.id))).singleOrNull()?.crowdStrikeAid == selected.aid
     }
 
     /**
@@ -414,6 +437,24 @@ class CrowdStrikeDeviceReplacementService(
         }
     }
 
+    private fun clearForeignIdentity(asset: Asset, selection: CrowdStrikeDeviceSelection, actor: String) {
+        val selected = selection.selected
+        val safeActor = actor.replace('\r', '_').replace('\n', '_').take(255)
+        entityManager.persist(com.secman.domain.CrowdStrikeInstanceTransition(
+            assetId = requireNotNull(asset.id), crowdStrikeAid = selected.aid,
+            formerInstanceId = asset.cloudInstanceId ?: requireNotNull(selected.rejectedCloudIdentity).instanceId,
+            instanceId = null, cloudAccountId = asset.cloudAccountId, adDomain = selected.adDomain,
+            falconFirstSeenAt = requireNotNull(selected.firstSeen).toFalconEnrollmentTime(),
+            falconLastSeenAt = selected.lastSeen?.let { LocalDateTime.ofInstant(it, ZoneOffset.UTC) },
+            observedAt = LocalDateTime.ofInstant(selection.observedAt, ZoneOffset.UTC),
+            actor = safeActor, reason = "FOREIGN_EC2_IDENTITY_CLEARED"))
+        asset.cloudInstanceId = null
+        asset.cloudAccountId = null
+        assetRepository.update(asset)
+        log.info("Falcon foreign EC2 identity actor={} assetId={} aid={} outcome=cleared-in-import-transaction",
+            safeActor, asset.id, selected.aid)
+    }
+
     private fun canDeleteDuplicate(asset: Asset): Boolean {
         if (asset.manualCreator != null || asset.scanUploader != null ||
             asset.owner != com.secman.constants.AssetOwners.CROWDSTRIKE_IMPORT || asset.workgroups.isNotEmpty()) return false
@@ -469,6 +510,7 @@ class CrowdStrikeDeviceReplacementService(
                 actor.replace('\r', '_').replace('\n', '_'), asset.id,
                 former.replace('\r', '_').replace('\n', '_'), selected.instanceId)
         }
+        if (replacement.foreignIdentityCleared) clearForeignIdentity(asset, selection, actor)
         // Historical evidence is separate from the single current binding used for matching.
         (listOf(selection.selected) + selection.superseded).filterNot {
             it.aid in replacement.preservedHistoricalAids

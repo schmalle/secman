@@ -787,9 +787,36 @@ When several enrollments on the same instance and account tie for latest contact
 the fleet import preserves that instance's saved data and reports the tied AIDs.
 Other instances continue importing. An in-window tie makes the run incomplete
 and the cleanup pass requires a complete inventory.
-The fleet import also excludes a shared legacy EC2 ID when Falcon reports it
-for devices with different hardware manufacturers and serial numbers. These
-reports require identity review even when their contact times differ.
+Falcon's legacy `AWS_EC2` decorator can stamp one instance ID and account onto
+unrelated on-prem hosts. When a device with a hostname reports `AWS_EC2` together
+with a recognised non-Amazon manufacturer (VMware, HP/HPE, Dell, Lenovo, Microsoft
+Corporation, Fujitsu, Cisco, Supermicro, Nutanix, QEMU, IBM, Intel; `isForeignEc2Hardware`),
+every query path drops its instance ID and account and keeps them as
+`rejectedCloudIdentity` evidence on the device record. The host imports by Falcon
+device ID without AWS identity, so it grants no account-based visibility, and the
+genuine EC2 machine in the same group is no longer blocked. Amazon, Xen, Apple,
+blank and unrecognised manufacturers stay as reported. If several of those share an
+instance, the fleet import still excludes the group when manufacturers and serial
+numbers differ, and the identity needs review. A nameless device keeps its values.
+`queryVulnerabilitiesByInstanceId` ignores devices whose identity was rejected.
+
+An asset stored by an earlier import with the bogus identity is corrected, not
+rejected, when the backend itself re-evaluates the hardware as foreign and all of
+these hold: the selected AID is the asset's only binding, its Falcon first-seen
+equals the stored enrollment, the AD domain matches, the stored instance equals the
+rejected one (the stored account is blank or equals the rejected account), and the
+observation is newer than the binding's. The asset's `cloudInstanceId` and
+`cloudAccountId` are cleared and one `crowdstrike_instance_transition` row with reason
+`FOREIGN_EC2_IDENTITY_CLEARED` is written in the same transaction (V320 makes
+`instance_id` and `cloud_account_id` nullable). Findings, finding dates, workgroups and
+the asset id are untouched, and a repeat import writes no second row. Any missing
+proof keeps the ordinary rejection codes.
+
+`secman query servers` prints one WARNING per rejected instance ID with the host count
+and one conflict error per remaining shared instance ID; every host and AID stays in
+the reconcile exclusion. Deploy the backend before the CLI: an older backend ignores
+the new `rejectedCloudIdentity` field and keeps rejecting stored assets that already
+hold the bogus identity.
 
 Hostname-specific lookups expose failed AIDs. A failed device query, cursor loop,
 404 after pagination starts, exhausted timeout retry, or page cap makes the lookup

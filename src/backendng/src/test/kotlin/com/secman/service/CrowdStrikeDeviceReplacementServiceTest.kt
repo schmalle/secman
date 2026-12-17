@@ -428,4 +428,79 @@ class CrowdStrikeDeviceReplacementServiceTest {
         verify(exactly = 0) { deletion.deleteAsset(any(), any(), any(), any()) }
     }
 
+    private val vmEvidence = com.secman.crowdstrike.dto.CrowdStrikeRejectedCloudIdentity(
+        "i-0123456789abcdef0", "123456789012", "VMware, Inc.")
+    private val foreign = newest.copy(instanceId = null, cloudAccountId = null, serviceProvider = "AWS_EC2",
+        lastSeen = Instant.parse("2026-03-01T00:00:00Z"), rejectedCloudIdentity = vmEvidence)
+
+    private fun foreignBinding(device: CrowdStrikeDeviceRecord = foreign, instance: String? = vmEvidence.instanceId,
+        account: String? = vmEvidence.cloudAccountId, firstSeen: Instant? = device.firstSeen): CrowdStrikeAssetIdentity {
+        val asset = Asset(id = 7L, name = device.hostname, type = "SERVER", owner = "CrowdStrike Import",
+            cloudInstanceId = instance, cloudAccountId = account)
+        return CrowdStrikeAssetIdentity(asset = asset, crowdStrikeAid = device.aid, sourceHostname = device.hostname,
+            falconFirstSeenAt = firstSeen?.let { LocalDateTime.ofInstant(it, ZoneOffset.UTC) },
+            falconLastSeenAt = LocalDateTime.of(2026, 2, 10, 0, 0),
+            identityObservedAt = LocalDateTime.of(2026, 2, 11, 0, 0))
+    }
+
+    private fun foreignBatch(device: CrowdStrikeDeviceRecord) = batch.copy(hostname = device.hostname,
+        cloudInstanceId = null, cloudAccountId = null, crowdStrikeAids = setOf(device.aid),
+        deviceSelection = CrowdStrikeDeviceSelection(device))
+
+    @Test
+    fun `foreign EC2 identity stored by an earlier import is cleared and audited without a reset`() {
+        val binding = foreignBinding()
+        stub(binding)
+        val evidence = CrowdStrikeDeviceSelection(foreign)
+        val plan = service.prepare(foreignBatch(foreign), evidence)
+        assertThat(plan.asset).isSameAs(binding.asset)
+        assertThat(plan.foreignIdentityCleared).isTrue()
+        assertThat(plan.snapshotChanged).isFalse()
+        assertThat(plan.formerInstanceId).isNull()
+        val transition = io.mockk.slot<com.secman.domain.CrowdStrikeInstanceTransition>()
+        every { em.persist(capture(transition)) } returns Unit
+        every { assets.update(any<Asset>()) } answers { firstArg() }
+        service.finish(binding.asset, plan, evidence, "admin\nforged")
+        assertThat(binding.asset.cloudInstanceId).isNull()
+        assertThat(binding.asset.cloudAccountId).isNull()
+        assertThat(transition.captured.reason).isEqualTo("FOREIGN_EC2_IDENTITY_CLEARED")
+        assertThat(transition.captured.formerInstanceId).isEqualTo(vmEvidence.instanceId)
+        assertThat(transition.captured.instanceId).isNull()
+        assertThat(transition.captured.actor).doesNotContain("\n")
+        verify { assets.update(binding.asset) }
+        verify(exactly = 0) { products.deleteByAssetId(any()) }
+    }
+
+    @Test
+    fun `stored account without instance is cleared when it equals the rejected account`() {
+        val binding = foreignBinding(instance = null)
+        stub(binding)
+        assertThat(service.prepare(foreignBatch(foreign), CrowdStrikeDeviceSelection(foreign)).foreignIdentityCleared).isTrue()
+    }
+
+    @Test
+    fun `ordinary blank metadata never clears the stored identity`() {
+        val noEvidence = foreign.copy(rejectedCloudIdentity = null)
+        stub(foreignBinding(noEvidence))
+        assertThatThrownBy { service.prepare(foreignBatch(noEvidence), CrowdStrikeDeviceSelection(noEvidence)) }
+            .isInstanceOf(CrowdStrikeIdentityConflict::class.java)
+    }
+
+    @Test
+    fun `unproven foreign identity claims keep the existing rejection`() {
+        fun refused(device: CrowdStrikeDeviceRecord, binding: CrowdStrikeAssetIdentity, vararg extra: CrowdStrikeAssetIdentity) {
+            stub(binding, *extra)
+            assertThatThrownBy { service.prepare(foreignBatch(device), CrowdStrikeDeviceSelection(device)) }
+                .isInstanceOf(CrowdStrikeIdentityConflict::class.java)
+        }
+        fun withMaker(maker: String) = foreign.copy(rejectedCloudIdentity = vmEvidence.copy(systemManufacturer = maker))
+        withMaker("Amazon EC2").let { refused(it, foreignBinding(it)) }
+        withMaker("Acme Works").let { refused(it, foreignBinding(it)) }
+        refused(foreign, foreignBinding(instance = "i-0fedcba9876543210"))
+        refused(foreign, foreignBinding(account = "999999999999"))
+        refused(foreign, foreignBinding(firstSeen = foreign.firstSeen!!.plusSeconds(60)))
+        val binding = foreignBinding()
+        refused(foreign, binding, CrowdStrikeAssetIdentity(asset = binding.asset, crowdStrikeAid = "aid-other",
+            sourceHostname = foreign.hostname))
+    }
 }

@@ -15,10 +15,11 @@ data class CrowdStrikeInstanceTransition(
     var crowdStrikeAid: String,
     @Column(name = "former_instance_id", nullable = false, length = 255)
     var formerInstanceId: String,
-    @Column(name = "instance_id", nullable = false, length = 255)
-    var instanceId: String,
-    @Column(name = "cloud_account_id", nullable = false, length = 255)
-    var cloudAccountId: String,
+    // Null when the row records an identity that was cleared; cloudAccountId then holds the cleared account.
+    @Column(name = "instance_id", length = 255)
+    var instanceId: String?,
+    @Column(name = "cloud_account_id", length = 255)
+    var cloudAccountId: String?,
     @Column(name = "ad_domain", length = 255)
     var adDomain: String?,
     @Column(name = "falcon_first_seen_at", nullable = false)

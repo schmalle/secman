@@ -6,6 +6,8 @@ import com.secman.cli.config.ConfigLoader
 import com.secman.cli.service.CliHttpClient
 import com.secman.cli.service.VulnerabilityStorageService
 import com.secman.cli.service.buildCrowdStrikeServerBatches
+import com.secman.cli.service.conflictingCloudIdentityErrors
+import com.secman.cli.service.rejectedCloudIdentityWarnings
 import com.secman.crowdstrike.CrowdStrikeSeverityScope
 import com.secman.crowdstrike.SlaAnchor
 import com.secman.crowdstrike.client.StreamingVulnerabilityBatch
@@ -311,17 +313,14 @@ class ServersCommand {
                                 "Another enrollment on the same instance has the same latest contact; existing findings preserved")
                         }
                     }
-                    totalErrorCount += streamResult.conflictingCloudDevices.size
+                    rejectedCloudIdentityWarnings(streamResult.queriedHosts).forEach { log.warn(it); System.err.println(it) }
                     for (device in streamResult.conflictingCloudDevices) {
-                        val hostname = device.hostname?.replace('\r', '_')?.replace('\n', '_')
-                        val aid = device.crowdStrikeAid?.replace('\r', '_')?.replace('\n', '_')
-                        val instance = device.instanceId?.replace('\r', '_')?.replace('\n', '_')
-                        hostname?.let(allFailedHostnames::add)
-                        aid?.let(allFailedAids::add)
-                        if (allErrors.size < MAX_RETAINED_ERRORS) {
-                            allErrors.add("Conflicting Falcon cloud identity for '$hostname' [AID=$aid]: " +
-                                "Legacy EC2 instance $instance was reported by different hardware; existing findings preserved")
-                        }
+                        device.hostname?.replace('\r', '_')?.replace('\n', '_')?.let(allFailedHostnames::add)
+                        device.crowdStrikeAid?.replace('\r', '_')?.replace('\n', '_')?.let(allFailedAids::add)
+                    }
+                    conflictingCloudIdentityErrors(streamResult.conflictingCloudDevices).forEach { message ->
+                        totalErrorCount++
+                        if (allErrors.size < MAX_RETAINED_ERRORS) allErrors.add(message)
                     }
                     if (totalVulns == 0) {
                         System.out.println("No complete vulnerability results found matching criteria")

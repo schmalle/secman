@@ -397,7 +397,7 @@ class CrowdStrikeApiClientImplPaginationLoopTest {
             "service_provider_account_id" to "123456789012", "first_seen" to contact.minusSeconds(300).toString(),
             "last_seen" to contact.minusSeconds(if (id == "aid-conflict-a") 1 else 0).toString(),
             "service_provider" to "AWS_EC2",
-            "system_manufacturer" to if (id == "aid-conflict-a") "HPE" else "VMware",
+            "system_manufacturer" to if (id == "aid-conflict-a") "Acme Works" else "Globex Systems",
             "serial_number" to id
         ) }
         every { blockingClient.exchange(any<HttpRequest<Any>>(), Map::class.java) } answers {
@@ -422,6 +422,94 @@ class CrowdStrikeApiClientImplPaginationLoopTest {
             .containsExactlyInAnyOrder("aid-conflict-a", "aid-conflict-b")
         assertThat(result.queriedHosts.map { it.crowdStrikeAid }).containsExactly("aid-independent")
         assertThat(result.inventoryContacts).isNull()
+    }
+
+    private fun foreignEc2Devices(ids: List<String>): List<Map<String, Any>> {
+        val contact = Instant.now().minusSeconds(60)
+        val makers = mapOf("aid-vm-1" to "VMware, Inc.", "aid-vm-2" to "VMware, Inc.", "aid-vm-3" to "VMware, Inc.",
+            "aid-hpe" to "HPE", "aid-ec2" to "Amazon EC2")
+        return ids.map { id ->
+            mapOf("device_id" to id, "hostname" to "host-$id", "instance_id" to "i-0123456789abcdef0",
+                "service_provider_account_id" to "123456789012", "first_seen" to contact.minusSeconds(300).toString(),
+                "last_seen" to contact.toString(), "service_provider" to "AWS_EC2",
+                "system_manufacturer" to makers.getValue(id), "serial_number" to id)
+        }
+    }
+
+    @Test
+    fun `foreign hardware loses the shared EC2 identity while the Amazon host keeps it`() {
+        val ids = listOf("aid-vm-1", "aid-vm-2", "aid-vm-3", "aid-hpe", "aid-ec2")
+        val devices = foreignEc2Devices(ids)
+        every { blockingClient.exchange(any<HttpRequest<Any>>(), Map::class.java) } answers {
+            val request = firstArg<HttpRequest<Any>>()
+            val uri = request.uri.toString()
+            when {
+                uri.contains("/devices/combined/") -> HttpResponse.ok(combinedDeviceResponse(*ids.toTypedArray()))
+                uri.contains("/devices/entities/") -> HttpResponse.ok(mapOf("resources" to devices))
+                uri.contains("/spotlight/") -> {
+                    val queried = ids.filter { request.parameters.get("filter").orEmpty().contains(it) }
+                    HttpResponse.ok(spotlightPage(queried.map { aid -> vulnResource("f-$aid", aid) + mapOf("host_info" to mapOf(
+                        "hostname" to "host-$aid", "instance_id" to "i-0123456789abcdef0",
+                        "service_provider_account_id" to "123456789012")) }, null, queried.size))
+                }
+                else -> error("Unexpected request: $uri")
+            }
+        }
+        val rows = mutableListOf<com.secman.crowdstrike.dto.CrowdStrikeVulnerabilityDto>()
+        val result = client.queryServersWithFiltersStreaming("SERVER", "HIGH", 0, config, 100, 1, 200) { rows.addAll(it.vulnerabilities) }
+        assertThat(result.conflictingCloudDevices).isEmpty()
+        assertThat(result.queriedHosts.map { it.crowdStrikeAid }).containsExactlyInAnyOrderElementsOf(ids)
+        val byAid = result.queriedHosts.associateBy { it.crowdStrikeAid }
+        assertThat(byAid.getValue("aid-ec2").instanceId).isEqualTo("i-0123456789abcdef0")
+        (ids - "aid-ec2").forEach { aid ->
+            val host = byAid.getValue(aid)
+            assertThat(host.instanceId).isNull()
+            assertThat(host.cloudAccountId).isNull()
+            assertThat(host.deviceSelection!!.selected.rejectedCloudIdentity!!.instanceId).isEqualTo("i-0123456789abcdef0")
+        }
+        assertThat(rows).hasSize(5)
+        rows.filter { it.crowdStrikeAid != "aid-ec2" }.forEach {
+            assertThat(it.cloudInstanceId).isNull()
+            assertThat(it.cloudAccountId).isNull()
+        }
+        assertThat(rows.single { it.crowdStrikeAid == "aid-ec2" }.cloudAccountId).isEqualTo("123456789012")
+    }
+
+    @Test
+    fun `single AID query strips foreign identity from findings and records`() {
+        val ids = listOf("aid-vm-1")
+        val devices = foreignEc2Devices(ids)
+        every { blockingClient.exchange(any<HttpRequest<Any>>(), Map::class.java) } answers {
+            val uri = firstArg<HttpRequest<Any>>().uri.toString()
+            when {
+                uri.contains("/devices/entities/") -> HttpResponse.ok(mapOf("resources" to devices))
+                uri.contains("/network-address-history/") -> HttpResponse.ok(mapOf("resources" to emptyList<Any>()))
+                uri.contains("/spotlight/") -> HttpResponse.ok(spotlightPage(listOf(vulnResource("x", "aid-vm-1") +
+                    mapOf("host_info" to mapOf("instance_id" to "i-0123456789abcdef0", "service_provider_account_id" to "123456789012"))), null, 1))
+                else -> error("Unexpected request: $uri")
+            }
+        }
+        val response = client.queryDeviceVulnerabilities(null, "aid-vm-1", false, config)
+        assertThat(response.vulnerabilities.single().cloudInstanceId).isNull()
+        assertThat(response.vulnerabilities.single().cloudAccountId).isNull()
+        val record = client.resolveDeviceRecords(setOf("aid-vm-1"), config).single()
+        assertThat(record.instanceId).isNull()
+        assertThat(record.rejectedCloudIdentity!!.systemManufacturer).isEqualTo("VMware, Inc.")
+    }
+
+    @Test
+    fun `instance lookup ignores devices whose identity was rejected`() {
+        val devices = foreignEc2Devices(listOf("aid-vm-1"))
+        every { blockingClient.exchange(any<HttpRequest<Any>>(), Map::class.java) } answers {
+            val uri = firstArg<HttpRequest<Any>>().uri.toString()
+            when {
+                uri.contains("/devices/queries/") -> HttpResponse.ok(deviceQueryResponse("aid-vm-1"))
+                uri.contains("/devices/entities/") -> HttpResponse.ok(mapOf("resources" to devices))
+                else -> error("Unexpected request: $uri")
+            }
+        }
+        assertThatThrownBy { client.queryVulnerabilitiesByInstanceId("i-0123456789abcdef0", config) }
+            .isInstanceOf(com.secman.crowdstrike.exception.NotFoundException::class.java)
     }
 
     @Test

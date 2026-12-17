@@ -324,4 +324,37 @@ class CrowdStrikeInstanceTransitionIntegrationTest {
         }
         assertThat(identities.findByCrowdStrikeAidIn(devices.map { it.aid })).hasSize(18)
     }
+
+    @Test
+    fun `foreign EC2 identity stored earlier is cleared once and keeps findings dates and workgroups`() {
+        val original = device().copy(serviceProvider = "AWS_EC2")
+        val observed = Instant.now().minusSeconds(5)
+        importer.importVulnerabilitiesForServer(batch(original, observed), "test-admin", true)
+        val id = assetId(original)
+        val group = workgroups.save(com.secman.domain.Workgroup(name = "Foreign-${UUID.randomUUID()}"))
+        groupIds.add(requireNotNull(group.id))
+        jpaTransactions.executeWrite {
+            val stored = assets.findById(id).orElseThrow()
+            stored.workgroups.add(group)
+            assets.update(stored)
+        }
+        val firstSeen = scalar("SELECT first_seen_at FROM vulnerability WHERE asset_id = ? AND source = 'CROWDSTRIKE'", id)
+        val foreign = original.copy(instanceId = null, cloudAccountId = null, rejectedCloudIdentity =
+            com.secman.crowdstrike.dto.CrowdStrikeRejectedCloudIdentity(original.instanceId!!, original.cloudAccountId, "VMware, Inc."))
+        val wrongMaker = foreign.copy(rejectedCloudIdentity = foreign.rejectedCloudIdentity!!.copy(systemManufacturer = "Amazon EC2"))
+        assertThatThrownBy { importer.importVulnerabilitiesForServer(batch(wrongMaker, observed.plusSeconds(1)), "test-admin", true) }
+            .isInstanceOf(CrowdStrikeIdentityConflict::class.java)
+        assertThat(assets.findById(id).orElseThrow().cloudInstanceId).isEqualTo(original.instanceId)
+        importer.importVulnerabilitiesForServer(batch(foreign, observed.plusSeconds(2)), "test-admin", true)
+        val stored = assets.findById(id).orElseThrow()
+        assertThat(stored.cloudInstanceId).isNull()
+        assertThat(stored.cloudAccountId).isNull()
+        assertThat(transitionCount(id)).isEqualTo(1)
+        assertThat(scalar("SELECT reason FROM crowdstrike_instance_transition WHERE asset_id = ?", id)).isEqualTo("FOREIGN_EC2_IDENTITY_CLEARED")
+        assertThat(scalar("SELECT first_seen_at FROM vulnerability WHERE asset_id = ? AND source = 'CROWDSTRIKE'", id)).isEqualTo(firstSeen)
+        assertThat((scalar("SELECT COUNT(*) FROM asset_workgroups WHERE asset_id = ? AND workgroup_id = ?", id, group.id) as Number).toInt()).isEqualTo(1)
+        assertThat(assetId(foreign)).isEqualTo(id)
+        importer.importVulnerabilitiesForServer(batch(foreign, observed.plusSeconds(3)), "test-admin", true)
+        assertThat(transitionCount(id)).isEqualTo(1)
+    }
 }

@@ -24,8 +24,33 @@ data class CrowdStrikeDeviceRecord(
     @field:Size(max = 64)
     val productType: String? = null,
     @field:Size(max = 64)
-    val serviceProvider: String? = null
+    val serviceProvider: String? = null,
+    /** Cloud identity Falcon reported on non-Amazon hardware; stripped from this record. */
+    @field:Valid
+    val rejectedCloudIdentity: CrowdStrikeRejectedCloudIdentity? = null
 )
+
+@Serdeable
+data class CrowdStrikeRejectedCloudIdentity(
+    @field:NotBlank @field:Size(max = 255)
+    val instanceId: String,
+    @field:Size(max = 255)
+    val cloudAccountId: String? = null,
+    @field:NotBlank @field:Size(max = 255)
+    val systemManufacturer: String
+)
+
+private val FOREIGN_MANUFACTURER = Regex(
+    "\\b(vmware|hp|hpe|hewlett|dell|lenovo|microsoft corporation|fujitsu|cisco|super ?micro|nutanix|qemu|ibm|intel)\\b",
+    RegexOption.IGNORE_CASE)
+
+/**
+ * Falcon's legacy AWS_EC2 decorator stamps one instance onto unrelated on-prem hosts. Only a positively
+ * recognised non-Amazon maker proves that; blank or unknown strings stay as reported.
+ */
+fun isForeignEc2Hardware(serviceProvider: String?, manufacturer: String?): Boolean =
+    serviceProvider?.trim().equals("AWS_EC2", ignoreCase = true) &&
+        manufacturer?.let { FOREIGN_MANUFACTURER.containsMatchIn(it) } == true
 
 @Serdeable
 data class CrowdStrikeDeviceSelection(
