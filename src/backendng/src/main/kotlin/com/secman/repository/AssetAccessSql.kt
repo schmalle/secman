@@ -67,15 +67,4 @@ object AssetAccessSql {
     const val CONTAINS = """
         SELECT COUNT(*) FROM asset a WHERE a.id = :assetId AND a.id IN ($IDS)
     """
-
-    const val PAGE = """
-        SELECT a.* FROM asset a
-        WHERE a.id IN ($IDS)
-        ORDER BY a.id
-    """
-
-    const val COUNT = """
-        SELECT COUNT(*) FROM asset a
-        WHERE a.id IN ($IDS)
-    """
 }

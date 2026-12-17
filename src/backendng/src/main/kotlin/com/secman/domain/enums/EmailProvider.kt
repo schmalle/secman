@@ -80,16 +80,6 @@ enum class EmailProvider {
         }
     }
 
-    /**
-     * Check if this provider requires app-specific passwords
-     */
-    fun requiresAppPassword(): Boolean {
-        return when (this) {
-            GMAIL, YAHOO -> true
-            OUTLOOK -> false
-            SMTP_CUSTOM, IMAP_CUSTOM -> false
-        }
-    }
 }
 
 /**

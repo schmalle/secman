@@ -175,25 +175,6 @@ data class AlignmentSnapshot(
 
     companion object {
         /**
-         * Create a snapshot for an ADDED requirement.
-         */
-        fun forAdded(
-            session: AlignmentSession,
-            currentSnapshot: RequirementSnapshot
-        ): AlignmentSnapshot {
-            return AlignmentSnapshot(
-                session = session,
-                requirementInternalId = currentSnapshot.internalId,
-                changeType = ChangeType.ADDED,
-                currentSnapshot = currentSnapshot,
-                shortreq = currentSnapshot.shortreq,
-                details = currentSnapshot.details,
-                chapter = currentSnapshot.chapter,
-                versionNumber = currentSnapshot.revision
-            )
-        }
-
-        /**
          * Create a snapshot for a DELETED requirement.
          */
         fun forDeleted(
@@ -211,31 +192,6 @@ data class AlignmentSnapshot(
                 previousDetails = baselineSnapshot.details,
                 chapter = baselineSnapshot.chapter,
                 previousChapter = baselineSnapshot.chapter,
-                baselineVersionNumber = baselineSnapshot.revision
-            )
-        }
-
-        /**
-         * Create a snapshot for a MODIFIED requirement.
-         */
-        fun forModified(
-            session: AlignmentSession,
-            baselineSnapshot: RequirementSnapshot,
-            currentSnapshot: RequirementSnapshot
-        ): AlignmentSnapshot {
-            return AlignmentSnapshot(
-                session = session,
-                requirementInternalId = currentSnapshot.internalId,
-                changeType = ChangeType.MODIFIED,
-                baselineSnapshot = baselineSnapshot,
-                currentSnapshot = currentSnapshot,
-                shortreq = currentSnapshot.shortreq,
-                previousShortreq = baselineSnapshot.shortreq,
-                details = currentSnapshot.details,
-                previousDetails = baselineSnapshot.details,
-                chapter = currentSnapshot.chapter,
-                previousChapter = baselineSnapshot.chapter,
-                versionNumber = currentSnapshot.revision,
                 baselineVersionNumber = baselineSnapshot.revision
             )
         }

@@ -130,17 +130,6 @@ data class EmailNotificationLog(
     }
 
     /**
-     * Mark as being retried
-     */
-    fun markAsRetrying(): EmailNotificationLog {
-        return copy(
-            status = EmailStatus.RETRYING,
-            nextRetryAt = calculateNextRetry(attempts),
-            updatedAt = LocalDateTime.now()
-        )
-    }
-
-    /**
      * Check if this notification can be retried
      */
     fun canRetry(): Boolean = status.canRetry()

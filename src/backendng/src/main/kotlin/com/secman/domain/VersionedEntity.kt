@@ -26,15 +26,5 @@ abstract class VersionedEntity(
         versionNumber++
     }
 
-    fun markAsHistorical() {
-        isCurrent = false
-    }
-
-    fun markAsCurrent() {
-        isCurrent = true
-    }
-
     fun isCurrentVersion(): Boolean = isCurrent
-
-    fun belongsToRelease(release: Release): Boolean = this.release?.id == release.id
 }

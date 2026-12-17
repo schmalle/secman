@@ -115,48 +115,6 @@ data class RiskAssessmentNotificationConfig(
     }
 
     /**
-     * Update recipient emails
-     */
-    fun withUpdatedRecipients(newRecipients: List<String>): RiskAssessmentNotificationConfig {
-        val recipientEmailsJson = kotlinx.serialization.json.Json.encodeToString(
-            kotlinx.serialization.serializer<List<String>>(),
-            newRecipients
-        )
-
-        return copy(
-            recipientEmails = recipientEmailsJson,
-            updatedAt = LocalDateTime.now()
-        )
-    }
-
-    /**
-     * Update conditions
-     */
-    fun withUpdatedConditions(newConditions: Map<String, Any>?): RiskAssessmentNotificationConfig {
-        val conditionsJson = newConditions?.let { cond ->
-            kotlinx.serialization.json.Json.encodeToString(
-                kotlinx.serialization.serializer<Map<String, Any>>(),
-                cond
-            )
-        }
-
-        return copy(
-            conditions = conditionsJson,
-            updatedAt = LocalDateTime.now()
-        )
-    }
-
-    /**
-     * Toggle active status
-     */
-    fun toggleActive(): RiskAssessmentNotificationConfig {
-        return copy(
-            isActive = !isActive,
-            updatedAt = LocalDateTime.now()
-        )
-    }
-
-    /**
      * Check if this configuration matches a risk assessment
      */
     fun matchesRiskAssessment(riskAssessmentData: Map<String, Any>): Boolean {

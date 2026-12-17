@@ -107,13 +107,6 @@ data class RiskAssessmentCreatedEvent(
     }
 
     /**
-     * Check if this risk assessment should trigger immediate notifications
-     */
-    fun shouldTriggerImmediateNotification(): Boolean {
-        return isHighPriority()
-    }
-
-    /**
      * Get all risk assessment data as a map for condition matching
      */
     fun getRiskAssessmentData(): Map<String, Any> {

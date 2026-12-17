@@ -96,28 +96,6 @@ open class ResponseController(
         @NotNull val impact: Int = 3
     )
 
-    /**
-     * Get current user's email from authentication context
-     */
-    private fun getCurrentUserEmail(authentication: Authentication): String? {
-        return try {
-            val username = authentication.name
-            val userOptional = userRepository.findByUsername(username)
-
-            if (userOptional.isEmpty) {
-                log.error("User not found for username: {}", username)
-                return null
-            }
-
-            val user = userOptional.get()
-            log.debug("Found user email: {} for username: {}", user.email, username)
-            user.email
-        } catch (e: Exception) {
-            log.error("Error getting current user email", e)
-            null
-        }
-    }
-
     private fun canAccessAssessment(assessment: RiskAssessment, authentication: Authentication) =
         riskAssessmentAccessService.canView(assessment, authentication)
 

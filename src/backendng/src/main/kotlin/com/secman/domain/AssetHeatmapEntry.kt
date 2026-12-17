@@ -82,11 +82,5 @@ data class AssetHeatmapEntry(
         const val HEAT_YELLOW = "YELLOW"
         const val HEAT_GREEN = "GREEN"
 
-        fun calculateHeatLevel(criticalCount: Int, highCount: Int): String = when {
-            criticalCount > 0 -> HEAT_RED
-            highCount > 100 -> HEAT_RED
-            highCount > 0 -> HEAT_YELLOW
-            else -> HEAT_GREEN
-        }
     }
 }

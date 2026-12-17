@@ -23,8 +23,6 @@ interface AccountOnboardingInviteRepository : JpaRepository<AccountOnboardingInv
         status: InviteStatus
     ): List<AccountOnboardingInvite>
 
-    fun findByAwsAccountIdOrderByCreatedAtDesc(awsAccountId: String): List<AccountOnboardingInvite>
-
     fun countByStatus(status: InviteStatus): Long
 
     /**

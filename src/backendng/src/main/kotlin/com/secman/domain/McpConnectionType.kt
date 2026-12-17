@@ -85,36 +85,4 @@ enum class McpConnectionType {
             WEBSOCKET -> 60 // Longer timeout for interactive sessions
         }
     }
-
-    /**
-     * Get maximum concurrent connections recommended for this type
-     */
-    fun getMaxConcurrentConnections(): Int {
-        return when (this) {
-            HTTP, STREAMABLE_HTTP -> 1000 // HTTP can handle more concurrent requests
-            SSE -> 500 // Streaming connections use more resources
-            WEBSOCKET -> 200 // Most resource intensive
-        }
-    }
-
-    /**
-     * Get content type header for this connection type
-     */
-    fun getContentType(): String {
-        return when (this) {
-            SSE -> "text/event-stream"
-            WEBSOCKET -> "application/json" // WebSocket typically negotiates its own protocol
-            HTTP, STREAMABLE_HTTP -> "application/json"
-        }
-    }
-
-    /**
-     * Check if connection type requires keep-alive
-     */
-    fun requiresKeepAlive(): Boolean {
-        return when (this) {
-            SSE, WEBSOCKET -> true
-            HTTP, STREAMABLE_HTTP -> false
-        }
-    }
 }

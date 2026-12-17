@@ -101,12 +101,4 @@ class ReminderStateService(
 
         return today != lastSentDay
     }
-
-    /**
-     * Reset reminder state for an asset (when it becomes up-to-date)
-     */
-    fun resetState(assetId: Long) {
-        assetReminderStateRepository.deleteByAssetId(assetId)
-        logger.info("Reset reminder state for asset $assetId")
-    }
 }

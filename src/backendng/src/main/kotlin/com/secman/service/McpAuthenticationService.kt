@@ -291,60 +291,12 @@ class McpAuthenticationService(
     }
 
     /**
-     * Validate API key format without database lookup.
-     * Performs basic format validation for security.
-     */
-    fun validateApiKeyFormat(keyId: String, keySecret: String): Boolean {
-        // Key ID validation
-        if (!keyId.matches(Regex("^[A-Za-z0-9]{16,64}$"))) {
-            return false
-        }
-
-        // Key secret validation
-        if (!keySecret.startsWith("sk-") || keySecret.length < 32) {
-            return false
-        }
-
-        return true
-    }
-
-    /**
      * Check if an IP address is currently blocked due to failed authentication attempts.
      */
     fun isIpBlocked(clientIp: String): Boolean {
         val cutoffTime = LocalDateTime.now().minusMinutes(lockoutDurationMinutes.toLong())
         val failures = auditLogRepository.countAuthFailuresByIp(clientIp, cutoffTime)
         return failures >= maxFailuresPerIp
-    }
-
-    /**
-     * Get authentication statistics for monitoring and security analysis.
-     */
-    fun getAuthenticationStats(since: LocalDateTime): AuthenticationStats {
-        val totalAttempts = auditLogRepository.countByEventType(McpEventType.AUTH_SUCCESS, since, LocalDateTime.now()) +
-                           auditLogRepository.countByEventType(McpEventType.AUTH_FAILURE, since, LocalDateTime.now())
-
-        val successfulAttempts = auditLogRepository.countByEventType(McpEventType.AUTH_SUCCESS, since, LocalDateTime.now())
-        val failedAttempts = auditLogRepository.countByEventType(McpEventType.AUTH_FAILURE, since, LocalDateTime.now())
-
-        val successRate = if (totalAttempts > 0) {
-            (successfulAttempts.toDouble() / totalAttempts.toDouble()) * 100.0
-        } else 0.0
-
-        return AuthenticationStats(
-            totalAttempts = totalAttempts,
-            successfulAttempts = successfulAttempts,
-            failedAttempts = failedAttempts,
-            successRate = successRate,
-            period = since
-        )
-    }
-
-    /**
-     * Get failed authentication attempts for security monitoring.
-     */
-    fun getRecentAuthFailures(since: LocalDateTime): List<McpAuditLog> {
-        return auditLogRepository.findByEventType(McpEventType.AUTH_FAILURE, since, LocalDateTime.now())
     }
 
     /**

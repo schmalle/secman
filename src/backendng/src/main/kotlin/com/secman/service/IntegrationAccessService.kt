@@ -22,9 +22,6 @@ class IntegrationAccessService(private val assets: AssetFilterService, private v
     fun requireAsset(assetId: Long, auth: Authentication) {
         if (!assets.canAccessAsset(assetId, auth)) notFound()
     }
-    fun requireCurrentAsset(assetId: Long, auth: Authentication) {
-        if (!assets.canReadCurrentAsset(assetId, auth)) notFound()
-    }
     /**
      * Stored-record scope for paged reads. ADMIN and SECCHAMPION see every asset, so they skip the ID list
      * (which would otherwise load and bind every asset ID on each page); everyone else keeps the exact IDs.

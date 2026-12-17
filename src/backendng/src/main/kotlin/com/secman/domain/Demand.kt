@@ -107,20 +107,6 @@ data class Demand(
     }
 
     /**
-     * Validates that the demand has proper asset information based on type
-     */
-    fun validateAssetInformation(): Boolean {
-        return when (demandType) {
-            DemandType.CHANGE -> existingAsset != null
-            DemandType.CREATE_NEW -> {
-                !newAssetName.isNullOrBlank() &&
-                !newAssetType.isNullOrBlank() &&
-                !newAssetOwner.isNullOrBlank()
-            }
-        }
-    }
-
-    /**
      * Gets the asset name regardless of demand type
      */
     fun getAssetName(): String {

@@ -64,12 +64,7 @@ open class RiskAssessmentAccessService(
         return requirements.filter { requirement -> scoped.any { permitsRequirement(it, requirement.id!!) } }
     }
 
-    fun canViewAwsAccountAssessment(assessment: RiskAssessment, authentication: Authentication): Boolean =
-        assessment.assessmentBasisType == AssessmentBasisType.AWS_ACCOUNT && canView(assessment, authentication)
-
     fun canManageAwsAccountAssessment(assessment: RiskAssessment, authentication: Authentication): Boolean =
         assessment.assessmentBasisType == AssessmentBasisType.AWS_ACCOUNT && isGlobal(authentication)
 
-    fun canAnswerAwsAccountAssessment(assessment: RiskAssessment, authentication: Authentication): Boolean =
-        assessment.assessmentBasisType == AssessmentBasisType.AWS_ACCOUNT && canAnswer(assessment, authentication)
 }

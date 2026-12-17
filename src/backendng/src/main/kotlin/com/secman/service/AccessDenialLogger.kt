@@ -26,45 +26,6 @@ class AccessDenialLogger {
     }
 
     /**
-     * Log an access denial event with full context
-     *
-     * @param authentication Authenticated user attempting access
-     * @param resource Resource path attempted (e.g., "/api/risk-assessments")
-     * @param requiredRoles Roles required to access the resource
-     * @param ipAddress Optional IP address of the request
-     */
-    fun logAccessDenial(
-        authentication: Authentication,
-        resource: String,
-        requiredRoles: List<String>,
-        ipAddress: String? = null
-    ) {
-        try {
-            // Add structured context to MDC for log aggregation
-            MDC.put("event_type", "access_denied")
-            MDC.put("user_id", authentication.name)
-            MDC.put("user_roles", authentication.roles.joinToString(","))
-            MDC.put("resource", resource)
-            MDC.put("required_roles", requiredRoles.joinToString(","))
-            MDC.put("timestamp", Instant.now().toString())
-            ipAddress?.let { MDC.put("ip_address", it) }
-
-            // Log at WARN level (not ERROR - this is expected behavior for unauthorized access)
-            log.warn(
-                "Access denied: user='{}', roles=[{}], resource='{}', required=[{}], ip='{}'",
-                authentication.name,
-                authentication.roles.joinToString(","),
-                resource,
-                requiredRoles.joinToString(","),
-                ipAddress ?: "unknown"
-            )
-        } finally {
-            // CRITICAL: Always clear MDC to prevent context leakage across threads
-            MDC.clear()
-        }
-    }
-
-    /**
      * Log an access denial with HTTP method context
      *
      * @param authentication Authenticated user

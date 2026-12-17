@@ -15,11 +15,6 @@ open class RequirementService(
     @Inject private val requirementIdService: RequirementIdService
 ) {
 
-    fun getAllRequirements(limit: Int? = null): List<Requirement> {
-        val requirements = requirementRepository.findCurrentRequirements()
-        return if (limit != null) requirements.take(limit) else requirements
-    }
-
     fun getRequirementById(id: Long): Requirement? {
         return requirementRepository.findById(id).orElse(null)
     }
@@ -27,11 +22,6 @@ open class RequirementService(
     fun searchRequirements(query: String, limit: Int? = null): List<Requirement> {
         val results = requirementRepository.searchCurrentRequirements(query)
         return if (limit != null) results.take(limit) else results
-    }
-
-    fun getRequirementsByLanguage(language: String, limit: Int? = null): List<Requirement> {
-        val requirements = requirementRepository.findCurrentRequirementsByLanguage(language)
-        return if (limit != null) requirements.take(limit) else requirements
     }
 
     fun createRequirement(requirement: Requirement): Requirement {
@@ -79,14 +69,6 @@ open class RequirementService(
         } else {
             false
         }
-    }
-
-    fun getRequirementsByUsecaseId(usecaseId: Long): List<Requirement> {
-        return requirementRepository.findByUsecaseId(usecaseId)
-    }
-
-    fun getRequirementsByNormId(normId: Long): List<Requirement> {
-        return requirementRepository.findByNormId(normId)
     }
 
     /**

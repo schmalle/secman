@@ -188,13 +188,6 @@ data class McpApiKey(
     }
 
     /**
-     * Check if this key requires admin privileges.
-     */
-    fun requiresAdminPrivileges(): Boolean {
-        return getPermissionSet().any { it.requiresAdmin() }
-    }
-
-    /**
      * Get the list of allowed delegation domains.
      * Returns empty list if delegation is disabled or no domains are configured.
      */
@@ -238,31 +231,6 @@ data class McpApiKey(
             return permissions.map { it.name }.sorted().joinToString(",")
         }
 
-        /**
-         * Validate that a permissions string contains only valid enum values.
-         */
-        fun validatePermissionsString(permissions: String): Boolean {
-            return try {
-                if (permissions.isBlank()) return false
-                permissions.split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .forEach { McpPermission.valueOf(it) }
-                true
-            } catch (e: IllegalArgumentException) {
-                false
-            }
-        }
-
-        /**
-         * Generate a cryptographically secure key ID.
-         */
-        fun generateKeyId(): String {
-            val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-            return (1..32)
-                .map { chars.random() }
-                .joinToString("")
-        }
     }
 
     override fun toString(): String {

@@ -20,10 +20,6 @@ interface RelayIdentityRepository : JpaRepository<RelayIdentity, Long> {
 
     fun findByUserIdAndProvider(userId: Long, provider: String): RelayIdentity?
 
-    fun deleteByUserIdAndProvider(userId: Long, provider: String): Long
-
-    fun countByUserId(userId: Long): Long
-
     @Query("DELETE FROM RelayIdentity r WHERE r.userId = :userId")
     fun deleteByUserId(userId: Long): Int
 }

@@ -42,20 +42,6 @@ enum class TestAccountStatus {
     }
 
     /**
-     * Get the next status after successful verification
-     */
-    fun afterSuccessfulVerification(): TestAccountStatus {
-        return ACTIVE
-    }
-
-    /**
-     * Get the next status after failed verification
-     */
-    fun afterFailedVerification(): TestAccountStatus {
-        return FAILED
-    }
-
-    /**
      * Get a human-readable description of the status
      */
     fun getDescription(): String {

@@ -36,17 +36,6 @@ interface RequirementRepository : JpaRepository<Requirement, Long> {
     )""")
     fun searchCurrentRequirements(query: String): List<Requirement>
 
-    @Query("""SELECT DISTINCT r FROM Requirement r JOIN r.norms n
-        WHERE r.isCurrent = true AND LOWER(n.name) = LOWER(:normName)""")
-    fun findCurrentByNormName(normName: String): List<Requirement>
-
-    @Query("""SELECT DISTINCT r FROM Requirement r LEFT JOIN r.usecases u
-        WHERE r.isCurrent = true AND (
-            LOWER(u.name) = LOWER(:usecaseName)
-            OR LOWER(COALESCE(r.usecase, '')) LIKE LOWER(CONCAT('%', :usecaseName, '%'))
-        )""")
-    fun findCurrentByUsecaseNameOrTextField(usecaseName: String): List<Requirement>
-
     @Query(
         value = """
             SELECT DISTINCT r FROM Requirement r

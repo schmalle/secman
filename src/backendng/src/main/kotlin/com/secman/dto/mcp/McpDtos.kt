@@ -99,18 +99,6 @@ data class McpToolCallResponse(
     val error: McpErrorResponse? = null
 )
 
-// ===== TOOL DEFINITION DTOS =====
-
-/**
- * MCP tool definition for capabilities response.
- */
-@Serdeable
-data class McpToolDefinition(
-    val name: String,
-    val description: String,
-    val inputSchema: Map<String, Any>
-)
-
 // ===== API KEY MANAGEMENT DTOS =====
 
 /**
@@ -303,85 +291,4 @@ data class McpToolPermissionResponse(
     val permissions: List<McpToolPermissionInfo> = emptyList(),
     val success: Boolean? = null,
     val error: McpErrorResponse? = null
-)
-
-// ===== SERVER-SENT EVENTS DTOS =====
-
-/**
- * SSE event for real-time MCP updates.
- */
-@Serdeable
-data class McpSseEvent(
-    val event: String,
-    val data: Map<String, Any>,
-    val timestamp: String,
-    val sessionId: String
-)
-
-// ===== HEALTH CHECK DTOS =====
-
-/**
- * MCP server health check response.
- */
-@Serdeable
-data class McpHealthCheckResponse(
-    val status: String, // HEALTHY, WARNING, CRITICAL
-    val uptime: String,
-    val version: String,
-    val activeSessions: Long,
-    val lastChecked: String,
-    val details: Map<String, Any>? = null
-)
-
-// ===== CONFIGURATION DTOS =====
-
-/**
- * MCP server configuration.
- */
-@Serdeable
-data class McpServerConfig(
-    val maxConcurrentSessions: Int,
-    val maxSessionsPerKey: Int,
-    val sessionTimeoutMinutes: Int,
-    val defaultRateLimit: Int,
-    val enableAuditLogging: Boolean,
-    val enableCaching: Boolean
-)
-
-/**
- * Request to update MCP server configuration.
- */
-@Serdeable
-data class McpConfigUpdateRequest(
-    val maxConcurrentSessions: Int? = null,
-    val maxSessionsPerKey: Int? = null,
-    val sessionTimeoutMinutes: Int? = null,
-    val defaultRateLimit: Int? = null,
-    val enableAuditLogging: Boolean? = null,
-    val enableCaching: Boolean? = null
-)
-
-// ===== BULK OPERATION DTOS =====
-
-/**
- * Request for bulk API key operations.
- */
-@Serdeable
-data class McpBulkApiKeyRequest(
-    val operation: String, // CREATE, DEACTIVATE, DELETE
-    val keys: List<McpApiKeyCreateRequest>? = null,
-    val keyIds: List<String>? = null,
-    val reason: String? = null
-)
-
-/**
- * Response for bulk operations.
- */
-@Serdeable
-data class McpBulkOperationResponse(
-    val totalRequested: Int,
-    val successful: Int,
-    val failed: Int,
-    val errors: List<String> = emptyList(),
-    val results: List<Any> = emptyList()
 )

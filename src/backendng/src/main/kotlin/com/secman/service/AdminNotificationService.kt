@@ -70,16 +70,6 @@ open class AdminNotificationService(
     }
 
     /**
-     * Get current sender email from cache
-     *
-     * @return current sender email address
-     */
-    fun getSenderEmail(): String {
-        ensureCacheInitialized()
-        return cachedSenderEmail.get()
-    }
-
-    /**
      * Get current notification settings
      * Returns existing settings or creates default if none exist
      *

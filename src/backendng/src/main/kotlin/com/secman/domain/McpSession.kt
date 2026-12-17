@@ -246,22 +246,6 @@ data class McpSession(
         }
 
         /**
-         * Create capabilities JSON string from capability maps.
-         */
-        fun createCapabilitiesJson(
-            tools: Map<String, Any> = emptyMap(),
-            resources: Map<String, Any> = emptyMap(),
-            prompts: Map<String, Any> = emptyMap()
-        ): String {
-            val capabilities = mapOf(
-                "tools" to tools,
-                "resources" to resources,
-                "prompts" to prompts
-            )
-            return ObjectMapper().writeValueAsString(capabilities)
-        }
-
-        /**
          * Validate client info JSON format.
          */
         fun validateClientInfoJson(clientInfo: String): Boolean {

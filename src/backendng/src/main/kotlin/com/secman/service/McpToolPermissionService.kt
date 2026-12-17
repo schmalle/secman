@@ -341,51 +341,6 @@ class McpToolPermissionService(
     }
 
     /**
-     * Revoke tool permission for an API key.
-     */
-    fun revokePermission(
-        apiKeyId: Long,
-        toolName: String,
-        reason: String,
-        revokedBy: Long
-    ): PermissionRevokeResult {
-        try {
-            val permissionOpt = toolPermissionRepository.findActivePermission(apiKeyId, toolName)
-            if (permissionOpt.isEmpty) {
-                return PermissionRevokeResult(
-                    success = false,
-                    errorMessage = "Permission not found or already inactive"
-                )
-            }
-
-            val permission = permissionOpt.get()
-            val updatedPermission = permission.copy(
-                isActive = false,
-                notes = if (permission.notes.isNullOrBlank()) reason else "${permission.notes}; Revoked: $reason",
-                updatedAt = LocalDateTime.now()
-            )
-
-            toolPermissionRepository.save(updatedPermission)
-
-            logger.info("Tool permission revoked: permissionId={}, apiKeyId={}, toolName={}, reason={}, revokedBy={}",
-                       permission.id, apiKeyId, toolName, reason, revokedBy)
-
-            return PermissionRevokeResult(
-                success = true,
-                errorMessage = null
-            )
-
-        } catch (e: Exception) {
-            logger.error("Failed to revoke permission: apiKeyId={}, toolName={}", apiKeyId, toolName, e)
-
-            return PermissionRevokeResult(
-                success = false,
-                errorMessage = "Permission revoke failed: ${e.message}"
-            )
-        }
-    }
-
-    /**
      * Get all tool permissions for an API key.
      */
     fun getPermissionsForApiKey(apiKeyId: Long, activeOnly: Boolean = true): List<McpToolPermission> {
@@ -415,58 +370,6 @@ class McpToolPermissionService(
         } catch (e: Exception) {
             logger.error("Failed to get authorized tools for apiKeyId={}", apiKeyId, e)
             return emptySet()
-        }
-    }
-
-    /**
-     * Bulk grant read-only permissions for an API key.
-     */
-    fun grantReadOnlyPermissions(
-        apiKeyId: Long,
-        grantedBy: Long,
-        notes: String? = null
-    ): BulkPermissionResult {
-        try {
-            val permissions = McpToolPermission.createReadOnlyPermissions(apiKeyId, grantedBy)
-            val savedPermissions = mutableListOf<McpToolPermission>()
-            val errors = mutableListOf<String>()
-
-            for (permission in permissions) {
-                try {
-                    // Check if permission already exists
-                    val existing = toolPermissionRepository.findActivePermission(apiKeyId, permission.toolName)
-                    if (existing.isEmpty) {
-                        val finalPermission = if (notes != null) {
-                            permission.copy(notes = notes)
-                        } else permission
-
-                        val saved = toolPermissionRepository.save(finalPermission)
-                        savedPermissions.add(saved)
-                    }
-                } catch (e: Exception) {
-                    errors.add("Failed to grant permission for ${permission.toolName}: ${e.message}")
-                }
-            }
-
-            logger.info("Bulk read-only permissions granted: apiKeyId={}, granted={}, errors={}",
-                       apiKeyId, savedPermissions.size, errors.size)
-
-            return BulkPermissionResult(
-                totalRequested = permissions.size,
-                successful = savedPermissions.size,
-                failed = errors.size,
-                errors = errors
-            )
-
-        } catch (e: Exception) {
-            logger.error("Failed to grant bulk read-only permissions for apiKeyId={}", apiKeyId, e)
-
-            return BulkPermissionResult(
-                totalRequested = 0,
-                successful = 0,
-                failed = 1,
-                errors = listOf("Bulk permission grant failed: ${e.message}")
-            )
         }
     }
 

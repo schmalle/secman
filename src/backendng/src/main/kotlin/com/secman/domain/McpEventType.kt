@@ -112,28 +112,4 @@ enum class McpEventType {
             else -> false
         }
     }
-
-    /**
-     * Check if this event type represents an error condition
-     */
-    fun isErrorEvent(): Boolean {
-        return when (this) {
-            AUTH_FAILURE, ERROR, PERMISSION_DENIED, RATE_LIMITED, INVALID_REQUEST -> true
-            else -> false
-        }
-    }
-
-    /**
-     * Get log level for this event type
-     */
-    fun getLogLevel(): String {
-        return when (this) {
-            AUTH_FAILURE, PERMISSION_DENIED, ERROR, INVALID_REQUEST -> "WARN"
-            RATE_LIMITED -> "INFO"
-            AUTH_SUCCESS, SESSION_CREATED, SESSION_CLOSED, TOOL_CALL,
-            RESOURCE_ACCESS, SSE_CONNECT, SSE_DISCONNECT,
-            API_KEY_MANAGEMENT, CAPABILITIES_REQUEST -> "INFO"
-            SESSION_EXPIRED -> "DEBUG"
-        }
-    }
 }

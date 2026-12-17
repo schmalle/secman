@@ -263,9 +263,4 @@ class QueryCommand(
             1
         }
     }
-
-    private fun parseDaysOpenToInt(daysOpen: String?): Int {
-        if (daysOpen.isNullOrBlank()) return 0
-        return daysOpen.split(" ").firstOrNull()?.toIntOrNull() ?: 0
-    }
 }

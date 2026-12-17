@@ -1,7 +1,6 @@
 package com.secman.cli.export
 
 import com.secman.crowdstrike.dto.CrowdStrikeQueryResponse
-import com.secman.crowdstrike.dto.CrowdStrikeVulnerabilityDto
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVPrinter
 import org.slf4j.LoggerFactory
@@ -157,42 +156,6 @@ class ExportService {
             log.error("Failed to export to CSV: {}", e.message, e)
             throw RuntimeException("Failed to export to CSV: ${e.message}", e)
         }
-    }
-
-    /**
-     * Export query response to both JSON and CSV
-     *
-     * @param response Query response to export
-     * @param baseFilename Base filename without extension
-     * @param outputDir Output directory
-     * @param promptOverwrite If true, prompts user before overwriting existing files
-     * @return Pair of (JSON file, CSV file) or null if cancelled
-     */
-    fun exportToMultiple(
-        response: CrowdStrikeQueryResponse,
-        baseFilename: String,
-        outputDir: File,
-        promptOverwrite: Boolean = true
-    ): Pair<File, File>? {
-        require(outputDir.exists() && outputDir.isDirectory) { "Output directory must exist: ${outputDir.absolutePath}" }
-        require(response.vulnerabilities.isNotEmpty()) { "Cannot export empty vulnerability list" }
-
-        val jsonFile = File(outputDir, "$baseFilename.json")
-        val csvFile = File(outputDir, "$baseFilename.csv")
-
-        val jsonSuccess = exportToJson(response, jsonFile, promptOverwrite)
-        if (!jsonSuccess) {
-            return null
-        }
-
-        val csvSuccess = exportToCsv(response, csvFile, promptOverwrite)
-        if (!csvSuccess) {
-            return null
-        }
-
-        log.info("Exported to JSON: {} and CSV: {}", jsonFile.absolutePath, csvFile.absolutePath)
-
-        return Pair(jsonFile, csvFile)
     }
 
     /**
