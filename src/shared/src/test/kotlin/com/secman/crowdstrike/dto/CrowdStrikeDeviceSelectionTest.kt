@@ -59,4 +59,23 @@ class CrowdStrikeDeviceSelectionTest {
         assertThatThrownBy { selectLatestCrowdStrikeDevices(listOf(one.copy(firstSeen = null))) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    @Test
+    fun `foreign EC2 hardware needs the legacy provider and a known non-Amazon maker`() {
+        """
+            AWS_EC2,VMware Inc.,true; aws_ec2,HPE,true; AWS_EC2,Hewlett-Packard,true; AWS_EC2,Dell Inc.,true;
+            AWS_EC2,Lenovo,true; AWS_EC2,Microsoft Corporation,true; AWS_EC2,Supermicro,true; AWS_EC2,Super Micro Computer,true;
+            AWS_EC2,QEMU,true; AWS_EC2,Amazon EC2,false; AWS_EC2,Xen,false; AWS_EC2,Apple Inc.,false;
+            AWS_EC2,Acme Works,false; AWS_EC2,Shipping Co,false; AWS_EC2_V2,VMware Inc.,false; AZURE,VMware Inc.,false
+        """.split(";").map { it.trim().split(",") }.forEach { (provider, maker, expected) ->
+            assertThat(isForeignEc2Hardware(provider, maker)).describedAs("$provider/$maker").isEqualTo(expected.toBoolean())
+        }
+    }
+
+    @Test
+    fun `blank manufacturer or provider is never foreign`() {
+        assertThat(isForeignEc2Hardware("AWS_EC2", null)).isFalse()
+        assertThat(isForeignEc2Hardware("AWS_EC2", " ")).isFalse()
+        assertThat(isForeignEc2Hardware(null, "VMware")).isFalse()
+    }
 }

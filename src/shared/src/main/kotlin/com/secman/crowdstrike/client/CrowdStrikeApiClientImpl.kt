@@ -8,6 +8,8 @@ import com.secman.crowdstrike.dto.FalconConfigDto
 import com.secman.crowdstrike.dto.InstalledProductDto
 import com.secman.crowdstrike.dto.CrowdStrikeDeviceRecord
 import com.secman.crowdstrike.dto.CrowdStrikeDeviceSelection
+import com.secman.crowdstrike.dto.CrowdStrikeRejectedCloudIdentity
+import com.secman.crowdstrike.dto.isForeignEc2Hardware
 import com.secman.crowdstrike.dto.selectMostRecentlySeenCrowdStrikeDevice
 import com.secman.crowdstrike.dto.selectLatestCrowdStrikeDevices
 import com.secman.crowdstrike.exception.CrowdStrikeException
@@ -86,8 +88,7 @@ open class CrowdStrikeApiClientImpl(
     override fun resolveDeviceRecords(aids: Set<String>, config: FalconConfigDto): List<CrowdStrikeDeviceRecord> {
         require(aids.size in 1..100 && aids.all { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }) { "Invalid device IDs" }
         return resolveImportMetadata(aids.sorted(), config).map { (aid, md) ->
-            CrowdStrikeDeviceRecord(aid, firstNonBlank(md.hostname, md.cloudInstanceId).orEmpty(), md.cloudInstanceId,
-                md.cloudAccountId, md.adDomain, md.firstSeen, md.lastSeen, md.productType, md.serviceProvider)
+            md.toRecord(aid)
         }
     }
 
@@ -122,7 +123,8 @@ open class CrowdStrikeApiClientImpl(
             deviceIds.forEach { deviceId ->
                 try {
                     // Query Spotlight API - pass hostname so it can be included in results
-                    vulnerabilityDtos.addAll(querySpotlightApi(deviceId, metadata.getValue(deviceId).hostname ?: label, token))
+                    val md = metadata.getValue(deviceId)
+                    vulnerabilityDtos.addAll(md.withoutRejectedCloud(querySpotlightApi(deviceId, md.hostname ?: label, token)))
                 } catch (e: Exception) {
                     failedAids.add(deviceId)
                     log.warn("Failed to query vulnerabilities for device {} of hostname '{}': {}",
@@ -2054,11 +2056,21 @@ open class CrowdStrikeApiClientImpl(
         val selection: CrowdStrikeDeviceSelection? = null,
         val serviceProvider: String? = null,
         val manufacturer: String? = null,
-        val hardwareSerial: String? = null
+        val hardwareSerial: String? = null,
+        val rejectedCloudIdentity: CrowdStrikeRejectedCloudIdentity? = null
     ) {
+        /** Spotlight host_info repeats the rejected identity, so rows must be stripped after mapping. */
+        fun withoutRejectedCloud(rows: List<CrowdStrikeVulnerabilityDto>) =
+            if (rejectedCloudIdentity == null) rows
+            else rows.map { it.copy(cloudAccountId = null, cloudInstanceId = null) }
+
         fun toQueriedHost(aid: String) = QueriedHost(hostname, cloudInstanceId, aid,
             cloudAccountId, adDomain, osVersion, ip, lastSeen, selection, ipAddresses)
     }
+
+    private fun DeviceMetadata.toRecord(aid: String) = CrowdStrikeDeviceRecord(aid,
+        firstNonBlank(hostname, cloudInstanceId).orEmpty(), cloudInstanceId, cloudAccountId, adDomain, firstSeen,
+        lastSeen, productType, serviceProvider, rejectedCloudIdentity)
 
     // Falcon's legacy EC2 decorator can report one instance for unrelated physical hosts.
     private fun conflictingLegacyEc2Devices(metadata: Map<String, DeviceMetadata>): Set<String> =
@@ -2103,8 +2115,7 @@ open class CrowdStrikeApiClientImpl(
             selectLatestCrowdStrikeDevices(ids.distinct().map { id ->
                 val md = metadata.getValue(id)
                 // Falcon can omit a cloud device's hostname while retaining its instance identity.
-                CrowdStrikeDeviceRecord(id, firstNonBlank(md.hostname, md.cloudInstanceId).orEmpty(), md.cloudInstanceId,
-                    md.cloudAccountId, md.adDomain, md.firstSeen, md.lastSeen, md.productType, md.serviceProvider)
+                md.toRecord(id)
             }, onContactTie)
         } catch (e: IllegalArgumentException) {
             log.warn("Latest Falcon device selection rejected: {}", e.message)
@@ -2246,21 +2257,28 @@ open class CrowdStrikeApiClientImpl(
                         nestedDevice?.get("platform_name")?.toString()
                     )
 
+                    val manufacturer = firstNonBlank(device["system_manufacturer"]?.toString(),
+                        nestedDevice?.get("system_manufacturer")?.toString())
+                    val serviceProvider = firstNonBlank(device["service_provider"]?.toString(),
+                        nestedDevice?.get("service_provider")?.toString())
+                    // A nameless device keeps its values: dropping its only identity would abort the import.
+                    val foreign = !hostname.isNullOrBlank() && !cloudInstanceId.isNullOrBlank() &&
+                        isForeignEc2Hardware(serviceProvider, manufacturer)
                     metadataByDeviceId[deviceId] = DeviceMetadata(
                         hostname = hostname,
                         ip = ip,
                         ipAddresses = ipAddresses,
                         adDomain = adDomain,
-                        cloudAccountId = cloudAccountId,
-                        cloudInstanceId = cloudInstanceId,
+                        cloudAccountId = if (foreign) null else cloudAccountId,
+                        cloudInstanceId = if (foreign) null else cloudInstanceId,
+                        rejectedCloudIdentity = if (foreign) CrowdStrikeRejectedCloudIdentity(
+                            cloudInstanceId!!, cloudAccountId, manufacturer!!) else null,
                         osVersion = osVersion,
                         lastSeen = device["last_seen"]?.toString()?.let { runCatching { Instant.parse(it) }.getOrNull() },
                         firstSeen = device["first_seen"]?.toString()?.let { runCatching { Instant.parse(it) }.getOrNull() },
                         productType = device["product_type_desc"]?.toString(),
-                        serviceProvider = firstNonBlank(device["service_provider"]?.toString(),
-                            nestedDevice?.get("service_provider")?.toString()),
-                        manufacturer = firstNonBlank(device["system_manufacturer"]?.toString(),
-                            nestedDevice?.get("system_manufacturer")?.toString()),
+                        serviceProvider = serviceProvider,
+                        manufacturer = manufacturer,
                         hardwareSerial = firstNonBlank(device["serial_number"]?.toString(),
                             nestedDevice?.get("serial_number")?.toString())
                     )
@@ -2392,13 +2410,14 @@ open class CrowdStrikeApiClientImpl(
                     vuln["machine_domain"]?.toString()
                 )
 
-                val cloudAccountId = firstNonBlank(
+                val rejectedCloud = metadata?.rejectedCloudIdentity != null
+                val cloudAccountId = if (rejectedCloud) null else firstNonBlank(
                     metadata?.cloudAccountId,
                     hostInfo?.get("service_provider_account_id")?.toString(),
                     vuln["service_provider_account_id"]?.toString()
                 )
 
-                val cloudInstanceId = firstNonBlank(
+                val cloudInstanceId = if (rejectedCloud) null else firstNonBlank(
                     metadata?.cloudInstanceId,
                     hostInfo?.get("instance_id")?.toString(),
                     vuln["instance_id"]?.toString()
@@ -2508,7 +2527,12 @@ open class CrowdStrikeApiClientImpl(
 
             log.info("Found {} device(s) with instance ID '{}'", deviceIds.size, instanceId)
 
-            val metadata = selectImportDevices(deviceIds, resolveImportMetadata(deviceIds, config))
+            // Devices whose instance identity was rejected as foreign hardware are not this instance.
+            val all = resolveImportMetadata(deviceIds, config)
+            if (deviceIds.any { it !in all }) throw CrowdStrikeException("Incomplete Falcon device metadata")
+            val resolved = all.filterValues { it.rejectedCloudIdentity == null }
+            if (resolved.isEmpty()) throw NotFoundException("System not found with instance ID: $instanceId")
+            val metadata = selectImportDevices(resolved.keys.toList(), resolved)
             if (metadata.size != 1) throw CrowdStrikeException("Instance does not resolve to one unambiguous Falcon hostname")
             val selectedIds = metadata.keys.toList()
             val primaryHostname = metadata.values.single().hostname ?: instanceId
@@ -2521,7 +2545,7 @@ open class CrowdStrikeApiClientImpl(
                 try {
                     val hostname = primaryHostname
 
-                    val vulns = querySpotlightApi(deviceId, hostname, token)
+                    val vulns = metadata.getValue(deviceId).withoutRejectedCloud(querySpotlightApi(deviceId, hostname, token))
                     allVulnerabilities.addAll(vulns)
                 } catch (e: Exception) {
                     failedAids.add(deviceId)
