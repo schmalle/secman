@@ -535,64 +535,6 @@ open class EmailService(
     }
 
     /**
-     * Send bulk notification emails
-     */
-    fun sendBulkNotificationEmails(
-        notifications: List<NotificationEmailRequest>
-    ): CompletableFuture<Map<String, Boolean>> {
-        return CompletableFuture.supplyAsync {
-            runBlocking {
-                val results = mutableMapOf<String, Boolean>()
-
-                notifications.forEach { request ->
-                    try {
-                        val success = sendNotificationEmail(
-                            riskAssessmentId = request.riskAssessmentId,
-                            to = request.to,
-                            subject = request.subject,
-                            textContent = request.textContent,
-                            htmlContent = request.htmlContent,
-                            emailConfigId = request.emailConfigId
-                        ).get()
-
-                        results[request.to] = success
-
-                    } catch (e: Exception) {
-                        log.error("Failed to send bulk notification to {}", request.to, e)
-                        results[request.to] = false
-                    }
-                }
-
-                log.info("Bulk notification completed: {} emails, {} successful",
-                    notifications.size, results.values.count { it })
-
-                results
-            }
-        }
-    }
-
-    /**
-     * Validate email configuration connectivity
-     */
-    suspend fun validateEmailConfigConnectivity(config: EmailConfig): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val properties = createMailProperties(config)
-            val session = createMailSession(properties, config)
-
-            val transport = session.getTransport("smtp")
-            transport.connect()
-            transport.close()
-
-            log.debug("Email configuration validation successful for {}", config.name)
-            true
-
-        } catch (e: Exception) {
-            log.warn("Email configuration validation failed for {}: {}", config.name, e.message)
-            false
-        }
-    }
-
-    /**
      * Get email sending statistics
      */
     suspend fun getEmailStatistics(since: LocalDateTime? = null): Map<String, Any> = withContext(Dispatchers.IO) {
@@ -699,62 +641,6 @@ open class EmailService(
                 logEntry.markAsFailed("Email delivery failed after retries")
             }
             repo.update(updatedEntry)
-        }
-    }
-
-    /**
-     * Enhanced email sending with config that includes timeout and detailed logging
-     */
-    private suspend fun sendEmailWithConfigEnhanced(
-        config: EmailConfig,
-        to: String,
-        subject: String,
-        textContent: String,
-        htmlContent: String
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (referencesLogo(htmlContent)) {
-            return@withContext sendEmailWithConfigAndImages(config, to, subject, textContent, htmlContent, emptyMap())
-        }
-        try {
-            log.debug("Sending email to {} using SMTP {}:{}", to, config.smtpHost, config.smtpPort)
-
-            val startTime = System.currentTimeMillis()
-            val properties = createMailProperties(config)
-            val session = createMailSession(properties, config)
-
-            val message = MimeMessage(session).apply {
-                setFrom(InternetAddress(config.fromEmail, config.fromName))
-                setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
-                setSubject(subject.replace(Regex("[\\r\\n]"), ""))
-
-                // Create multipart message with both text and HTML
-                val multipart = MimeMultipart("alternative")
-
-                // Add text part
-                val textPart = MimeBodyPart().apply {
-                    setText(textContent, "UTF-8")
-                }
-                multipart.addBodyPart(textPart)
-
-                // Add HTML part
-                val htmlPart = MimeBodyPart().apply {
-                    setContent(htmlContent, "text/html; charset=UTF-8")
-                }
-                multipart.addBodyPart(htmlPart)
-
-                setContent(multipart)
-                sentDate = Date()
-            }
-
-            Transport.send(message)
-
-            val duration = System.currentTimeMillis() - startTime
-            log.info("Successfully sent email to {} with subject: {} ({}ms)", to, subject, duration)
-            true
-
-        } catch (e: Exception) {
-            log.error("Failed to send email to {}: {}", to, e.message, e)
-            false
         }
     }
 

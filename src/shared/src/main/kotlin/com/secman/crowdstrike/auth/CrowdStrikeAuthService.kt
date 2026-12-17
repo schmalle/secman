@@ -134,11 +134,4 @@ open class CrowdStrikeAuthService(
         log.debug("Clearing authentication token cache")
         cachedToken = null
     }
-
-    /**
-     * Get the currently cached token without authentication
-     *
-     * @return Cached token or null
-     */
-    fun getCachedToken(): AuthToken? = cachedToken
 }

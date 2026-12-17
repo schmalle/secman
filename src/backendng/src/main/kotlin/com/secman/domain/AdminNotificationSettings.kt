@@ -71,19 +71,4 @@ data class AdminNotificationSettings(
             updatedBy = updatedByUsername
         )
     }
-
-    /**
-     * Validate sender email format
-     */
-    fun validateSenderEmail(): List<String> {
-        val errors = mutableListOf<String>()
-
-        if (senderEmail.isBlank()) {
-            errors.add("Sender email cannot be empty")
-        } else if (!senderEmail.matches(Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}\$"))) {
-            errors.add("Invalid sender email format: $senderEmail")
-        }
-
-        return errors
-    }
 }

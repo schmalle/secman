@@ -19,7 +19,4 @@ data class Host(
             "Hostname must contain only letters, numbers, hyphens, and periods, got: $hostname"
         }
     }
-
-    fun vulnerabilitiesBySeverity(): Map<Severity, Int> =
-        vulnerabilities.groupingBy { it.severity }.eachCount()
 }

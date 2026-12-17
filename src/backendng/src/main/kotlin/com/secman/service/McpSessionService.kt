@@ -400,41 +400,6 @@ class McpSessionService(
         }
     }
 
-    /**
-     * Get sessions for a specific API key.
-     */
-    fun getSessionsForApiKey(apiKeyId: Long, activeOnly: Boolean = true): List<McpSession> {
-        return if (activeOnly) {
-            sessionRepository.findActiveByApiKey(apiKeyId)
-        } else {
-            sessionRepository.findByApiKeyIdAndActiveOrInactive(apiKeyId)
-        }
-    }
-
-    /**
-     * Force close all sessions for an API key (used when key is revoked).
-     */
-    fun closeAllSessionsForApiKey(apiKeyId: Long, reason: String = "API key revoked"): Int {
-        try {
-            val activeSessions = sessionRepository.findActiveByApiKey(apiKeyId)
-            var closedCount = 0
-
-            for (session in activeSessions) {
-                val closeResult = closeSession(session.sessionId, reason)
-                if (closeResult.success) {
-                    closedCount++
-                }
-            }
-
-            logger.info("Closed {} sessions for apiKeyId={}, reason={}", closedCount, apiKeyId, reason)
-            return closedCount
-
-        } catch (e: Exception) {
-            logger.error("Failed to close sessions for apiKeyId={}", apiKeyId, e)
-            return 0
-        }
-    }
-
     // Private helper methods
 
     private fun generateUniqueSessionId(): String {

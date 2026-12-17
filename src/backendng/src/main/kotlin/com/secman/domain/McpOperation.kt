@@ -48,49 +48,4 @@ enum class McpOperation {
             EXECUTE -> "Run operations like assessments or data processing"
         }
     }
-
-    /**
-     * Get corresponding HTTP methods
-     */
-    fun getHttpMethods(): List<String> {
-        return when (this) {
-            READ -> listOf("GET")
-            WRITE -> listOf("POST", "PUT", "PATCH")
-            DELETE -> listOf("DELETE")
-            EXECUTE -> listOf("POST") // Execute operations typically use POST
-        }
-    }
-
-    /**
-     * Check if operation modifies data
-     */
-    fun isModifying(): Boolean {
-        return when (this) {
-            READ -> false
-            WRITE, DELETE, EXECUTE -> true
-        }
-    }
-
-    /**
-     * Check if operation requires elevated permissions
-     */
-    fun requiresElevatedPermissions(): Boolean {
-        return when (this) {
-            READ -> false
-            WRITE -> false
-            DELETE, EXECUTE -> true
-        }
-    }
-
-    /**
-     * Get risk level for audit logging
-     */
-    fun getRiskLevel(): String {
-        return when (this) {
-            READ -> "LOW"
-            WRITE -> "MEDIUM"
-            EXECUTE -> "MEDIUM"
-            DELETE -> "HIGH"
-        }
-    }
 }

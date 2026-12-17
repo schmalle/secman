@@ -249,27 +249,6 @@ class JwksValidationService(
     }
 
     /**
-     * Fallback: Parse JWT without signature verification.
-     * Used only when JWKS URI is not configured (logs warning).
-     */
-    private fun parseJwtWithoutVerification(jwt: String): Map<String, Any>? {
-        return try {
-            val parts = jwt.split(".")
-            if (parts.size != 3) return null
-
-            val payload = parts[1]
-            val decodedBytes = Base64.getUrlDecoder().decode(payload)
-            val payloadJson = String(decodedBytes, StandardCharsets.UTF_8)
-
-            @Suppress("UNCHECKED_CAST")
-            objectMapper.readValue(payloadJson, Map::class.java) as Map<String, Any>
-        } catch (e: Exception) {
-            logger.error("Failed to parse JWT: {}", e.message)
-            null
-        }
-    }
-
-    /**
      * Clear JWKS cache (for testing or forced refresh).
      */
     fun clearCache() {

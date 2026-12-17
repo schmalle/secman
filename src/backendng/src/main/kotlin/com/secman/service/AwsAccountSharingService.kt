@@ -49,15 +49,6 @@ open class AwsAccountSharingService(
     }
 
     /**
-     * List sharing rules where the given user is the source (outgoing shares only).
-     * Used for non-admin users who can only manage their own sharing rules.
-     */
-    fun listSharingRulesForSourceUser(sourceUserId: Long, page: Int, size: Int): Map<String, Any> {
-        val allRules = awsAccountSharingRepository.findAllWithUsersBySourceUserId(sourceUserId)
-        return paginateRules(allRules, page, size)
-    }
-
-    /**
      * List sharing rules where the given user is either the source OR the target.
      * Used for non-privileged users (anyone who is not ADMIN/SECCHAMPION) so they
      * see every rule they are personally involved in without seeing unrelated

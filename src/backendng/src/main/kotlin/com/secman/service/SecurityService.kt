@@ -1,14 +1,11 @@
 package com.secman.service
 
-import com.secman.domain.RiskAssessment
 import com.secman.domain.User
 import com.secman.repository.RiskAssessmentRepository
 import com.secman.repository.RiskAssessmentRequirementFileRepository
 import com.secman.repository.RequirementFileRepository
 import jakarta.inject.Singleton
 import org.slf4j.LoggerFactory
-import java.nio.file.Path
-import java.nio.file.Paths
 import java.util.regex.Pattern
 
 /**
@@ -83,12 +80,6 @@ open class SecurityService(
     private fun authentication(user: User) = io.micronaut.security.authentication.Authentication.build(
         user.username, user.roles.map { it.name }, mapOf("userId" to user.id!!, "email" to user.email))
 
-    /** File access follows the same assessment policy as questionnaire access. */
-    fun userHasAccessToRiskAssessment(user: User, riskAssessmentId: Long): Boolean {
-        val assessment = riskAssessmentRepository.findById(riskAssessmentId).orElse(null) ?: return false
-        return assessmentAccess.canView(assessment, authentication(user))
-    }
-
     /** Evidence access is limited to the visible assigned requirement. */
     fun userHasAccessToAssessmentRequirement(user: User, assessmentId: Long, requirementId: Long, write: Boolean = false): Boolean {
         val assessment = riskAssessmentRepository.findById(assessmentId).orElse(null) ?: return false
@@ -117,15 +108,6 @@ open class SecurityService(
         return EMAIL_PATTERN.matcher(email).matches()
     }
     
-    /**
-     * Validate username format
-     */
-    fun isValidUsername(username: String): Boolean {
-        if (username.length > MAX_USERNAME_LENGTH) {
-            return false
-        }
-        return USERNAME_PATTERN.matcher(username).matches()
-    }
     
     /**
      * Validate and sanitize filename
@@ -188,57 +170,7 @@ open class SecurityService(
         }
     }
     
-    /**
-     * Sanitize text input to prevent XSS and injection attacks
-     */
-    fun sanitizeTextInput(input: String, maxLength: Int = MAX_TEXT_INPUT_LENGTH): String {
-        // Truncate to max length
-        val truncated = if (input.length > maxLength) {
-            input.substring(0, maxLength)
-        } else {
-            input
-        }
-        
-        // Remove null bytes
-        val noNullBytes = truncated.replace("\u0000", "")
-        
-        // Escape HTML special characters
-        return noNullBytes
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&#x27;")
-            .replace("/", "&#x2F;")
-    }
     
-    /**
-     * Validate and sanitize path to prevent directory traversal
-     */
-    fun validatePath(path: String, basePath: String): Boolean {
-        try {
-            val normalizedPath = Paths.get(path).normalize()
-            val normalizedBasePath = Paths.get(basePath).normalize()
-            
-            // Check if the path is within the base path
-            if (!normalizedPath.startsWith(normalizedBasePath)) {
-                logger.warn("Path traversal attempt detected: {} not under {}", path, basePath)
-                return false
-            }
-            
-            // Check path depth
-            val depth = normalizedPath.nameCount - normalizedBasePath.nameCount
-            if (depth > MAX_PATH_DEPTH) {
-                logger.warn("Path too deep: {} levels", depth)
-                return false
-            }
-            
-            return true
-        } catch (e: Exception) {
-            logger.error("Path validation error: {}", e.message)
-            return false
-        }
-    }
     
     /**
      * Validate numeric ID to prevent injection
@@ -247,47 +179,6 @@ open class SecurityService(
         return id > 0 && id < Long.MAX_VALUE
     }
     
-    /**
-     * Validate URL format
-     */
-    fun isValidUrl(url: String): Boolean {
-        if (url.length > MAX_URL_LENGTH) {
-            return false
-        }
-        
-        return try {
-            val uri = java.net.URI(url)
-            // Only allow http and https protocols
-            uri.scheme in setOf("http", "https")
-        } catch (e: Exception) {
-            false
-        }
-    }
     
-    /**
-     * Check if string contains SQL injection patterns
-     */
-    fun containsSqlInjectionPattern(input: String): Boolean {
-        val sqlPatterns = listOf(
-            "';", "--", "/*", "*/", "xp_", "sp_", "0x",
-            "union", "select", "insert", "update", "delete", "drop",
-            "exec", "execute", "script", "javascript:", "onload=",
-            "onerror=", "onclick=", "onmouseover="
-        )
-        
-        val lowerInput = input.lowercase()
-        return sqlPatterns.any { pattern -> 
-            lowerInput.contains(pattern)
-        }
-    }
     
-    /**
-     * Generate a secure random token
-     */
-    fun generateSecureToken(): String {
-        val random = java.security.SecureRandom()
-        val bytes = ByteArray(32)
-        random.nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
 }

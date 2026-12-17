@@ -188,17 +188,6 @@ open class OAuthService(
     }
 
     /**
-     * Find OAuth state by state value with retry logic for race conditions.
-     *
-     * Microsoft Azure OAuth callbacks can arrive within 100-500ms when users
-     * have cached SSO sessions. This retry mechanism handles the rare case
-     * where the state lookup occurs before the save transaction commits.
-     */
-    fun findStateByValue(stateToken: String): Optional<OAuthState> {
-        return oauthStateRepository.findByStateToken(stateToken)
-    }
-
-    /**
      * Find OAuth state with retry mechanism to handle race conditions.
      *
      * When Microsoft Azure users have cached SSO sessions, callbacks can arrive

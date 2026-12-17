@@ -3,11 +3,9 @@ package com.secman.service
 import com.secman.domain.NotificationType
 import com.secman.domain.User
 import com.secman.repository.AssetReminderStateRepository
-import com.secman.repository.NotificationLogRepository
 import com.secman.repository.UserRepository
 import jakarta.inject.Singleton
 import org.slf4j.LoggerFactory
-import java.time.Instant
 
 /**
  * Core notification orchestration service
@@ -295,32 +293,6 @@ class NotificationService(
         val severity: String, // Vulnerability severity: CRITICAL, HIGH, MEDIUM, LOW
         val criticality: String // Asset criticality: CRITICAL, HIGH, MEDIUM, LOW (Feature 039)
     )
-
-    /**
-     * Process new vulnerability notifications for users who have opted in
-     * This is called after new vulnerabilities are imported via CLI
-     *
-     * @param dryRun If true, report planned emails without sending
-     * @return Processing result with statistics
-     */
-    fun processNewVulnerabilityNotifications(dryRun: Boolean = false): ProcessingResult {
-        logger.info("Processing new vulnerability notifications (dry-run: $dryRun)")
-
-        // TODO: Implement new vulnerability detection logic
-        // 1. Query vulnerabilities added since last notification check
-        // 2. Group by asset owner
-        // 3. Check user preferences (enableNewVulnNotifications)
-        // 4. Send aggregated emails
-        // 5. Update lastVulnNotificationSentAt timestamp
-
-        logger.warn("New vulnerability notification logic not yet implemented")
-        return ProcessingResult(
-            assetsProcessed = 0,
-            emailsSent = 0,
-            failures = 0,
-            skipped = emptyList()
-        )
-    }
 
     /**
      * Processing result statistics

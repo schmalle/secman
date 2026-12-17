@@ -151,25 +151,6 @@ class OutdatedAssetService(
     }
 
     /**
-     * Defense-in-depth variant: verify the user can access the asset before
-     * returning its vulnerabilities. Prefer this over [getVulnerabilitiesForAsset]
-     * for any new caller — the unchecked variant is retained only for the
-     * existing controller path that already validates access via
-     * [getOutdatedAssetById] immediately before calling.
-     */
-    fun getVulnerabilitiesForAssetWithAuth(
-        assetId: Long,
-        authentication: Authentication,
-        pageable: Pageable
-    ): Page<Vulnerability>? {
-        if (!authentication.roles.contains("ADMIN")) {
-            val accessible = accessibleAssetIds(authentication)
-            if (accessible != null && !accessible.contains(assetId)) return null
-        }
-        return getVulnerabilitiesForAsset(assetId, pageable)
-    }
-
-    /**
      * Export outdated assets to Excel with the same filters as the list view
      *
      * @param authentication Current user authentication context

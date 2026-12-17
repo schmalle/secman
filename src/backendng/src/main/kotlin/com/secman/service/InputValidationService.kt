@@ -177,39 +177,7 @@ class InputValidationService {
         return ValidationResult(true, sanitizeString(url))
     }
     
-    /**
-     * Validate phone number
-     */
-    fun validatePhoneNumber(phone: String?): ValidationResult {
-        if (phone.isNullOrBlank()) {
-            return ValidationResult(true, "")
-        }
-        
-        if (phone.length > MAX_PHONE_LENGTH) {
-            return ValidationResult(false, "Phone number is too long")
-        }
-        
-        if (!PHONE_PATTERN.matcher(phone).matches()) {
-            return ValidationResult(false, "Invalid phone number format")
-        }
-        
-        return ValidationResult(true, sanitizeString(phone))
-    }
     
-    /**
-     * Validate alphanumeric string
-     */
-    fun validateAlphanumeric(input: String?, fieldName: String = "Field"): ValidationResult {
-        if (input.isNullOrBlank()) {
-            return ValidationResult(false, "$fieldName is required")
-        }
-        
-        if (!ALPHANUMERIC_PATTERN.matcher(input).matches()) {
-            return ValidationResult(false, "$fieldName must contain only letters and numbers")
-        }
-        
-        return ValidationResult(true, input)
-    }
     
     /**
      * Strip CR/LF/tab before an untrusted value reaches a log line, to prevent
@@ -282,28 +250,6 @@ class InputValidationService {
             .trim()
     }
     
-    /**
-     * Validate JSON string
-     */
-    fun validateJson(json: String?): ValidationResult {
-        if (json.isNullOrBlank()) {
-            return ValidationResult(false, "JSON is required")
-        }
-        
-        try {
-            // Basic JSON validation
-            com.fasterxml.jackson.databind.ObjectMapper().readTree(json)
-        } catch (e: Exception) {
-            return ValidationResult(false, "Invalid JSON format")
-        }
-        
-        if (containsSqlInjection(json) || containsXss(json)) {
-            logger.warn("Potential injection attempt in JSON")
-            return ValidationResult(false, "JSON contains invalid content")
-        }
-        
-        return ValidationResult(true, json)
-    }
     
     /**
      * Validate list of IDs
@@ -327,23 +273,6 @@ class InputValidationService {
         return ValidationResult(true, ids.joinToString(","))
     }
     
-    /**
-     * Validate date string
-     */
-    fun validateDateString(date: String?, format: String = "yyyy-MM-dd"): ValidationResult {
-        if (date.isNullOrBlank()) {
-            return ValidationResult(false, "Date is required")
-        }
-        
-        try {
-            val formatter = java.time.format.DateTimeFormatter.ofPattern(format)
-            java.time.LocalDate.parse(date, formatter)
-        } catch (e: Exception) {
-            return ValidationResult(false, "Invalid date format")
-        }
-        
-        return ValidationResult(true, date)
-    }
     
     /**
      * Result class for validation

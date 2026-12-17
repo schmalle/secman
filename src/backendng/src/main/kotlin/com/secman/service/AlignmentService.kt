@@ -264,20 +264,6 @@ open class AlignmentService(
     }
 
     /**
-     * Check if requirement content has changed between snapshots.
-     */
-    private fun hasChanges(baseline: RequirementSnapshot, current: RequirementSnapshot): Boolean {
-        return baseline.shortreq != current.shortreq ||
-               baseline.details != current.details ||
-               baseline.chapter != current.chapter ||
-               baseline.revision != current.revision ||
-               baseline.example != current.example ||
-               baseline.motivation != current.motivation ||
-               baseline.usecase != current.usecase ||
-               baseline.norm != current.norm
-    }
-
-    /**
      * Check if a live requirement has changed compared to a baseline snapshot.
      */
     private fun hasChangesFromRequirement(baseline: RequirementSnapshot, current: Requirement): Boolean {

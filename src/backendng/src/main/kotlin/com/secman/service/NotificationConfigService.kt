@@ -91,45 +91,10 @@ class NotificationConfigService(
     }
 
     /**
-     * Get notification configuration by name
-     */
-    suspend fun getConfigurationByName(name: String): RiskAssessmentNotificationConfig? = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findByName(name).orElse(null)
-    }
-
-    /**
      * Get active notification configurations
      */
     suspend fun getActiveConfigurations(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
         notificationConfigRepository.findActiveConfigurations()
-    }
-
-    /**
-     * Get configurations by timing
-     */
-    suspend fun getConfigurationsByTiming(timing: String): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findByNotificationTiming(timing)
-    }
-
-    /**
-     * Get configurations by frequency
-     */
-    suspend fun getConfigurationsByFrequency(frequency: String): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findByNotificationFrequency(frequency)
-    }
-
-    /**
-     * Get immediate notification configurations
-     */
-    suspend fun getImmediateNotificationConfigs(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findImmediateNotificationConfigs()
-    }
-
-    /**
-     * Get scheduled notification configurations
-     */
-    suspend fun getScheduledNotificationConfigs(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findScheduledNotificationConfigs()
     }
 
     /**
@@ -272,47 +237,10 @@ class NotificationConfigService(
     }
 
     /**
-     * Get configurations that match risk assessment
-     */
-    suspend fun getMatchingConfigurations(
-        riskAssessmentData: Map<String, Any>
-    ): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        val activeConfigs = getActiveConfigurations()
-
-        activeConfigs.filter { config ->
-            val matches = config.matchesRiskAssessment(riskAssessmentData)
-            val shouldNotify = config.shouldNotifyForRiskLevel(riskAssessmentData["riskLevel"]?.toString() ?: "")
-
-            matches && shouldNotify
-        }
-    }
-
-    /**
      * Search configurations by name
      */
     suspend fun searchConfigurationsByName(name: String): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
         notificationConfigRepository.searchByName(name)
-    }
-
-    /**
-     * Get configurations containing email
-     */
-    suspend fun getConfigurationsContainingEmail(email: String): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findConfigsContainingEmail(email)
-    }
-
-    /**
-     * Get configurations with conditions
-     */
-    suspend fun getConfigurationsWithConditions(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findConfigsWithConditions()
-    }
-
-    /**
-     * Get configurations without conditions
-     */
-    suspend fun getConfigurationsWithoutConditions(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findConfigsWithoutConditions()
     }
 
     /**
@@ -335,20 +263,6 @@ class NotificationConfigService(
                 it["frequency"].toString() to it["count"] as Long
             }
         )
-    }
-
-    /**
-     * Get configurations by priority
-     */
-    suspend fun getConfigurationsByPriority(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findConfigsByPriority()
-    }
-
-    /**
-     * Get configurations due for scheduled notification
-     */
-    suspend fun getConfigurationsDueForScheduledNotification(): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findConfigsDueForScheduledNotification()
     }
 
     /**
@@ -393,23 +307,6 @@ class NotificationConfigService(
         }
 
         result > 0
-    }
-
-    /**
-     * Get configurations created within time period
-     */
-    suspend fun getConfigurationsCreatedBetween(
-        startDate: LocalDateTime,
-        endDate: LocalDateTime
-    ): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findCreatedBetween(startDate, endDate)
-    }
-
-    /**
-     * Get recently updated configurations
-     */
-    suspend fun getRecentlyUpdatedConfigurations(since: LocalDateTime): List<RiskAssessmentNotificationConfig> = withContext(Dispatchers.IO) {
-        notificationConfigRepository.findRecentlyUpdated(since)
     }
 
     /**
@@ -500,52 +397,9 @@ class NotificationConfigService(
     }
 
     /**
-     * Clean up old inactive configurations
-     */
-    suspend fun cleanupOldInactiveConfigurations(beforeDate: LocalDateTime): Int = withContext(Dispatchers.IO) {
-        val deletedCount = notificationConfigRepository.deleteInactiveConfigsOlderThan(beforeDate)
-
-        if (deletedCount > 0) {
-            logger.info("Cleaned up $deletedCount old inactive notification configurations")
-        }
-
-        deletedCount
-    }
-
-    /**
      * Find duplicate configuration names
      */
     suspend fun findDuplicateNames(): List<String> = withContext(Dispatchers.IO) {
         notificationConfigRepository.findDuplicateNames()
-    }
-
-    /**
-     * Count configurations by status
-     */
-    suspend fun countConfigurationsByStatus(): Map<String, Long> = withContext(Dispatchers.IO) {
-        mapOf(
-            "active" to notificationConfigRepository.countByIsActive(true),
-            "inactive" to notificationConfigRepository.countByIsActive(false)
-        )
-    }
-
-    /**
-     * Count configurations by timing
-     */
-    suspend fun countConfigurationsByTiming(): Map<String, Long> = withContext(Dispatchers.IO) {
-        val timings = listOf("immediate", "daily", "weekly", "monthly")
-        timings.associateWith { timing ->
-            notificationConfigRepository.countByNotificationTiming(timing)
-        }
-    }
-
-    /**
-     * Count configurations by frequency
-     */
-    suspend fun countConfigurationsByFrequency(): Map<String, Long> = withContext(Dispatchers.IO) {
-        val frequencies = listOf("all", "critical_only", "high_only", "medium_and_above")
-        frequencies.associateWith { frequency ->
-            notificationConfigRepository.countByNotificationFrequency(frequency)
-        }
     }
 }

@@ -344,29 +344,6 @@ class McpDelegationService {
     }
 
     /**
-     * Get the current failure count for an API key within the time window.
-     * Useful for monitoring and testing.
-     *
-     * @param apiKeyId The ID of the API key
-     * @return The number of failures in the current time window
-     */
-    fun getFailureCount(apiKeyId: Long): Int {
-        val failures = failureTracker[apiKeyId] ?: return 0
-        val windowStart = LocalDateTime.now().minusMinutes(alertWindowMinutes.toLong())
-        return failures.count { it.timestamp.isAfter(windowStart) }
-    }
-
-    /**
-     * Clear failure records for an API key.
-     * Useful for testing and administrative purposes.
-     *
-     * @param apiKeyId The ID of the API key
-     */
-    fun clearFailures(apiKeyId: Long) {
-        failureTracker.remove(apiKeyId)
-    }
-
-    /**
      * Validate email format.
      *
      * @param email The email to validate
@@ -378,19 +355,5 @@ class McpDelegationService {
         // no consecutive dots, domain labels must start/end with alphanumeric
         val emailRegex = "^[A-Za-z0-9+_]([A-Za-z0-9+_.-]*[A-Za-z0-9+_])?@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\\.[A-Za-z]{2,}\$".toRegex()
         return emailRegex.matches(email)
-    }
-
-    /**
-     * Check if delegation would be allowed for a given API key and email.
-     * Does NOT record failures or look up the user - use for validation preview.
-     *
-     * @param apiKey The MCP API key
-     * @param email The email to check
-     * @return true if delegation would be allowed (structurally), false otherwise
-     */
-    fun isDelegationStructurallyAllowed(apiKey: McpApiKey, email: String): Boolean {
-        return apiKey.delegationEnabled &&
-               isValidEmail(email) &&
-               apiKey.isDelegationAllowedForEmail(email)
     }
 }

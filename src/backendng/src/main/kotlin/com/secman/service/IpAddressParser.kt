@@ -88,22 +88,6 @@ class IpAddressParser {
     }
 
     /**
-     * Convert numeric representation back to IPv4 string
-     *
-     * Example: 3232235876 -> "192.168.1.100"
-     *
-     * @param numeric numeric representation
-     * @return IPv4 address string
-     */
-    fun numericToIp(numeric: Long): String {
-        val octet1 = (numeric shr 24) and 0xFF
-        val octet2 = (numeric shr 16) and 0xFF
-        val octet3 = (numeric shr 8) and 0xFF
-        val octet4 = numeric and 0xFF
-        return "$octet1.$octet2.$octet3.$octet4"
-    }
-
-    /**
      * Parse single IP address
      */
     private fun parseSingleIp(ip: String): IpParseResult {

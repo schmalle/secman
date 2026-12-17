@@ -115,28 +115,6 @@ data class TestEmailAccount(
     }
 
     /**
-     * Update status and test result
-     */
-    fun withTestResult(
-        newStatus: TestAccountStatus,
-        testResult: Map<String, Any>? = null
-    ): TestEmailAccount {
-        val testResultJson = testResult?.let { result ->
-            kotlinx.serialization.json.Json.encodeToString(
-                kotlinx.serialization.serializer<Map<String, Any>>(),
-                result
-            )
-        }
-
-        return copy(
-            status = newStatus,
-            lastTestResult = testResultJson,
-            lastTestedAt = LocalDateTime.now(),
-            updatedAt = LocalDateTime.now()
-        )
-    }
-
-    /**
      * Get last test result as a map
      */
     fun getLastTestResultMap(): Map<String, Any>? {

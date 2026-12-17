@@ -50,24 +50,6 @@ enum class EmailStatus {
     }
 
     /**
-     * Get the next status after a failed retry
-     */
-    fun afterFailedRetry(isMaxRetriesReached: Boolean): EmailStatus {
-        return if (isMaxRetriesReached) {
-            PERMANENTLY_FAILED
-        } else {
-            RETRYING
-        }
-    }
-
-    /**
-     * Get the next status after successful sending
-     */
-    fun afterSuccessfulSend(): EmailStatus {
-        return SENT
-    }
-
-    /**
      * Get a human-readable description
      */
     fun getDescription(): String {

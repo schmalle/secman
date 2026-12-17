@@ -69,14 +69,6 @@ class ManageWorkgroupsCommand : Runnable {
     @Spec
     lateinit var spec: Model.CommandSpec
 
-    fun getAdminUserOrThrow(): String {
-        return adminUser
-            ?: System.getenv("SECMAN_ADMIN_EMAIL")
-            ?: throw IllegalArgumentException(
-                "Admin user required. Use --admin-user flag or set SECMAN_ADMIN_EMAIL environment variable"
-            )
-    }
-
     fun getEffectiveUsername(): String {
         return username ?: System.getenv("SECMAN_ADMIN_NAME")
             ?: throw IllegalArgumentException("Backend username required. Use --username flag or set SECMAN_ADMIN_NAME environment variable")

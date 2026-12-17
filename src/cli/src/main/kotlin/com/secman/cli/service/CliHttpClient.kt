@@ -271,26 +271,6 @@ class CliHttpClient(
     }
 
     /**
-     * Send a POST request returning raw string body
-     */
-    fun postString(url: String, body: Any, authToken: String): String? {
-        val request = HttpRequest.POST(url, body)
-            .header("Authorization", "Bearer $authToken")
-            .contentType(MediaType.APPLICATION_JSON)
-
-        return try {
-            val response = httpClient.toBlocking().exchange(request, String::class.java)
-            response.body()
-        } catch (e: io.micronaut.http.client.exceptions.HttpClientResponseException) {
-            log.error("POST {} failed: {} - {}", url, e.status.code, e.message)
-            null
-        } catch (e: Exception) {
-            log.error("POST {} error: {}", url, e.message)
-            null
-        }
-    }
-
-    /**
      * Send a GET request returning a list of maps (for array responses)
      */
     @Suppress("UNCHECKED_CAST")

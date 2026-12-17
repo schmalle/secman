@@ -302,43 +302,6 @@ data class McpAuditLog(
         }
 
         /**
-         * Create an audit log for tool call execution.
-         */
-        fun createToolCall(
-            apiKeyId: Long,
-            userId: Long,
-            sessionId: String,
-            toolName: String,
-            operation: McpOperation,
-            success: Boolean,
-            durationMs: Long? = null,
-            errorCode: String? = null,
-            errorMessage: String? = null,
-            contextData: String? = null,
-            requestId: String? = null,
-            requestSize: Long? = null,
-            responseSize: Long? = null
-        ): McpAuditLog {
-            return McpAuditLog(
-                eventType = McpEventType.TOOL_CALL,
-                apiKeyId = apiKeyId,
-                userId = userId,
-                sessionId = sessionId,
-                operation = operation,
-                toolName = toolName,
-                success = success,
-                errorCode = errorCode,
-                errorMessage = errorMessage,
-                contextData = contextData,
-                requestId = requestId,
-                durationMs = durationMs,
-                requestSizeBytes = requestSize,
-                responseSizeBytes = responseSize,
-                severity = if (success) AuditSeverity.INFO else AuditSeverity.ERROR
-            )
-        }
-
-        /**
          * Create an audit log for session lifecycle events.
          */
         fun createSessionEvent(
@@ -381,41 +344,6 @@ data class McpAuditLog(
             return ObjectMapper().writeValueAsString(context)
         }
 
-        /**
-         * Query helper for finding security events within a time range.
-         */
-        fun securityEventsQuery(
-            startTime: LocalDateTime,
-            endTime: LocalDateTime
-        ): String {
-            return """
-                eventType IN ('AUTH_FAILURE', 'PERMISSION_DENIED', 'RATE_LIMITED',
-                             'SESSION_EXPIRED', 'INVALID_REQUEST')
-                AND timestamp BETWEEN :startTime AND :endTime
-                ORDER BY timestamp DESC
-            """.trimIndent()
-        }
-
-        /**
-         * Query helper for finding performance issues.
-         */
-        fun performanceIssuesQuery(minDurationMs: Long = 1000): String {
-            return """
-                durationMs >= :minDurationMs
-                ORDER BY durationMs DESC, timestamp DESC
-            """.trimIndent()
-        }
-
-        /**
-         * Query helper for user activity analysis.
-         */
-        fun userActivityQuery(userId: Long, startTime: LocalDateTime): String {
-            return """
-                userId = :userId
-                AND timestamp >= :startTime
-                ORDER BY timestamp DESC
-            """.trimIndent()
-        }
     }
 
     override fun toString(): String {

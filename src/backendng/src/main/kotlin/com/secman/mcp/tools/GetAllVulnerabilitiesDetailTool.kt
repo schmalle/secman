@@ -230,11 +230,4 @@ class GetAllVulnerabilitiesDetailTool(
             return McpToolResult.error("INTERNAL_ERROR", "Failed to retrieve vulnerabilities: ${e.message}")
         }
     }
-
-    /**
-     * Create a manual Page object for lists that don't have native pagination support.
-     */
-    private fun <T : Any> createManualPage(content: List<T>, total: Int, pageable: Pageable): io.micronaut.data.model.Page<T> {
-        return io.micronaut.data.model.Page.of(content, pageable, total.toLong())
-    }
 }
