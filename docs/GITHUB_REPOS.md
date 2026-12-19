@@ -401,6 +401,16 @@ Several deliveries for one repository in a pass refresh it once. A delivery of a
 | deliveries stay `QUEUED` | webhooks off, or no backend instance runs the scheduler; look for `GitHub webhook drain` in the log |
 | `FAILED` "GitHub read failed (HTTP 4xx)" | the App lost the installation or a permission; use **Test connection** |
 
+## Edge collector
+
+For a GitHub instance SecMan cannot reach, `secman-dependabot collect --submit` (secman_source) reads GitHub where it can and posts
+the result to `POST /api/integrations/v1/dependabot-snapshots`. Register a scanner of kind **Dependabot collector** on the Integrations
+page (bound to one instance, assigned to a service user); the GitHub page's **Collectors** tab (ADMIN) lists each collector with its
+last submission and run status. Repositories it writes carry `source=COLLECTOR`, appear in the inventory and the Unowned view like
+imported ones, and the owner mails are still sent only by the manual command. A complete run removes what the collector no longer
+reports, never repositories written by the App import. Run history shows the runs with trigger `COLLECTOR`. Details, limits and
+removal rules: `docs/INTEGRATION_RESULTS.md` (Dependabot edge collector). MCP: `submit_github_dependabot_snapshot`, `list_github_collectors`.
+
 ## Scheduling, lease and runs
 
 **Scheduler (opt-in).** `GithubDependabotImportScheduler` imports all enabled connections on `secman.github.import.cron` (default `0 40 5 * * ?`, daily 05:40 server time). It does nothing unless `secman.github.import.enabled=true` (env `SECMAN_GITHUB_IMPORT_ENABLED`), never throws out of the scheduled method and logs the outcome. With several backend instances every one fires; the lease lets exactly one run and the others log "skipped". Without an enabled connection it skips quietly and records nothing.
