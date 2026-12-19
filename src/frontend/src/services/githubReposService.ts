@@ -1,6 +1,7 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
 import type { GithubImportRun, PagedImportRuns } from '../utils/githubImportRuns';
+import type { GithubCollector } from '../utils/githubCollectors';
 import type { GithubWebhookStatusReport, PagedWebhookDeliveries } from '../utils/githubWebhooks';
 import type { NotificationLogPage, NotificationRequest, NotificationResult } from '../utils/githubNotifications';
 import {
@@ -170,6 +171,15 @@ export async function getGithubWebhookStatus(): Promise<GithubWebhookStatusRepor
   const response = await authenticatedGet('/api/github/webhooks/status');
   if (!response.ok) {
     throw new Error(`Failed to fetch the webhook status: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Registered Dependabot edge collectors with their last submission (ADMIN). */
+export async function getGithubCollectors(): Promise<GithubCollector[]> {
+  const response = await authenticatedGet('/api/integrations/v1/dependabot-collectors');
+  if (!response.ok) {
+    throw new Error(`Failed to fetch collectors: ${response.status}`);
   }
   return response.json();
 }

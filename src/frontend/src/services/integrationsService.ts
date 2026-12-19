@@ -16,6 +16,8 @@ export interface Scanner {
   serviceUserId: number;
   staleAfterHours: number;
   enabled: boolean;
+  /** DEPENDABOT_COLLECTOR scanners only: the web host of the one GitHub instance they report for. */
+  githubInstance?: string | null;
 }
 export interface IntegrationSummary {
   scanners: number;
