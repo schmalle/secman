@@ -28,6 +28,20 @@ object GithubResponseClassifier {
             status == 403 -> GithubResponseClass.FORBIDDEN
             else -> GithubResponseClass.ERROR
         }
+
+    /** Longest `retry-after` the importer honours once; a longer wait stops the run. */
+    const val MAX_RETRY_AFTER_SECONDS = 30L
+
+    /** The `retry-after` value in seconds when it is an integer in 0..[MAX_RETRY_AFTER_SECONDS], else null. */
+    fun retryAfterSeconds(retryAfter: String?): Long? =
+        retryAfter?.trim()?.toLongOrNull()?.takeIf { it in 0..MAX_RETRY_AFTER_SECONDS }
+
+    /** Retry advice of the shared test vectors: `honour` (wait once), `stop` or `none`. */
+    fun retryAdvice(cls: GithubResponseClass, retryAfter: String?): String = when {
+        cls != GithubResponseClass.RATE_LIMITED -> "none"
+        retryAfterSeconds(retryAfter) != null -> "honour"
+        else -> "stop"
+    }
 }
 
 /** Validation and encoding of the owner/repository names that become URL path segments. */
@@ -58,11 +72,15 @@ object GithubNames {
 
 /** URL checks for links that arrive in GitHub responses. */
 object GithubUrls {
-    /** True when [candidate] has the same scheme, host and effective port as [base]. */
+    /**
+     * True when [candidate] is absolute, carries no user info and has the same scheme, host and
+     * effective port as [base]. Relative URLs and `user@` forms are never followed.
+     */
     fun sameOrigin(base: String, candidate: String): Boolean = try {
         val b = URI(base)
         val c = URI(candidate)
-        b.scheme != null && c.scheme != null &&
+        c.rawUserInfo == null &&
+            b.scheme != null && c.scheme != null &&
             b.scheme.equals(c.scheme, ignoreCase = true) &&
             b.host != null && b.host.equals(c.host, ignoreCase = true) &&
             effectivePort(b) == effectivePort(c)
@@ -75,6 +93,50 @@ object GithubUrls {
         uri.scheme.equals("https", ignoreCase = true) -> 443
         uri.scheme.equals("http", ignoreCase = true) -> 80
         else -> -1
+    }
+}
+
+/** The GitHub App permissions SecMan uses, by GitHub's permission names. */
+object GithubPermissions {
+    /** Needed for the import: repository listing (Metadata) and alert reads (Dependabot alerts). */
+    val REQUIRED = listOf("metadata", "vulnerability_alerts")
+
+    /** Improve owner resolution and the alerts-enabled check; their absence is only reported. */
+    val OPTIONAL_REPOSITORY = listOf("contents", "administration")
+
+    /** Organisation permission, meaningful on organisation installations only. */
+    val OPTIONAL_ORGANIZATION = listOf("members")
+
+    private val READ_LEVELS = setOf("read", "write", "admin")
+
+    fun hasRead(permissions: Map<String, String>, name: String): Boolean = permissions[name] in READ_LEVELS
+
+    /** `name:level` for every known permission the installation holds. */
+    fun granted(permissions: Map<String, String>): List<String> =
+        (REQUIRED + OPTIONAL_REPOSITORY + OPTIONAL_ORGANIZATION)
+            .filter { hasRead(permissions, it) }.map { "$it:${permissions[it]}" }
+
+    fun missingRequired(permissions: Map<String, String>): List<String> = REQUIRED.filterNot { hasRead(permissions, it) }
+
+    fun missingOptional(permissions: Map<String, String>, organization: Boolean): List<String> =
+        (OPTIONAL_REPOSITORY + if (organization) OPTIONAL_ORGANIZATION else emptyList()).filterNot { hasRead(permissions, it) }
+}
+
+/** Derives the web host (instance identity) of a GitHub deployment from its REST API base URL. */
+object GithubInstances {
+    /**
+     * `api.github.com` -> `github.com`, `api.<tenant>.ghe.com` -> `<tenant>.ghe.com`, any other host
+     * (GHES) unchanged; a non-default port is kept, `:443` dropped. Lower-case.
+     */
+    fun hostFor(apiBaseUrl: String): String {
+        val uri = URI(apiBaseUrl.trim())
+        val host = requireNotNull(uri.host) { "API base URL has no host" }.lowercase()
+        val webHost = when {
+            host == "api.github.com" -> "github.com"
+            host.startsWith("api.") && host.endsWith(".ghe.com") -> host.removePrefix("api.")
+            else -> host
+        }
+        return webHost + if (uri.port == -1 || uri.port == 443) "" else ":${uri.port}"
     }
 }
 

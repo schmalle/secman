@@ -3,6 +3,7 @@ package com.secman.domain
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
+/** Masking, validation and label rules of a GitHub App connection. */
 class GithubAppConfigTest {
 
     private val config = GithubAppConfig(
@@ -20,6 +21,32 @@ class GithubAppConfigTest {
         assertThat(safe.appId).isEqualTo("12345")
         assertThat(safe.installationId).isEqualTo("678")
         assertThat(safe.organization).isEqualTo("my-org")
+    }
+
+    @Test
+    fun `toSafeResponse masks the webhook secret and leaves an unset one null`() {
+        assertThat(config.toSafeResponse().webhookSecret).isNull()
+        val fakeValue = listOf("whsec", "fake").joinToString("-")
+        val safe = config.copy(webhookSecret = fakeValue).toSafeResponse()
+        assertThat(safe.webhookSecret).isEqualTo(GithubAppConfig.WEBHOOK_SECRET_MASK)
+        assertThat(safe.toString()).doesNotContain(fakeValue).doesNotContain("BEGIN")
+    }
+
+    @Test
+    fun `allowed organizations are lower-cased and validated`() {
+        val padded = config.copy(allowedOrganizations = " Acme, corp-two ,")
+        assertThat(padded.allowedOrganizationSet()).containsExactlyInAnyOrder("acme", "corp-two")
+        assertThat(padded.validate()).isEmpty()
+        assertThat(config.copy(allowedOrganizations = "ok,bad/name").validate()).anySatisfy {
+            assertThat(it).contains("not a valid GitHub login")
+        }
+        assertThat(config.allowedOrganizationSet()).isEmpty()
+    }
+
+    @Test
+    fun `label falls back to app id and instance`() {
+        assertThat(config.label()).isEqualTo("GitHub App 12345 (github.com)")
+        assertThat(config.copy(displayName = "Corp GHES").label()).isEqualTo("Corp GHES")
     }
 
     @Test

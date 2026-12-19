@@ -44,6 +44,11 @@ object McpToolPermissions {
     /** The one approval tool, behind its own permission. */
     val ISMS_APPROVE_TOOLS = listOf("approve_isms_scope_document")
 
+    /** GitHub connection tools that change data; they need INTEGRATIONS_WRITE and ADMIN. */
+    val GITHUB_CONNECTION_WRITE_TOOLS = listOf(
+        "update_github_connection", "delete_github_connection", "set_github_connection_enabled",
+    )
+
     private fun table(vararg groups: Pair<Set<McpPermission>, List<String>>): Map<String, Set<McpPermission>> =
         groups.flatMap { (permissions, tools) -> tools.map { it to permissions } }.toMap()
 
@@ -63,7 +68,10 @@ object McpToolPermissions {
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
+            // GitHub App connections (ADMIN checked in execute()); the secret-free reads.
+            "list_github_connections", "get_github_connection", "test_github_connection",
         ),
+        setOf(INTEGRATIONS_WRITE) to GITHUB_CONNECTION_WRITE_TOOLS,
         setOf(REQUIREMENTS_READ) to listOf(
             "get_requirements", "list_use_cases", "export_requirements",
             // Releases and alignment — ADMIN/RELEASE_MANAGER/REQ role checked in execute()
@@ -126,6 +134,8 @@ object McpToolPermissions {
             "list_github_owner_email_mappings",
             "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
             "discover_github_owner_email_mappings",
+            // GitHub repository reads; ADMIN/VULN/SECCHAMPION checked in execute().
+            "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
         ),
         setOf(VULNERABILITIES_READ, ASSETS_READ) to listOf(
             "get_asset_most_vulnerabilities", "get_overdue_assets",
@@ -194,7 +204,9 @@ object McpToolPermissions {
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
+            "list_github_connections", "get_github_connection", "test_github_connection",
         ).associateWith { setOf(INTEGRATIONS_READ) })
+        putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
         putAll(table(
             setOf(ASSETS_READ) to listOf(
                 "get_assets", "get_asset_profile", "search_assets",
@@ -251,6 +263,7 @@ object McpToolPermissions {
                 "list_github_owner_email_mappings",
                 "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
                 "discover_github_owner_email_mappings",
+                "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
                 // Also LISTING-only until now. refresh_ re-checks context.isAdmin;
                 // get_ scopes every row through context.getFilterableAssetIds().
                 "get_vulnerability_heatmap", "refresh_vulnerability_heatmap",

@@ -33,5 +33,11 @@ data class GithubRepoFindingSnapshot(
     var criticalCount: Int = 0,
 
     @Column(name = "high_count", nullable = false)
-    var highCount: Int = 0
+    var highCount: Int = 0,
+
+    @Column(name = "medium_count", nullable = false)
+    var mediumCount: Int = 0,
+
+    @Column(name = "low_count", nullable = false)
+    var lowCount: Int = 0
 )

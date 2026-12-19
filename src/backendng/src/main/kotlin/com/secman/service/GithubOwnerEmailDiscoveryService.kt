@@ -50,63 +50,85 @@ open class GithubOwnerEmailDiscoveryService(
     // lazy relations, and each mapping write goes through GithubOwnerEmailMappingService.create(),
     // which is @Transactional on its own bean — so every DB touch is a short, self-contained tx.
     open fun discover(dryRun: Boolean, actor: String): DiscoveryResult {
-        val config = githubAppConfigRepository.findActiveConfig().orElseThrow {
-            IllegalStateException("No active GitHub App configuration — configure one under Admin → GitHub App")
+        val configs = githubAppConfigRepository.findByIsActive(true).sortedBy { it.id }
+        if (configs.isEmpty()) {
+            throw IllegalStateException("No enabled GitHub App connection — configure one under Admin → GitHub App")
         }
-        val apiBaseUrl = config.effectiveApiBaseUrl()
-        hostPolicy.requireAllowed(apiBaseUrl)
-        val token = githubClient.getInstallationToken(config)
-
-        val ownersToRepoCount = githubRepositoryRepository.findByOwnerEmailIsNull()
-            .groupingBy { it.owner }
-            .eachCount()
-        val candidateOwners = ownersToRepoCount.keys.filter {
-            ownerEmailMappingRepository.findByOwnerIgnoreCase(it).isEmpty
-        }
-        log.info(
-            "GitHub owner email discovery: {} owner(s) with unmapped repos ({} already have a stale mapping, skipped)",
-            candidateOwners.size, ownersToRepoCount.size - candidateOwners.size
-        )
-
-        val discovered = mutableListOf<DiscoveredMapping>()
-        val skipped = mutableListOf<String>()
-        val errors = mutableListOf<String>()
-
-        for (owner in candidateOwners) {
+        val acc = Accumulator()
+        for (config in configs) {
             try {
-                val email = githubClient.fetchPublicEmail(token, owner, apiBaseUrl)
-                if (email.isNullOrBlank()) {
-                    skipped.add(owner)
-                    continue
-                }
-                val repoCount = ownersToRepoCount[owner] ?: 0
-                if (!dryRun) {
-                    ownerEmailMappingService.create(owner, email, actor)
-                }
-                discovered.add(DiscoveredMapping(owner, email, repoCount))
+                discoverForConnection(config, dryRun, actor, acc)
             } catch (e: Exception) {
-                log.warn("GitHub owner email discovery: failed for owner {}: {}", owner, e.message)
-                errors.add("$owner: ${e.message}")
+                log.warn("GitHub owner email discovery: connection {} failed: {}", config.id, e.message)
+                acc.errors.add("${config.label()}: ${e.message}")
             }
         }
 
         val status = when {
-            errors.isNotEmpty() && discovered.isEmpty() -> "FAILURE"
-            errors.isNotEmpty() -> "PARTIAL_FAILURE"
+            acc.errors.isNotEmpty() && acc.discovered.isEmpty() -> "FAILURE"
+            acc.errors.isNotEmpty() -> "PARTIAL_FAILURE"
             dryRun -> "DRY_RUN"
             else -> "SUCCESS"
         }
         log.info(
             "GitHub owner email discovery complete: {} evaluated, {} discovered, {} skipped (no public email), {} errors, dryRun={}",
-            candidateOwners.size, discovered.size, skipped.size, errors.size, dryRun
+            acc.evaluated.size, acc.discovered.size, acc.skipped.size, acc.errors.size, dryRun
         )
         return DiscoveryResult(
             status = status,
-            ownersEvaluated = candidateOwners.size,
-            ownersDiscovered = discovered.size,
-            discoveredMappings = discovered,
-            ownersSkippedNoPublicEmail = skipped,
-            errors = errors
+            ownersEvaluated = acc.evaluated.size,
+            ownersDiscovered = acc.discovered.size,
+            discoveredMappings = acc.discovered,
+            ownersSkippedNoPublicEmail = acc.skipped,
+            errors = acc.errors
         )
+    }
+
+    /** Running totals of one discovery run across all enabled connections. */
+    private class Accumulator {
+        val evaluated = mutableSetOf<String>()
+        val discovered = mutableListOf<DiscoveredMapping>()
+        val skipped = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+    }
+
+    /** Looks up the owners of this connection's unmapped repos with one installation token of its instance. */
+    private fun discoverForConnection(
+        config: com.secman.domain.GithubAppConfig,
+        dryRun: Boolean,
+        actor: String,
+        acc: Accumulator
+    ) {
+        val apiBaseUrl = config.effectiveApiBaseUrl()
+        hostPolicy.requireAllowed(apiBaseUrl)
+        val ownersToRepoCount = githubRepositoryRepository.findByOwnerEmailIsNullAndGithubConnectionId(config.id!!)
+            .groupingBy { it.owner }
+            .eachCount()
+        val candidateOwners = ownersToRepoCount.keys.filter {
+            it !in acc.evaluated && ownerEmailMappingRepository.findByOwnerIgnoreCase(it).isEmpty
+        }
+        log.info(
+            "GitHub owner email discovery: {} owner(s) with unmapped repos on connection {} ({} already have a stale mapping, skipped)",
+            candidateOwners.size, config.id, ownersToRepoCount.size - candidateOwners.size
+        )
+        if (candidateOwners.isEmpty()) return
+        val token = githubClient.getInstallationToken(config)
+        for (owner in candidateOwners) {
+            acc.evaluated.add(owner)
+            try {
+                val email = githubClient.fetchPublicEmail(token, owner, apiBaseUrl)
+                if (email.isNullOrBlank()) {
+                    acc.skipped.add(owner)
+                    continue
+                }
+                if (!dryRun) {
+                    ownerEmailMappingService.create(owner, email, actor)
+                }
+                acc.discovered.add(DiscoveredMapping(owner, email, ownersToRepoCount[owner] ?: 0))
+            } catch (e: Exception) {
+                log.warn("GitHub owner email discovery: failed for owner {}: {}", owner, e.message)
+                acc.errors.add("$owner: ${e.message}")
+            }
+        }
     }
 }

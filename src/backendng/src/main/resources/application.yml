@@ -336,6 +336,10 @@ secman:
     # Hosts from the list above that may resolve to private/loopback addresses (GHES on an
     # internal network). Link-local (cloud metadata) stays refused. Empty = public addresses only.
     private-api-hosts: ${SECMAN_GITHUB_PRIVATE_API_HOSTS:}
+    import:
+      # With the Administration permission the importer checks whether Dependabot alerts are
+      # switched on for repos that an organisation alert stream does not list, at most this often per repo.
+      status-refresh-days: ${SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS:7}
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

@@ -1,33 +1,32 @@
 package com.secman.controller
 
 import com.secman.domain.GithubAppConfig
-import com.secman.repository.GithubAppConfigRepository
-import com.secman.service.GithubApiHostPolicy
-import com.secman.service.GithubAppClientService
+import com.secman.service.GithubConnectionService
+import com.secman.service.GithubConnectionService.ConnectionNotFoundException
+import com.secman.service.GithubConnectionService.InvalidConnectionException
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.*
 import io.micronaut.scheduling.TaskExecutors
 import io.micronaut.scheduling.annotation.ExecuteOn
 import io.micronaut.security.annotation.Secured
+import io.micronaut.security.authentication.Authentication
 import io.micronaut.serde.annotation.Serdeable
-import io.micronaut.transaction.annotation.Transactional
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import org.slf4j.LoggerFactory
 
 /**
- * ADMIN-only management of GitHub App credentials (Feature: GitHub repo
- * vulnerability management). The private key is encrypted at rest and every
- * response masks it — mirrors [FalconConfigController].
+ * ADMIN-only management of GitHub App **connections** (one App on one GitHub instance; several can be
+ * enabled at once). The private key and the webhook secret are encrypted at rest and every response
+ * masks them — mirrors [FalconConfigController]. The rules live in [GithubConnectionService], which
+ * the MCP connection tools share.
  */
 @Controller("/api/github-config")
 @Secured("ADMIN")
 @ExecuteOn(TaskExecutors.BLOCKING)
 open class GithubConfigController(
-    private val githubAppConfigRepository: GithubAppConfigRepository,
-    private val githubClient: GithubAppClientService,
-    private val hostPolicy: GithubApiHostPolicy
+    private val connections: GithubConnectionService
 ) {
     private val log = LoggerFactory.getLogger(GithubConfigController::class.java)
 
@@ -37,7 +36,12 @@ open class GithubConfigController(
         @NotBlank val privateKeyPem: String,
         @Nullable val installationId: String? = null,
         @Nullable val organization: String? = null,
-        @Nullable val apiBaseUrl: String? = null
+        @Nullable val apiBaseUrl: String? = null,
+        @Nullable val displayName: String? = null,
+        @Nullable val allowedOrganizations: String? = null,
+        @Nullable val ownerDiscoveryEnabled: Boolean? = null,
+        @Nullable val webhookSecret: String? = null,
+        @Nullable val isActive: Boolean? = null
     )
 
     @Serdeable
@@ -47,214 +51,103 @@ open class GithubConfigController(
         @Nullable val installationId: String? = null,
         @Nullable val organization: String? = null,
         @Nullable val apiBaseUrl: String? = null,
+        @Nullable val displayName: String? = null,
+        @Nullable val allowedOrganizations: String? = null,
+        @Nullable val ownerDiscoveryEnabled: Boolean? = null,
+        @Nullable val webhookSecret: String? = null,
         @Nullable val isActive: Boolean? = null
     )
 
     @Serdeable
     data class ErrorResponse(val error: String)
 
-    @Serdeable
-    data class TestResponse(val success: Boolean, val message: String)
-
     @Get
-    @Transactional(readOnly = true)
-    open fun listConfigs(): HttpResponse<List<GithubAppConfig>> {
-        return try {
-            val configs = githubAppConfigRepository.findAll().map { it.toSafeResponse() }
-            HttpResponse.ok(configs)
-        } catch (e: Exception) {
-            log.error("Error fetching GitHub App configurations", e)
-            HttpResponse.serverError<List<GithubAppConfig>>()
-        }
-    }
-
-    @Get("/active")
-    @Transactional(readOnly = true)
-    open fun getActiveConfig(): HttpResponse<*> {
-        return try {
-            val activeConfig = githubAppConfigRepository.findActiveConfig().orElse(null)
-            if (activeConfig != null) {
-                HttpResponse.ok(activeConfig.toSafeResponse())
-            } else {
-                HttpResponse.notFound<ErrorResponse>()
-            }
-        } catch (e: Exception) {
-            log.error("Error fetching active GitHub App configuration", e)
-            HttpResponse.serverError<ErrorResponse>()
-        }
-    }
+    open fun listConfigs(): HttpResponse<List<GithubAppConfig>> = HttpResponse.ok(connections.list())
 
     @Get("/{id}")
-    @Transactional(readOnly = true)
-    open fun getConfig(id: Long): HttpResponse<*> {
-        return try {
-            val config = githubAppConfigRepository.findById(id).orElse(null)
-            if (config != null) {
-                HttpResponse.ok(config.toSafeResponse())
-            } else {
-                HttpResponse.notFound<ErrorResponse>()
-            }
-        } catch (e: Exception) {
-            log.error("Error fetching GitHub App configuration", e)
-            HttpResponse.serverError<ErrorResponse>()
-        }
-    }
+    open fun getConfig(id: Long): HttpResponse<*> = mapConnectionErrors("read", id) { HttpResponse.ok(connections.get(id)) }
 
+    /** Creates a connection; the private key and webhook secret are accepted only here and on update (REST/UI), never over MCP. */
     @Post
-    @Transactional
-    open fun createConfig(@Valid @Body request: CreateGithubConfigRequest): HttpResponse<*> {
-        return try {
-            log.info("Creating new GitHub App configuration for App ID: {}", request.appId)
-
-            val newConfig = GithubAppConfig(
-                appId = request.appId.trim(),
-                privateKeyPem = request.privateKeyPem,
-                installationId = request.installationId?.trim()?.takeIf { it.isNotBlank() },
-                organization = request.organization?.trim()?.takeIf { it.isNotBlank() },
-                apiBaseUrl = request.apiBaseUrl?.trim()?.takeIf { it.isNotBlank() },
-                isActive = true
+    open fun createConfig(@Valid @Body request: CreateGithubConfigRequest, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("create", null) {
+            val created = connections.create(
+                GithubConnectionService.NewConnection(
+                    appId = request.appId,
+                    privateKeyPem = request.privateKeyPem,
+                    installationId = request.installationId,
+                    organization = request.organization,
+                    apiBaseUrl = request.apiBaseUrl,
+                    displayName = request.displayName,
+                    allowedOrganizations = request.allowedOrganizations,
+                    ownerDiscoveryEnabled = request.ownerDiscoveryEnabled ?: true,
+                    webhookSecret = request.webhookSecret,
+                    enabled = request.isActive ?: true
+                ),
+                authentication.name
             )
-            val validationErrors = newConfig.validate() + hostErrors(newConfig)
-            if (validationErrors.isNotEmpty()) {
-                return HttpResponse.badRequest(ErrorResponse(validationErrors.joinToString("; ")))
-            }
-
-            // Single-active invariant: deactivate any existing active config
-            githubAppConfigRepository.findActiveConfig().ifPresent {
-                log.debug("Deactivating existing active GitHub App configuration: {}", it.id)
-                githubAppConfigRepository.update(it.deactivate())
-            }
-
-            val savedConfig = githubAppConfigRepository.save(newConfig)
-            log.info("Successfully created GitHub App configuration with id: {}", savedConfig.id)
-            HttpResponse.created(savedConfig.toSafeResponse())
-        } catch (e: IllegalArgumentException) {
-            HttpResponse.badRequest(ErrorResponse(e.message ?: "Invalid request"))
-        } catch (e: Exception) {
-            log.error("Error creating GitHub App configuration", e)
-            HttpResponse.serverError(ErrorResponse("Failed to create GitHub App configuration"))
+            HttpResponse.created(created)
         }
-    }
 
+    /** Partial update: a masked or omitted secret keeps the stored one, a blank text field clears a pin or filter. */
     @Put("/{id}")
-    @Transactional
-    open fun updateConfig(id: Long, @Valid @Body request: UpdateGithubConfigRequest): HttpResponse<*> {
-        return try {
-            log.info("Updating GitHub App configuration: {}", id)
-
-            val existingConfig = githubAppConfigRepository.findById(id).orElse(null)
-                ?: return HttpResponse.notFound<ErrorResponse>()
-
-            var updatedConfig = existingConfig
-            if (existingConfig.shouldUpdateCredentials(request.privateKeyPem)) {
-                updatedConfig = updatedConfig.withUpdatedCredentials(request.privateKeyPem)
-            }
-            if (request.appId != null) {
-                updatedConfig = updatedConfig.copy(appId = request.appId.trim())
-            }
-            if (request.installationId != null) {
-                updatedConfig = updatedConfig.copy(
-                    installationId = request.installationId.trim().takeIf { it.isNotBlank() }
+    open fun updateConfig(id: Long, @Valid @Body request: UpdateGithubConfigRequest, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("update", id) {
+            HttpResponse.ok(
+                connections.update(
+                    id,
+                    GithubConnectionService.ConnectionUpdate(
+                        appId = request.appId,
+                        privateKeyPem = request.privateKeyPem,
+                        installationId = request.installationId,
+                        organization = request.organization,
+                        apiBaseUrl = request.apiBaseUrl,
+                        displayName = request.displayName,
+                        allowedOrganizations = request.allowedOrganizations,
+                        ownerDiscoveryEnabled = request.ownerDiscoveryEnabled,
+                        webhookSecret = request.webhookSecret,
+                        enabled = request.isActive
+                    ),
+                    authentication.name
                 )
-            }
-            if (request.organization != null) {
-                updatedConfig = updatedConfig.copy(
-                    organization = request.organization.trim().takeIf { it.isNotBlank() }
-                )
-            }
-            if (request.apiBaseUrl != null) {
-                updatedConfig = updatedConfig.copy(
-                    apiBaseUrl = request.apiBaseUrl.trim().takeIf { it.isNotBlank() }
-                )
-            }
+            )
+        }
 
-            val validationErrors = updatedConfig.validate() + hostErrors(updatedConfig)
-            if (validationErrors.isNotEmpty()) {
-                return HttpResponse.badRequest(ErrorResponse(validationErrors.joinToString("; ")))
-            }
+    /** Removes the connection; its imported repositories stay but lose the link (FK set to null). */
+    @Delete("/{id}")
+    open fun deleteConfig(id: Long, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("delete", id) {
+            connections.delete(id, authentication.name)
+            HttpResponse.noContent<Any>()
+        }
 
-            if (request.isActive != null && request.isActive != existingConfig.isActive) {
-                updatedConfig = if (request.isActive) {
-                    githubAppConfigRepository.deactivateAllExcept(id)
-                    updatedConfig.activate()
-                } else {
-                    updatedConfig.deactivate()
-                }
-            }
+    /** Enables the connection; unlike before, other enabled connections stay enabled. Kept as an alias of `/enable`. */
+    @Post("/{id}/activate")
+    open fun activateConfig(id: Long, authentication: Authentication): HttpResponse<*> = enableConfig(id, authentication)
 
-            val savedConfig = githubAppConfigRepository.update(updatedConfig)
-            HttpResponse.ok(savedConfig.toSafeResponse())
-        } catch (e: IllegalArgumentException) {
+    @Post("/{id}/enable")
+    open fun enableConfig(id: Long, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("enable", id) { HttpResponse.ok(connections.setEnabled(id, true, authentication.name)) }
+
+    @Post("/{id}/disable")
+    open fun disableConfig(id: Long, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("disable", id) { HttpResponse.ok(connections.setEnabled(id, false, authentication.name)) }
+
+    /** Credential and permission check: lists the installations with granted and missing App permissions. */
+    @Post("/{id}/test")
+    open fun testConfig(id: Long, authentication: Authentication): HttpResponse<*> =
+        mapConnectionErrors("test", id) { HttpResponse.ok(connections.test(id, authentication.name)) }
+
+    /** Runs [block] and turns the service's not-found and validation errors into 404/400; anything else is a generic 500 (detail only in the log). */
+    private fun mapConnectionErrors(action: String, id: Long?, block: () -> HttpResponse<*>): HttpResponse<*> =
+        try {
+            block()
+        } catch (e: ConnectionNotFoundException) {
+            HttpResponse.notFound(ErrorResponse("GitHub connection not found"))
+        } catch (e: InvalidConnectionException) {
             HttpResponse.badRequest(ErrorResponse(e.message ?: "Invalid request"))
         } catch (e: Exception) {
-            log.error("Error updating GitHub App configuration", e)
-            HttpResponse.serverError(ErrorResponse("Failed to update GitHub App configuration"))
+            log.error("Error during GitHub connection {} (id={})", action, id, e)
+            HttpResponse.serverError(ErrorResponse("Failed to $action GitHub connection"))
         }
-    }
-
-    @Delete("/{id}")
-    @Transactional
-    open fun deleteConfig(id: Long): HttpResponse<*> {
-        return try {
-            val config = githubAppConfigRepository.findById(id).orElse(null)
-                ?: return HttpResponse.notFound<ErrorResponse>()
-            githubAppConfigRepository.delete(config)
-            log.info("Deleted GitHub App configuration: {}", id)
-            HttpResponse.noContent<Any>()
-        } catch (e: Exception) {
-            log.error("Error deleting GitHub App configuration", e)
-            HttpResponse.serverError(ErrorResponse("Failed to delete GitHub App configuration"))
-        }
-    }
-
-    @Post("/{id}/activate")
-    @Transactional
-    open fun activateConfig(id: Long): HttpResponse<*> {
-        return try {
-            val config = githubAppConfigRepository.findById(id).orElse(null)
-                ?: return HttpResponse.notFound<ErrorResponse>()
-            githubAppConfigRepository.deactivateAllExcept(id)
-            val activatedConfig = githubAppConfigRepository.update(config.activate())
-            log.info("Activated GitHub App configuration: {}", id)
-            HttpResponse.ok(activatedConfig.toSafeResponse())
-        } catch (e: Exception) {
-            log.error("Error activating GitHub App configuration", e)
-            HttpResponse.serverError(ErrorResponse("Failed to activate GitHub App configuration"))
-        }
-    }
-
-    /** Credential check: signs an App JWT and lists installations. */
-    @Post("/{id}/test")
-    @Transactional(readOnly = true)
-    open fun testConfig(id: Long): HttpResponse<*> {
-        return try {
-            val config = githubAppConfigRepository.findById(id).orElse(null)
-                ?: return HttpResponse.notFound<ErrorResponse>()
-            hostPolicy.validate(config.effectiveApiBaseUrl())
-            val message = githubClient.testConnection(config)
-            HttpResponse.ok(TestResponse(success = true, message = message))
-        } catch (e: IllegalArgumentException) {
-            HttpResponse.ok(TestResponse(success = false, message = e.message ?: "API base URL rejected"))
-        } catch (e: GithubAppClientService.GithubApiException) {
-            HttpResponse.ok(TestResponse(success = false, message = e.message ?: "Connection test failed"))
-        } catch (e: Exception) {
-            log.error("Error testing GitHub App configuration", e)
-            HttpResponse.serverError(ErrorResponse("Failed to test GitHub App configuration"))
-        }
-    }
-
-    /** Host allowlist / address check; only runs for a syntactically valid https URL so the user sees one error. */
-    private fun hostErrors(config: GithubAppConfig): List<String> {
-        val raw = config.apiBaseUrl
-        if (!raw.isNullOrBlank() && !raw.trim().startsWith("https://", ignoreCase = true)) {
-            return emptyList()
-        }
-        return try {
-            hostPolicy.validate(config.effectiveApiBaseUrl())
-            emptyList()
-        } catch (e: IllegalArgumentException) {
-            log.warn("GitHub API base URL rejected: {}", e.message)
-            listOf(e.message ?: "API base URL rejected")
-        }
-    }
 }

@@ -23,7 +23,7 @@ import java.util.Base64
  * side), exchanges it for an installation token, lists the installation's
  * repositories and counts their open Dependabot alerts.
  *
- * Required App permissions: Metadata (read) and Dependabot alerts (read).
+ * Required App permissions: Metadata (read) and Dependabot alerts (read); see [GithubPermissions].
  */
 @Singleton
 open class GithubAppClientService(
@@ -36,9 +36,8 @@ open class GithubAppClientService(
         .connectTimeout(Duration.ofSeconds(15))
         .build()
 
-    /** Cached installation token: (configId, token, expiry). */
-    @Volatile
-    private var cachedToken: Triple<Long, String, Instant>? = null
+    /** Installation tokens, cached per (connection id, installation id) until shortly before they expire. */
+    private val tokenCache = java.util.concurrent.ConcurrentHashMap<Pair<Long, String>, Pair<String, Instant>>()
 
     open val apiBaseUrl: String = "https://api.github.com"
 
@@ -61,8 +60,30 @@ open class GithubAppClientService(
         val owner: String,
         val fullName: String,
         val htmlUrl: String?,
-        val archived: Boolean
+        val archived: Boolean,
+        val visibility: String? = null,
+        val defaultBranch: String? = null,
+        val pushedAt: Instant? = null
     )
+
+    /** One App installation as listed by `GET /app/installations`. */
+    @Serdeable
+    data class InstallationDto(
+        /** GitHub's numeric installation id. */
+        val installationId: Long,
+        val accountLogin: String,
+        /** `Organization` or `User` (GitHub's account type). */
+        val accountType: String,
+        val repositorySelection: String? = null,
+        val suspended: Boolean = false,
+        /** GitHub permission name -> access level (`read`, `write`, `admin`) granted to the installation. */
+        val permissions: Map<String, String> = emptyMap()
+    ) {
+        val isOrganization: Boolean get() = accountType.equals("Organization", ignoreCase = true)
+    }
+
+    /** Alerts of one organisation grouped by the numeric id of their repository. */
+    class OrgAlerts(val byRepositoryId: Map<Long, List<AlertDto>>)
 
     @Serdeable
     data class AlertDto(
@@ -85,6 +106,8 @@ open class GithubAppClientService(
     data class SeverityCounts(
         val critical: Int = 0,
         val high: Int = 0,
+        val medium: Int = 0,
+        val low: Int = 0,
         /** True when Dependabot alerts are disabled for the repo (kept for callers; same as outcome DISABLED). */
         val disabled: Boolean = false,
         val alerts: List<AlertDto> = emptyList(),
@@ -95,6 +118,17 @@ open class GithubAppClientService(
     ) {
         val effectiveOutcome: GithubResponseClass
             get() = if (disabled) GithubResponseClass.DISABLED else outcome
+
+        companion object {
+            /** OK counts of all four severities for a complete list of open alerts. */
+            fun of(alerts: List<AlertDto>): SeverityCounts = SeverityCounts(
+                critical = alerts.count { it.severity == "critical" },
+                high = alerts.count { it.severity == "high" },
+                medium = alerts.count { it.severity == "medium" },
+                low = alerts.count { it.severity == "low" },
+                alerts = alerts
+            )
+        }
     }
 
     // ------------------------------------------------------------------
@@ -123,23 +157,34 @@ open class GithubAppClientService(
         return "$signingInput.${base64Url(signature)}"
     }
 
-    /** Installation token for the configured installation (cached until ~5 min before expiry). */
+    /**
+     * Installation token for the connection's pinned installation (installation ID, then organization),
+     * else for its first installation. Used by callers that only need any token of the instance.
+     */
     open fun getInstallationToken(config: GithubAppConfig): String {
-        val configId = config.id ?: -1
-        cachedToken?.let { (id, token, expiry) ->
-            if (id == configId && expiry.isAfter(Instant.now().plusSeconds(300))) {
-                return token
-            }
+        val pinned = config.installationId?.takeIf { it.isNotBlank() }
+        if (pinned != null) return getInstallationToken(config, pinned)
+        val jwt = buildAppJwt(config)
+        val apiBaseUrl = config.effectiveApiBaseUrl()
+        val id = if (!config.organization.isNullOrBlank()) {
+            resolveInstallationId(jwt, config.organization, apiBaseUrl)
+        } else {
+            val first = listInstallationsWithJwt(jwt, apiBaseUrl).firstOrNull { !it.suspended }
+                ?: throw GithubApiException("The GitHub App has no active installations")
+            first.installationId.toString()
         }
+        return getInstallationToken(config, id)
+    }
 
+    /** Installation token for [installationId], cached per (connection, installation) until ~5 min before expiry. */
+    open fun getInstallationToken(config: GithubAppConfig, installationId: String): String {
+        val key = (config.id ?: -1L) to installationId
+        tokenCache[key]?.let { (token, expiry) ->
+            if (expiry.isAfter(Instant.now().plusSeconds(300))) return token
+        }
         val apiBaseUrl = config.effectiveApiBaseUrl()
         val jwt = buildAppJwt(config)
-        val installationId = config.installationId?.takeIf { it.isNotBlank() }
-            ?: resolveInstallationId(jwt, config.organization, apiBaseUrl)
-
-        val response = send(
-            request("POST", "/app/installations/$installationId/access_tokens", jwt, apiBaseUrl)
-        )
+        val response = send(request("POST", "/app/installations/${GithubNames.encodeSegment(installationId)}/access_tokens", jwt, apiBaseUrl))
         if (response.status !in 200..299) {
             throw GithubApiException(
                 "Failed to create installation token (HTTP ${response.status}): ${truncate(response.body)}",
@@ -153,13 +198,21 @@ open class GithubAppClientService(
         }
         val expiresAt = runCatching { Instant.parse(node.path("expires_at").asText()) }
             .getOrDefault(Instant.now().plusSeconds(3600))
-        cachedToken = Triple(configId, token, expiresAt)
+        tokenCache[key] = token to expiresAt
         return token
     }
 
-    /** Lists App installations and picks the one matching [organization] (or the single one). */
-    internal fun resolveInstallationId(appJwt: String, organization: String?, apiBaseUrl: String = this.apiBaseUrl): String {
-        val installations = mutableListOf<JsonNode>()
+    /** Drops cached tokens of a connection (after its credentials changed or it was deleted). */
+    open fun forgetConnection(connectionId: Long) {
+        tokenCache.keys.removeIf { it.first == connectionId }
+    }
+
+    /** All installations of the App (paged `GET /app/installations`, App JWT). */
+    open fun listInstallations(config: GithubAppConfig): List<InstallationDto> =
+        listInstallationsWithJwt(buildAppJwt(config), config.effectiveApiBaseUrl())
+
+    private fun listInstallationsWithJwt(appJwt: String, apiBaseUrl: String): List<InstallationDto> {
+        val installations = mutableListOf<InstallationDto>()
         var page = 1
         while (true) {
             val response = send(request("GET", "/app/installations?per_page=100&page=$page", appJwt, apiBaseUrl))
@@ -169,23 +222,73 @@ open class GithubAppClientService(
                     response.status
                 )
             }
-            val batch = objectMapper.readTree(response.body)
+            val batch = try {
+                objectMapper.readTree(response.body)
+            } catch (e: Exception) {
+                throw GithubApiException("Malformed installations response", response.status, e)
+            }
             if (!batch.isArray || batch.isEmpty) break
-            batch.forEach { installations.add(it) }
+            batch.forEach { installations.add(parseInstallation(it)) }
             if (batch.size() < 100) break
             page++
         }
+        return installations
+    }
 
+    /** Maps one `GET /app/installations` element to [InstallationDto], keeping only what the import and the permission report need. */
+    internal fun parseInstallation(node: JsonNode): InstallationDto {
+        val permissions = mutableMapOf<String, String>()
+        node.path("permissions").properties().forEach { (k, v) -> permissions[k] = v.asText("") }
+        return InstallationDto(
+            installationId = node.path("id").asLong(),
+            accountLogin = node.path("account").path("login").asText(""),
+            accountType = node.path("account").path("type").asText("User"),
+            repositorySelection = text(node.path("repository_selection")),
+            suspended = !node.path("suspended_at").isMissingNode && !node.path("suspended_at").isNull,
+            permissions = permissions
+        )
+    }
+
+    /**
+     * The installations a connection imports: its pinned installation ID or organization (as before),
+     * narrowed by `allowedOrganizations`; suspended installations are skipped. A pin that matches
+     * nothing is a configuration error, reported instead of silently importing nothing.
+     */
+    fun selectInstallations(config: GithubAppConfig, installations: List<InstallationDto>): List<InstallationDto> {
+        var selected = installations.filter { !it.suspended }
+        val pinnedId = config.installationId?.takeIf { it.isNotBlank() }
+        val pinnedOrg = config.organization?.takeIf { it.isNotBlank() }
+        if (pinnedId != null) {
+            selected = selected.filter { it.installationId.toString() == pinnedId }
+            if (selected.isEmpty()) throw GithubApiException("Installation $pinnedId was not found for this GitHub App")
+        } else if (pinnedOrg != null) {
+            selected = selected.filter { it.accountLogin.equals(pinnedOrg, ignoreCase = true) }
+            if (selected.isEmpty()) {
+                throw GithubApiException(
+                    "No installation found for organization '$pinnedOrg' " +
+                        "(installed on: ${installations.joinToString { it.accountLogin }})"
+                )
+            }
+        }
+        val allowed = config.allowedOrganizationSet()
+        if (allowed.isNotEmpty()) {
+            selected = selected.filter { it.accountLogin.lowercase() in allowed }
+        }
+        return selected
+    }
+
+    /** Lists App installations and picks the one matching [organization] (or the single one). */
+    internal fun resolveInstallationId(appJwt: String, organization: String?, apiBaseUrl: String = this.apiBaseUrl): String {
+        val installations = listInstallationsWithJwt(appJwt, apiBaseUrl)
         if (installations.isEmpty()) {
             throw GithubApiException("The GitHub App has no installations")
         }
         val match = if (!organization.isNullOrBlank()) {
-            installations.firstOrNull {
-                it.path("account").path("login").asText().equals(organization, ignoreCase = true)
-            } ?: throw GithubApiException(
-                "No installation found for organization '$organization' " +
-                    "(installed on: ${installations.joinToString { it.path("account").path("login").asText() }})"
-            )
+            installations.firstOrNull { it.accountLogin.equals(organization, ignoreCase = true) }
+                ?: throw GithubApiException(
+                    "No installation found for organization '$organization' " +
+                        "(installed on: ${installations.joinToString { it.accountLogin }})"
+                )
         } else {
             if (installations.size > 1) {
                 throw GithubApiException(
@@ -195,7 +298,7 @@ open class GithubAppClientService(
             }
             installations.first()
         }
-        return match.path("id").asLong().toString()
+        return match.installationId.toString()
     }
 
     // ------------------------------------------------------------------
@@ -223,7 +326,11 @@ open class GithubAppClientService(
                         owner = repo.path("owner").path("login").asText(""),
                         fullName = repo.path("full_name").asText(""),
                         htmlUrl = repo.path("html_url").asText(null),
-                        archived = repo.path("archived").asBoolean(false)
+                        archived = repo.path("archived").asBoolean(false),
+                        visibility = text(repo.path("visibility"))
+                            ?: if (repo.path("private").asBoolean(false)) "private" else "public",
+                        defaultBranch = text(repo.path("default_branch")),
+                        pushedAt = parseInstant(repo.path("pushed_at"))
                     )
                 )
             }
@@ -257,8 +364,6 @@ open class GithubAppClientService(
         if (!GithubNames.isValidOwner(owner) || !GithubNames.isValidRepo(repo)) {
             throw GithubApiException("Refusing to query alerts for an invalid repository name")
         }
-        var critical = 0
-        var high = 0
         val alerts = mutableListOf<AlertDto>()
         var url: String? = "$apiBaseUrl/repos/${GithubNames.encodeSegment(owner)}/${GithubNames.encodeSegment(repo)}" +
             "/dependabot/alerts?state=open&per_page=100"
@@ -297,17 +402,93 @@ open class GithubAppClientService(
                 throw GithubApiException("Unexpected Dependabot alerts response for $owner/$repo", response.status)
             }
             if (batch.isEmpty) break
+            batch.forEach { alert -> alerts.add(parseAlert(alert, severityOf(alert))) }
+            url = response.nextLink
+        }
+        return SeverityCounts.of(alerts)
+    }
+
+    /** Normalised severity of an alert node (`moderate` is GitHub's older name for `medium`). */
+    private fun severityOf(alert: JsonNode): String {
+        val severity = alert.path("security_advisory").path("severity").asText("").lowercase()
+        return if (severity == "moderate") "medium" else severity
+    }
+
+    /**
+     * Streams the open Dependabot alerts of a whole organisation (`GET /orgs/{org}/dependabot/alerts`),
+     * following `Link: rel="next"` within the API origin, and groups them by repository id.
+     * Returns null when the endpoint answers 403/404 (not available to this installation, or alerts
+     * disabled org-wide): the caller falls back to per-repository reads. Rate limits throw
+     * [GithubRateLimitedException]; other failures, or an organisation with more than
+     * [MAX_ORG_ALERTS] open alerts, throw [GithubApiException] so the caller can fall back too.
+     */
+    open fun streamOrgAlerts(token: String, org: String, apiBaseUrl: String = this.apiBaseUrl): OrgAlerts? {
+        GithubNames.requireOwner(org)
+        val grouped = linkedMapOf<Long, MutableList<AlertDto>>()
+        var total = 0
+        var url: String? = "$apiBaseUrl/orgs/${GithubNames.encodeSegment(org)}/dependabot/alerts?state=open&per_page=100"
+        while (url != null) {
+            if (!GithubUrls.sameOrigin(apiBaseUrl, url)) {
+                throw GithubApiException("Refusing to follow a pagination link to a different host")
+            }
+            val response = send(requestUrl("GET", url, token), retryOnRateLimit = true, retryOnServerError = true)
+            when (classify(response)) {
+                GithubResponseClass.OK -> Unit
+                GithubResponseClass.DISABLED, GithubResponseClass.FORBIDDEN -> return null
+                GithubResponseClass.RATE_LIMITED -> throw GithubRateLimitedException(
+                    "GitHub API rate limit reached while reading alerts of organization $org (HTTP ${response.status})",
+                    response.status
+                )
+                GithubResponseClass.ERROR -> throw GithubApiException(
+                    "Failed to list Dependabot alerts of organization $org (HTTP ${response.status})", response.status
+                )
+            }
+            val batch = try {
+                objectMapper.readTree(response.body)
+            } catch (e: Exception) {
+                throw GithubApiException("Malformed Dependabot alerts response for organization $org", response.status, e)
+            }
+            if (!batch.isArray) {
+                throw GithubApiException("Unexpected Dependabot alerts response for organization $org", response.status)
+            }
             batch.forEach { alert ->
-                val severity = alert.path("security_advisory").path("severity").asText("").lowercase()
-                when (severity) {
-                    "critical" -> critical++
-                    "high" -> high++
+                val repoId = alert.path("repository").path("id").asLong(0)
+                if (repoId > 0) {
+                    grouped.getOrPut(repoId) { mutableListOf() }.add(parseAlert(alert, severityOf(alert)))
+                    total++
                 }
-                alerts.add(parseAlert(alert, severity))
+            }
+            if (total > MAX_ORG_ALERTS) {
+                throw GithubApiException("Organization $org has more than $MAX_ORG_ALERTS open alerts; reading per repository")
             }
             url = response.nextLink
         }
-        return SeverityCounts(critical = critical, high = high, alerts = alerts)
+        return OrgAlerts(grouped)
+    }
+
+    /**
+     * Whether Dependabot alerts are switched on for a repository (`GET /repos/{o}/{r}/vulnerability-alerts`,
+     * needs the Administration permission): true on 204, false on 404, null when it cannot be told
+     * (403 or any other answer). Rate limits throw [GithubRateLimitedException].
+     */
+    open fun isDependabotEnabled(token: String, owner: String, repo: String, apiBaseUrl: String = this.apiBaseUrl): Boolean? {
+        GithubNames.requireOwner(owner)
+        GithubNames.requireRepo(repo)
+        val response = send(
+            request(
+                "GET", "/repos/${GithubNames.encodeSegment(owner)}/${GithubNames.encodeSegment(repo)}/vulnerability-alerts",
+                token, apiBaseUrl
+            ),
+            retryOnRateLimit = true
+        )
+        return when (classify(response)) {
+            GithubResponseClass.OK -> true
+            GithubResponseClass.DISABLED -> false
+            GithubResponseClass.RATE_LIMITED -> throw GithubRateLimitedException(
+                "GitHub API rate limit reached while checking Dependabot status of $owner/$repo", response.status
+            )
+            else -> null
+        }
     }
 
     private fun classify(response: GithubResponse): GithubResponseClass {
@@ -350,13 +531,41 @@ open class GithubAppClientService(
         return try { Instant.parse(value) } catch (e: Exception) { null }
     }
 
-    /** Credential check for the admin UI: builds a JWT and lists installations. */
-    open fun testConnection(config: GithubAppConfig): String {
-        val apiBaseUrl = config.effectiveApiBaseUrl()
-        val jwt = buildAppJwt(config)
-        val installationId = config.installationId?.takeIf { it.isNotBlank() }
-            ?: resolveInstallationId(jwt, config.organization, apiBaseUrl)
-        return "OK — App ${config.appId}, installation $installationId"
+    /** Result of a connection test: every installation with granted and missing permissions. */
+    @Serdeable
+    data class InstallationReport(
+        val installationId: Long,
+        val accountLogin: String,
+        val accountType: String,
+        val repositorySelection: String?,
+        /** True when the connection's pin and organisation filter would import this installation. */
+        val imported: Boolean,
+        val suspended: Boolean,
+        val permissionsGranted: List<String>,
+        /** Required permissions the installation lacks: Metadata and Dependabot alerts. */
+        val permissionsMissing: List<String>,
+        /** Optional permissions (Contents, Administration, Members) the installation lacks. */
+        val optionalMissing: List<String>
+    )
+
+    /** Credential check for the admin UI: signs an App JWT, lists the installations and checks their permissions. */
+    open fun testConnection(config: GithubAppConfig): List<InstallationReport> {
+        val installations = listInstallations(config)
+        val importedIds = runCatching { selectInstallations(config, installations).map { it.installationId }.toSet() }
+            .getOrDefault(emptySet())
+        return installations.map {
+            InstallationReport(
+                installationId = it.installationId,
+                accountLogin = it.accountLogin,
+                accountType = it.accountType,
+                repositorySelection = it.repositorySelection,
+                imported = it.installationId in importedIds,
+                suspended = it.suspended,
+                permissionsGranted = GithubPermissions.granted(it.permissions),
+                permissionsMissing = GithubPermissions.missingRequired(it.permissions),
+                optionalMissing = GithubPermissions.missingOptional(it.permissions, it.isOrganization)
+            )
+        }
     }
 
     // ------------------------------------------------------------------
@@ -424,8 +633,8 @@ open class GithubAppClientService(
     ): GithubResponse {
         var response = sendOnce(request)
         if (retryOnRateLimit && classify(response) == GithubResponseClass.RATE_LIMITED) {
-            val waitSeconds = response.retryAfter?.trim()?.toLongOrNull()
-            if (waitSeconds != null && waitSeconds in 0..MAX_RETRY_AFTER_SECONDS) {
+            val waitSeconds = GithubResponseClassifier.retryAfterSeconds(response.retryAfter)
+            if (waitSeconds != null) {
                 log.warn("GitHub rate limit hit, retrying once after {}s", waitSeconds)
                 pause(waitSeconds * 1000)
                 response = sendOnce(request)
@@ -470,7 +679,8 @@ open class GithubAppClientService(
     private fun truncate(body: String): String = body.take(300)
 
     private companion object {
-        const val MAX_RETRY_AFTER_SECONDS = 30L
         const val SERVER_ERROR_BACKOFF_MILLIS = 1000L
+        /** Cap on the alerts of one organisation held in memory before falling back to per-repository reads. */
+        const val MAX_ORG_ALERTS = 200_000
     }
 }

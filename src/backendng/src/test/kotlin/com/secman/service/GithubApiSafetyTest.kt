@@ -54,8 +54,8 @@ class GithubApiSafetyTest {
 
     @Test
     fun `owner and repo names follow the normative patterns`() {
-        listOf("octo", "octo-cat", "a1", "9lives").forEach { assertThat(GithubNames.isValidOwner(it)).isTrue() }
-        listOf("", "-x", "a b", "a/b", "a..b", "a_b", "../x", "a%2fb").forEach { assertThat(GithubNames.isValidOwner(it)).isFalse() }
+        listOf("octo", "octo-cat", "a1", "9lives", "jdoe_corp").forEach { assertThat(GithubNames.isValidOwner(it)).isTrue() }
+        listOf("", "-x", "_x", "a b", "a/b", "a..b", "../x", "a%2fb").forEach { assertThat(GithubNames.isValidOwner(it)).isFalse() }
         listOf("repo", "re_po", "re.po", "-repo", ".github", "a-b_c.d").forEach { assertThat(GithubNames.isValidRepo(it)).isTrue() }
         listOf("", ".", "..", "a b", "a/b", "re?po", "a#b").forEach { assertThat(GithubNames.isValidRepo(it)).isFalse() }
         assertThat(GithubNames.encodeSegment("a b")).isEqualTo("a%20b")

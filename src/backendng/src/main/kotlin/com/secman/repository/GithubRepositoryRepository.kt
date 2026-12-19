@@ -38,9 +38,99 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
     /** Repos with no notification email set yet — candidates for owner-email auto-discovery. */
     fun findByOwnerEmailIsNull(): List<GithubRepository>
 
-    @Query("SELECT COALESCE(SUM(r.criticalCount), 0) FROM GithubRepository r")
+    /** Repos of one connection with no notification email set (owner discovery runs per connection). */
+    fun findByOwnerEmailIsNullAndGithubConnectionId(githubConnectionId: Long): List<GithubRepository>
+
+    @Query("SELECT COALESCE(SUM(r.criticalCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL")
     fun sumCriticalCount(): Long
 
-    @Query("SELECT COALESCE(SUM(r.highCount), 0) FROM GithubRepository r")
+    @Query("SELECT COALESCE(SUM(r.highCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL")
     fun sumHighCount(): Long
+
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL")
+    fun countActive(): Long
+
+    /**
+     * One page for the inventory views. Empty strings mean "no filter" (a bound parameter either way):
+     * [instance] exact web host, [status] an alerts status, [search] a lower-cased `%term%` pattern
+     * over full name, owner and owner email. [unownedOnly] keeps repos without a notification email,
+     * [minSeverityRank] is 0 (all) or 1..4 for low..critical, [includeRemoved] adds repos a complete
+     * listing no longer contained.
+     */
+    @Query(
+        value = """
+            SELECT r FROM GithubRepository r
+            WHERE (:includeRemoved = true OR r.removedAt IS NULL)
+            AND (:instance = '' OR r.githubInstance = :instance)
+            AND (:status = '' OR r.alertsStatus = :status)
+            AND (:unownedOnly = false OR r.ownerEmail IS NULL)
+            AND (:minSeverityRank = 0
+                OR (:minSeverityRank = 4 AND r.criticalCount > 0)
+                OR (:minSeverityRank = 3 AND (r.criticalCount > 0 OR r.highCount > 0))
+                OR (:minSeverityRank = 2 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0))
+                OR (:minSeverityRank = 1 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0 OR r.lowCount > 0)))
+            AND (:search = '' OR LOWER(r.fullName) LIKE :search OR LOWER(r.owner) LIKE :search
+                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search)
+        """,
+        countQuery = """
+            SELECT COUNT(r) FROM GithubRepository r
+            WHERE (:includeRemoved = true OR r.removedAt IS NULL)
+            AND (:instance = '' OR r.githubInstance = :instance)
+            AND (:status = '' OR r.alertsStatus = :status)
+            AND (:unownedOnly = false OR r.ownerEmail IS NULL)
+            AND (:minSeverityRank = 0
+                OR (:minSeverityRank = 4 AND r.criticalCount > 0)
+                OR (:minSeverityRank = 3 AND (r.criticalCount > 0 OR r.highCount > 0))
+                OR (:minSeverityRank = 2 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0))
+                OR (:minSeverityRank = 1 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0 OR r.lowCount > 0)))
+            AND (:search = '' OR LOWER(r.fullName) LIKE :search OR LOWER(r.owner) LIKE :search
+                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search)
+        """
+    )
+    fun search(
+        instance: String,
+        status: String,
+        unownedOnly: Boolean,
+        minSeverityRank: Int,
+        search: String,
+        includeRemoved: Boolean,
+        pageable: Pageable
+    ): Page<GithubRepository>
+
+    /** Web hosts of the imported repositories that are still listed, for the per-instance summary. */
+    @Query("SELECT DISTINCT r.githubInstance FROM GithubRepository r WHERE r.removedAt IS NULL ORDER BY r.githubInstance")
+    fun findActiveInstances(): List<String>
+
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
+    fun countActiveByInstance(instance: String): Long
+
+    @Query("SELECT COALESCE(SUM(r.criticalCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
+    fun sumCriticalByInstance(instance: String): Long
+
+    @Query("SELECT COALESCE(SUM(r.highCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
+    fun sumHighByInstance(instance: String): Long
+
+    @Query("SELECT COALESCE(SUM(r.mediumCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
+    fun sumMediumByInstance(instance: String): Long
+
+    @Query("SELECT COALESCE(SUM(r.lowCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
+    fun sumLowByInstance(instance: String): Long
+
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance AND r.ownerEmail IS NULL")
+    fun countUnownedByInstance(instance: String): Long
+
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.alertsStatus <> 'OK'")
+    fun countNotOk(): Long
+
+    /**
+     * Marks the repositories of one installation that an import did not list as removed. The import
+     * stamps `lastSeenAt = :runStart` on every repository it lists, so "not listed" means an older
+     * (or missing) stamp. Only called after a complete listing with every listed repo persisted.
+     */
+    @Query(
+        """UPDATE GithubRepository r SET r.removedAt = :removedAt
+           WHERE r.githubConnectionId = :connectionId AND r.installationId = :installationId
+           AND r.removedAt IS NULL AND (r.lastSeenAt IS NULL OR r.lastSeenAt < :runStart)"""
+    )
+    fun markUnlistedRemoved(connectionId: Long, installationId: String, runStart: java.time.Instant, removedAt: java.time.Instant): Int
 }
