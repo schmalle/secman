@@ -50,7 +50,7 @@
   "R15 APP_REGISTER: a row matches when the lower-cased htmlUrl and githubRepositoryUrl are equal after removing the scheme, a trailing slash and a trailing .git. businessOwner and applicationManager are used as an email when valid, otherwise resolved through secmanUsers by case-insensitive username, otherwise ignored. HIGH.",
   "R16 ORG_MAPPING: orgMappings[lower-cased repository owner] when it is a valid email; MEDIUM; login is empty.",
   "R17 HTTP classification precedence: RATE_LIMITED (429; 403 with x-ratelimit-remaining 0 or a retry-after header) first, then DISABLED (404; 403 whose message contains 'dependabot alerts are disabled', case-insensitive), then FORBIDDEN (any other 403), OK for 2xx with a well-formed body, ERROR for everything else (5xx, timeout, malformed body, 1xx, 3xx and other 4xx such as 401). Header names are case-insensitive. retry is 'honour' when a retry-after header is an integer 0..30, otherwise 'stop' for RATE_LIMITED and 'none' for every other class.",
-  "R18 Link safety: a next URL is followed only when it is absolute, has no userinfo, and its scheme, lower-cased host and port (default 443 for https) equal those of apiBase; the path is not compared. Owner names must match ^[A-Za-z0-9][A-Za-z0-9-]*$ and repository names ^[A-Za-z0-9_.-]+$ and not be . or .., always against the whole string (a trailing newline is invalid)."
+  "R18 Link safety: a next URL is followed only when it is absolute, has no userinfo, and its scheme, lower-cased host and port (default 443 for https) equal those of apiBase; the path is not compared. Owner names must match ^[A-Za-z0-9][A-Za-z0-9_-]*$ (underscore allowed for Enterprise Managed Users logins such as jdoe_corp) and repository names ^[A-Za-z0-9_.-]+$ and not be . or .., always against the whole string (a trailing newline is invalid)."
  ],
  "evidenceKeys": {
   "manual": "manualOwnerEmail set by an admin (AUTHORITATIVE)",
@@ -6315,8 +6315,14 @@
    "valid": false
   },
   {
-   "id": "owner-underscore",
-   "owner": "acme_corp",
+   "id": "owner-underscore-emu",
+   "owner": "jdoe_corp",
+   "name": "x",
+   "valid": true
+  },
+  {
+   "id": "owner-leading-underscore",
+   "owner": "_acme",
    "name": "x",
    "valid": false
   },

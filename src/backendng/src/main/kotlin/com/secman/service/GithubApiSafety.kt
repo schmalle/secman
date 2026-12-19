@@ -32,7 +32,7 @@ object GithubResponseClassifier {
 
 /** Validation and encoding of the owner/repository names that become URL path segments. */
 object GithubNames {
-    private val OWNER = Regex("^[A-Za-z0-9][A-Za-z0-9-]*$")
+    private val OWNER = Regex("^[A-Za-z0-9][A-Za-z0-9_-]*$")
     private val REPO = Regex("^[A-Za-z0-9_.-]+$")
 
     fun isValidOwner(owner: String): Boolean = OWNER.matches(owner)

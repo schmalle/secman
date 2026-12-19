@@ -216,7 +216,7 @@ lease only for that repo's short write (repo-level row lock as today), not the r
 ### 4.4 Pagination and URL safety (normative)
 
 A `Link` next URL is followed only if scheme, host and port equal the connection's API base.
-Owner and repo names must match `^[A-Za-z0-9][A-Za-z0-9-]*$` and `^[A-Za-z0-9_.-]+$` (not `.`/`..`)
+Owner and repo names must match `^[A-Za-z0-9][A-Za-z0-9_-]*$` and `^[A-Za-z0-9_.-]+$` (not `.`/`..`)
 and are URL-encoded. Redirects are not followed.
 
 ---
