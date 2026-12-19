@@ -338,7 +338,7 @@ Database-only runs need no port reservation. The normal 8080/4321 cold-start and
 stop rules below apply only to explicitly requested read-only skills; workers
 preserve that stack. The isolated runner owns the lifecycle for mutating skills.
 
-Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`, `/e2eeol`, `/account-onboarding`, `/aws-account-workgroup-import`, `/importtest`, `/crowdstrike-vuln-match` skills.
+Triggered by `/e2eexception`, `/admin-asset-e2e`, `/e2ejs`, `/e2evulnexception`, `/e2eeol`, `/account-onboarding`, `/aws-account-workgroup-import`, `/importtest`, `/crowdstrike-vuln-match`, `/github-dependabot-e2e` skills.
 
 - **Cold start for read-only skills**: stop the regular backend/frontend via the canonical stop scripts before restarting them. Database-mutating skills never stop or reuse that stack; the isolated runner starts and stops its own services.
 - Backend changes (Kotlin/Java) → restart required.
