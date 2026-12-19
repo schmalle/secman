@@ -271,6 +271,21 @@ users because the runner's key is bound to the admin. The stack-free script test
 [CYBERDEF_TICKETS.md](CYBERDEF_TICKETS.md#tests-and-samples); credential backends are in
 [MCP_TEST_SCRIPTS.md](MCP_TEST_SCRIPTS.md).
 
+### GitHub Dependabot owner notification
+
+Four isolated-runner drivers cover the feature; the skill `/github-dependabot-e2e` runs them with the iterate-and-fix loop.
+
+| Driver | Covers |
+|---|---|
+| `test-e2e-github-dependabot.sh` | connection test, import job, owner discovery, preview, send into the SMTP sink, owner and oversight mails, `--allowed-domains` rejection, `alreadySent`, rate-limit / forbidden / foreign-`Link` scenarios |
+| `test-e2e-mcp-github-dependabot.sh` | every GitHub MCP tool as an allowed and a forbidden delegated user, disposable fixtures |
+| `test-e2e-github-webhooks.sh` | signed delivery, bad signature, replay, oversize, switched off |
+| `test-e2e-github-collector.sh` | the edge-collector endpoint and tools |
+
+GitHub is the stdlib stub `scripts/test/github-api-stub.py` (scenarios `normal`, `rate-limit`, `disabled`, `forbidden`, `foreign-link`; any bearer token is accepted and never logged). The first two drivers need a one-time `./scripts/test/test-e2e-github-dependabot.sh --prepare` (a throwaway certificate and a copy of the JDK trust store plus that certificate) and a runner command that carries `SECMAN_GITHUB_ALLOWED_API_HOSTS=localhost`, `SECMAN_GITHUB_PRIVATE_API_HOSTS=localhost` and `JAVA_TOOL_OPTIONS` with the trust store; the command is printed by `--prepare`. The stub listens on port 443 because the production host policy accepts nothing else, so the user must be able to bind it. No production policy is relaxed. Mail goes to the runner's `smtp-sink.py`; the drivers assert on the outbox (`SENT`), not on an inbox.
+
+The contract gate is separate and needs no stack: `./scripts/check-integration-contract.sh --run` compares the shared fixtures and the three mail templates with secman_source's copies and runs its parity tests (skill `/integration-contract-test`). Unit tests: `./scripts/runbackendtests.sh --tests "*Github*"` and `./gradlew :cli:test`. Examples to run by hand: `scripts/examples/github-dependabot/README.md`. The drivers were written without `pass-cli` or MariaDB and are syntax-checked only until their first run.
+
 Liveness in the isolated runner is **port-bind**, not HTTP probe: backend
 `:18080` (120s budget), frontend `:14321` (60s). Functional checks use the
 runner-provided loopback URLs and never target the regular stack.

@@ -1,7 +1,7 @@
 # Technical design: Dependabot ingestion and repository-owner notification (SecMan)
 
-Status: **target design, not implemented**, revision 2 (2026-12-19). Once a phase ships, move its
-sections into `docs/GITHUB_REPOS.md` and delete them here.
+Status: **implemented (2026-12-19) — see docs/GITHUB_REPOS.md; this document records the design rationale**. Revision 2 (2026-12-19). The sections
+below are kept as the record of why the feature is built this way; the operating documentation is `docs/GITHUB_REPOS.md`.
 
 - Plan, decisions and phase order: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md)
 - secman_source (standalone and collector): [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)
@@ -9,6 +9,21 @@ sections into `docs/GITHUB_REPOS.md` and delete them here.
 Audience: SecMan developers and operators who build, deploy or support the feature.
 Sections 4.4, 5 and 6 are **normative for both implementations** (SecMan and secman_source);
 the executable form is `docs/contracts/github-owner-resolution-v1.json`.
+
+## Implementation notes (where the code differs from the text below)
+
+The design was followed; these points changed or were added while building it. When this document and the code disagree, the code and `docs/GITHUB_REPOS.md` win.
+
+- **Migrations** are V321 to **V326**, not V321 to V325: V326 (`github_collector_source`) adds `integration_scanner.github_instance`, `github_repository.collector_scanner_id`, `github_import_run.collector_scanner_id` and `collected_at` (unique per scanner and `collectedAt`) and the idempotency table `github_collector_report`.
+- **Identity links** are unique per `(github_instance, github_login, source)`, so one login can hold an OAUTH, MANUAL, SCIM and SIGNED_COMMIT row and the resolver applies the precedence; `github_user_id` is known only for OAUTH and signed-commit links.
+- **Contacts** use empty strings instead of NULL in `email` and `github_login` so the plain unique key works on MariaDB; there is no LOW confidence anywhere.
+- **Mapping behaviour change:** owner email mappings are the ORG_MAPPING candidate source and no longer write `ownerEmail`; V323 carried over the values that equalled a mapping.
+- **Webhook delivery status** has a fourth working state, `PROCESSING` (`QUEUED`, `PROCESSING`, `DONE`, `IGNORED`, `FAILED`): a guarded update claims each row for one instance and rows stuck for 15 minutes are queued again. Besides the 401 of section 9 the receiver answers **411** without `Content-Length`, 413 over the limit, 400 for malformed headers, 200 `duplicate` / `ignored`, **503** with `Retry-After` when 1000 deliveries are already queued, and 404 while switched off (also from a request filter, before the body is read). Only routing facts are stored, never the payload or the signature.
+- **Notification outbox** statuses in use are `PENDING`, `SENT`, `FAILED`; `REJECTED_DOMAIN` is reserved because a recipient the filter removes is never reserved (it appears in the oversight mail instead). The period of `new-critical` is the send id. `low` is never notified. A notification send needs ADMIN or SECCHAMPION; preview also VULN.
+- **Collector removal scoping** is stricter than "complete page": a `complete=true` final page marks a repository removed only when this collector wrote it, its owner login was reported in the run and it was not reported at that `collectedAt`; it never touches APP or WEBHOOK rows and is skipped when any repository of the run failed. Run rows are shared per (scanner, `collectedAt`) with trigger `COLLECTOR`.
+- **MCP:** `import_github_repos` is asynchronous (`wait`, `timeoutSeconds`); `send_github_repo_notifications` needs `confirm: true`; `update_github_owner_email_mapping` and `import_github_owner_email_mappings` were added in the final parity pass. Of the six existing tools that wrote under `VULNERABILITIES_READ`, only `import_github_repos` accepts both permissions so far; the mapping tools (`create_/delete_/discover_`) still need `VULNERABILITIES_READ` and the new mapping tools need `INTEGRATIONS_WRITE`. There is no tool that creates a connection or accepts a private key or webhook secret (approved exception), and none for the public webhook receiver.
+- **REST:** `GET /api/github-config/active` was removed; `/activate` stays as an alias of `/enable`; `GET /api/github/repositories/summary` (legacy totals) stays next to `/api/github/summary`; `POST /api/github/import` (synchronous) stays next to `/import/jobs`.
+- **E2E:** the isolated backend reaches the fake GitHub only because the stub listens on **port 443** (the host policy refuses other ports), the host `localhost` is named in `SECMAN_GITHUB_ALLOWED_API_HOSTS` and `SECMAN_GITHUB_PRIVATE_API_HOSTS`, and the stub certificate is trusted through a trust store copy passed in `JAVA_TOOL_OPTIONS`. The production policy is unchanged. See `docs/GITHUB_REPOS.md` (Testing).
 
 ---
 

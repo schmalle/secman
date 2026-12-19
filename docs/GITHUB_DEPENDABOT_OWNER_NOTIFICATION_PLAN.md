@@ -1,7 +1,7 @@
 # Plan: Dependabot ingestion and repository-owner notification
 
-Status: **proposal, not implemented**. Written 2026-12-19 against `dev` at `f9aeb61`,
-revision 2 (owner decisions from 2026-12-19 recorded in §2).
+Status: **implemented (2026-12-19) — see docs/GITHUB_REPOS.md; this document records the design rationale**. Written 2026-12-19 against `dev` at `f9aeb61`,
+revision 2 (owner decisions from 2026-12-19 recorded in §2). All phases 0 to 7 shipped; deviations are listed in the "Implementation notes" of the design document.
 
 Companion documents:
 

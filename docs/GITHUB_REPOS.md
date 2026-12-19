@@ -6,7 +6,40 @@ The GitHub calls happen **server-side** using GitHub App credentials stored (enc
 
 Concepts: a **connection** is one GitHub App on one **instance** (the web host: `github.com`, `<tenant>.ghe.com` or a GHES host); an **installation** is that App installed on one organisation or user account. secman discovers the installations of every enabled connection (`GET /app/installations`) and imports all of them.
 
+## Contents
+
+[Modes](#modes) · [Architecture](#architecture) · [GitHub App setup](#github-app-setup) · [Setup by deployment type](#setup-by-deployment-type) · [Configuration reference](#configuration-reference) · [Data model](#data-model-v238-v239-v241-v321-v322-v323-v324-v325-v326) · [30-day rule](#the-30-day-non-decrease-rule) · [Manual notifications](#manual-notifications-digest-non-decrease-new-critical-oversight) · [Owner mappings](#owner-email-mappings-organisation-wide-default) · [How the owner is found](#how-the-owner-is-found) · [UI](#ui) · [REST API](#rest-api) · [CLI](#cli) · [MCP tools and parity](#mcp-tools) · [Import behaviour](#import-behaviour-outcomes-and-rate-limits) · [Webhooks](#webhooks) · [Edge collector](#edge-collector) · [Scheduling and runbook](#scheduling-lease-and-runs) · [Security notes](#security-notes) · [Troubleshooting](#troubleshooting-1) · [Testing](#testing) · [Files](#files)
+
+## Modes
+
+The feature has three ways to get alerts into one place and one way to mail owners. Pick by what SecMan can reach.
+
+| Mode | When | Who reads GitHub | Who mails owners |
+|---|---|---|---|
+| **Server-side import** (this document) | SecMan can reach the GitHub API (github.com, GHE.com, or a GHES host listed in `SECMAN_GITHUB_ALLOWED_API_HOSTS`) | the backend, with the GitHub App credentials stored (encrypted) in SecMan; optional [webhooks](#webhooks) refresh single repositories within seconds | SecMan, only on a manual command ([Manual notifications](#manual-notifications-digest-non-decrease-new-critical-oversight)) |
+| **Edge collector** (`secman_source collect --submit`) | an instance SecMan cannot reach (air-gapped or segmented GHES) | `secman-dependabot` inside that network, which posts snapshots to `POST /api/integrations/v1/dependabot-snapshots` ([Edge collector](#edge-collector)) | SecMan, same command as above |
+| **Standalone** (`secman-dependabot`, no SecMan) | no SecMan server at all, or a tenant that should stay separate | `secman-dependabot` with a local SQLite state file | `secman-dependabot notify` over the SMTP relay in its own configuration; unowned repositories go to the address given with `--unowned-recipient` because the checker does not know SecMan's ADMIN and SECCHAMPION users |
+
+The owner rules are the same in all three modes: both implementations run the executable specification `docs/contracts/github-owner-resolution-v1.json` and the same mail templates (byte-identical, compared by `scripts/check-integration-contract.sh`). Documentation of the checker (separate repository `extensions/secman_source`, gitignored here): `docs/dependabot.md` (commands, credentials, owner rules, notification, connected mode, scheduling), `docs/dependabot-architecture.md` (design), `docs/github-apps.md`, `docs/github-enterprise.md` and `docs/secman-integration.md` (service user and scanner). Design records here: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md), [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md).
+
 ## Architecture
+
+```
+ GitHub (github.com | <tenant>.ghe.com | GHES)                       secman_source (separate repository)
+   │  REST: installations, repositories, Dependabot alerts,            collect --submit ── POST /api/integrations/v1/
+   │        owner evidence (property, CODEOWNERS, admins, commits)     │                        dependabot-snapshots
+   │  Webhooks ─▶ POST /api/public/github/webhooks/{connectionId}      │                        (assigned service user)
+   ▼                (HMAC, queue, worker re-reads GitHub)              ▼
+ ┌──────────────────────────── SecMan backend ──────────────────────────────────────────────┐
+ │ github_app_config (connections) ─▶ GithubImportCoordinator (lease + run) ─▶ github_repository,        │
+ │ github_repo_dependabot_alert, github_repo_finding_snapshot                                              │
+ │ owner resolution ─▶ github_repo_contact, github_identity_link, recipients on the repository             │
+ │ notification plan ─▶ outbox github_repo_notification ─▶ EmailService ─▶ owners + ADMIN/SECCHAMPION     │
+ └───────────────▲───────────────────────▲───────────────────────▲──────────────────────────────────────────┘
+                 │ REST /api/github*     │ MCP tools (delegation)│ CLI ./scripts/secman …  + UI /github-repos
+```
+
+### Import and 30-day alert flow
 
 ```
 Admin → GitHub App (UI)  ──▶ github_app_config  (one row per connection, several enabled;
@@ -50,7 +83,40 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 
 **Client ID / Client secret are not needed.** The App's settings page also shows a Client ID and a "Client secrets" section — those are a separate credential pair for the *user-to-server* OAuth flow (signing users in through the App; see [GitHub's docs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/identifying-and-authorizing-users-for-github-apps)) and are unrelated to this integration, which only [authenticates as the App itself](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app) (App ID + private key → signed JWT → installation access token). The client secret is a plain opaque bearer string, not a cryptographic key — do not paste it into the private key field.
 
-## Data model (V238, V239, V241, V321, V322, V323, V324, V325)
+## Setup by deployment type
+
+| Deployment | API base URL (leave empty for github.com) | `SECMAN_GITHUB_ALLOWED_API_HOSTS` | Private network | Instance shown as |
+|---|---|---|---|---|
+| **github.com** (public) | empty | default `api.github.com` | no | `github.com` |
+| **GHE.com tenant** (data residency) | `https://api.<tenant>.ghe.com` | add `api.<tenant>.ghe.com` | no | `<tenant>.ghe.com` |
+| **GitHub Enterprise Server** (own appliance) | `https://ghe.corp.example/api/v3` | add `ghe.corp.example` | if the host resolves to a private address also add it to `SECMAN_GITHUB_PRIVATE_API_HOSTS` | `ghe.corp.example` |
+| **GHES SecMan cannot reach** | not used | not used | not used | use the [edge collector](#edge-collector) |
+
+Steps are the same everywhere: create the App on that instance and install it, add the API host to the allowlist and restart, **Admin → GitHub App → Add Connection → Test**, then `./scripts/secman import-github-repos`. A company GitHub in its own tenant is simply a second connection next to github.com; every repository row carries its `github_instance`, so the two never mix. Any number of connections can be enabled at once.
+
+## Configuration reference
+
+| Setting (`secman.github.…`) | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `allowed-api-hosts` | `SECMAN_GITHUB_ALLOWED_API_HOSTS` | `api.github.com` | exact API hosts a connection may use (https, default port) |
+| `private-api-hosts` | `SECMAN_GITHUB_PRIVATE_API_HOSTS` | empty | hosts from the list above that may resolve to private or loopback addresses; link-local stays refused |
+| `import.enabled` / `import.cron` | `SECMAN_GITHUB_IMPORT_ENABLED` / `SECMAN_GITHUB_IMPORT_CRON` | `false` / `0 40 5 * * ?` | opt-in scheduled import of all enabled connections |
+| `import.rate-limit-reserve` | `SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE` | `500` | stop an installation below this many remaining API calls; the run ends `PARTIAL` |
+| `import.lease-ttl` | `SECMAN_GITHUB_IMPORT_LEASE_TTL` | `2h` | how long a crashed run blocks the next one |
+| `import.status-refresh-days` | `SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS` | `7` | how often the alerts-enabled check repeats per repository (needs the Administration permission) |
+| `owner-discovery.enabled` | `SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED` | `false` | run the owner discovery after every import (on-demand runs always work) |
+| `owner-discovery.custom-property-names` | `SECMAN_GITHUB_OWNER_PROPERTIES` | `owner-email,security-contact` | organisation properties read as the owner |
+| `owner-discovery.trusted-email-domains` | `SECMAN_GITHUB_TRUSTED_EMAIL_DOMAINS` | empty (any) | domains an identity address must be in |
+| `owner-discovery.commit-lookback-days`, `max-commit-pages`, `bot-logins`, `refresh-days`, `retention-days`, `max-codeowners-bytes` | none (`application.yml`) | `180`, `3`, `dependabot,renovate,github-actions`, `7`, `180`, `131072` | evidence limits |
+| `webhooks.enabled` | `SECMAN_GITHUB_WEBHOOKS_ENABLED` | `false` | the receiver answers 404 until `true` |
+| `webhooks.max-body-bytes` | `SECMAN_GITHUB_WEBHOOKS_MAX_BODY_BYTES` | `1048576` | largest accepted delivery (1 KiB to 8 MiB) |
+| `webhooks.max-queued`, `drain-batch`, `drain-interval`, `retention-days` | none | `1000`, `50`, `10s`, `7` | queue bounds and cleanup |
+| `notify.allowed-recipient-domains` | `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` | empty (no ceiling) | server-side ceiling intersected with every `--allowed-domains` |
+| `notify.min-severity`, `non-decrease-days`, `escalate-after-days`, `max-repos-per-mail` | none | `HIGH`, `30`, `60`, `100` | notification defaults |
+
+The checker's own settings (state file, SMTP, GitHub tokens) are described in `extensions/secman_source/docs/dependabot.md`; `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS` belongs to the unrelated personal-data mail. All variable names are also listed in `docs/ENVIRONMENT.md`.
+
+## Data model (V238, V239, V241, V321, V322, V323, V324, V325, V326)
 
 | Table | Purpose | Key fields |
 |---|---|---|
@@ -64,6 +130,8 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 | `github_repo_contact` (V323) | A candidate owner of a repository with its evidence | FK → repo (cascade), `email` and `github_login` (both `NOT NULL DEFAULT ''`, so the plain unique key works on MariaDB), `github_user_id?`, `source` (`CUSTOM_PROPERTY`, `APP_REGISTER`, `CODEOWNERS`, `REPO_ADMIN`, `COMMIT_ACTIVITY`, `ORG_MAPPING`), `confidence` (`AUTHORITATIVE`, `HIGH`, `MEDIUM`; there is no LOW), `evidence_key`, `evidence`, `status` (`SUGGESTED`, `CONFIRMED`, `REJECTED`), `decided_by`, `decided_at`, `first_seen_at`, `last_seen_at`; unique `(repo, source, email, github_login)` |
 | `github_identity_link` (V323) | GitHub login → verified e-mail | `github_instance`, `github_login` (lower case), `github_user_id?`, `email`, `user_id?` (FK → `users`, `ON DELETE SET NULL`), `source` (`OAUTH`, `MANUAL`, `SCIM`, `SIGNED_COMMIT`), `created_by`, `updated_at`; unique `(github_instance, github_login, source)` so one login can hold several sources and the resolver applies its precedence |
 | `github_webhook_delivery` (V325) | Received webhook deliveries | `delivery_id` (unique), `connection_id`, `event`, `action?`, `received_at`, `status` (`QUEUED`/`PROCESSING`/`DONE`/`IGNORED`/`FAILED`), `routing`, `repo_github_id?`, `installation_id?`, `repo_ids?` (at most 50, installation events), `claimed_at?`, `processed_at?`, `detail?` (short code); no payload and no signature are stored; rows older than 7 days are deleted |
+| `github_repo_notification` (V324) | The notification outbox | `event_key` (unique, SHA-256 of policy, recipient, period, repo ids, content hash), `policy`, `period`, `kind` (owner or oversight), `recipient`, `status` (`PENDING`/`SENT`/`FAILED`), `attempts`, `repo_ids`, subject and bodies (kept only while retryable), `actor`, `send_id`, `sent_at` |
+| `github_collector_report` (V326) | Idempotency rows of the edge collector | unique `(scanner_id, instance, collected_at, github_repo_id)`, `owner_login`, `run_id`; `github_repository.collector_scanner_id`, `github_import_run.collector_scanner_id` / `collected_at` (unique per scanner and `collectedAt`), `integration_scanner.github_instance` |
 | `github_owner_email_mapping` (V240) | Default owner → email | `owner` (unique), `email`, `created_by`, `created_at`, `updated_at` |
 
 - `last_import_at` — stamped on every **OK** read of the repo.
@@ -192,6 +260,8 @@ A GitHub **login** is only turned into an **address** through a verified link (s
 | `/api/github/webhooks/deliveries` | GET | ADMIN | Received webhook deliveries, newest first (`page`, `size` max 100); routing facts only, no payload, no secret |
 | `/api/github/webhooks/status` | GET | ADMIN | `{webhooksEnabled, maxBodyBytes, queued, connections: [{connectionId, displayName, enabled, endpointPath, secretConfigured, lastDeliveryAt, lastDeliveryStatus}]}`; `?connectionId=` narrows it; `secretConfigured` is a boolean, the secret is never returned |
 | `/api/public/github/webhooks/{connectionId}` | POST | public, HMAC | GitHub's delivery endpoint, see Webhooks; **`IS_ANONYMOUS` by explicit decision** |
+| `/api/integrations/v1/dependabot-snapshots` | POST | the scanner's assigned service user | Edge collector pages (`dependabot-snapshot-v1`), see Edge collector |
+| `/api/integrations/v1/dependabot-collectors` | GET | ADMIN | Registered collectors with last submission and run status |
 | `/api/github/repo-alert-exceptions[/{id}]` | GET / POST / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Alerting exceptions |
 | `/api/github/owner-email-mappings[/{id}]` | GET / POST / PUT / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Owner → default email mappings (the ORG_MAPPING source; they no longer write `ownerEmail`) |
 | `/api/github/owner-email-mappings/upload-csv` | POST (multipart) | ADMIN, VULN | Bulk-create mappings from a CSV of `owner,email` rows |
@@ -278,7 +348,9 @@ See `docs/CLI.md` for the full option tables.
 ./scripts/secman manage-github-owner-mappings discover
 ```
 
-Both authenticate with `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` against `SECMAN_HOST` (ADMIN required; import also accepts VULN via the REST endpoint). Exit codes: 0 success, 1 failure/partial failure (for `notify-github-repo-owners` also an oversight mail nobody can receive), 2 usage error.
+Runnable walk-throughs of the import, the notification policies, owner resolution and every MCP tool are in `scripts/examples/github-dependabot/` (see its README).
+
+All commands authenticate with `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` against `SECMAN_HOST` (ADMIN required; import also accepts VULN via the REST endpoint). Exit codes: 0 success, 1 failure/partial failure (for `notify-github-repo-owners` also an oversight mail nobody can receive), 2 usage error.
 
 ## MCP tools
 
@@ -295,7 +367,49 @@ See `docs/MCP.md`. All require **User Delegation** (`X-MCP-User-Email`).
 - `list_github_owner_email_mappings` — no arguments. Delegated user must be ADMIN, VULN, or SECCHAMPION; API key needs `VULNERABILITIES_READ`.
 - `create_github_owner_email_mapping` — `{owner: string, email: string}`. Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ`. Does not change repositories; the owner discovery uses the mapping.
 - `delete_github_owner_email_mapping` — `{id: number}`. Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ`.
+- `update_github_owner_email_mapping` — `{id, email}`; `import_github_owner_email_mappings` — `{rows: [{owner, email}]}`, 1 to 1000 rows, owners that already have a mapping are skipped and invalid rows are reported by number. Delegated user must be ADMIN or VULN; API key needs `INTEGRATIONS_WRITE`.
+- **Collector** (delegated user ADMIN): `list_github_collectors` (API key `INTEGRATIONS_READ`), `submit_github_dependabot_snapshot` (the scanner's assigned service user, API key `INTEGRATIONS_WRITE`; see Edge collector).
 - `discover_github_owner_email_mappings` — `{dryRun?: boolean}` (default false). Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ`. Errors: `NO_GITHUB_CONFIG` when no active configuration exists.
+
+### MCP parity
+
+Every REST endpoint of the feature has a tool, with the same roles, except two approved exceptions: **creating a connection or setting a private key or webhook secret** (a secret sent through an AI client would pass through its context and logs) and **the public webhook receiver** (GitHub calls it, not a user). Each tool needs User Delegation, an entry in both `McpToolPermissions.LISTING` and `.CALLING` and a role guard in `execute()`; `GithubOwnerEmailMappingWriteToolsTest` fails when a GitHub tool is missing from one table or the two disagree.
+
+| REST endpoint | MCP tool | Roles (delegated user) · API-key permission |
+|---|---|---|
+| `GET /api/github-config`, `GET .../{id}` | `list_github_connections`, `get_github_connection` | ADMIN · `INTEGRATIONS_READ` |
+| `POST /api/github-config` | none (exception: secrets) | |
+| `PUT /api/github-config/{id}` | `update_github_connection` (no key, no secret) | ADMIN · `INTEGRATIONS_WRITE` |
+| `DELETE /api/github-config/{id}` | `delete_github_connection` (`confirm: true`) | ADMIN · `INTEGRATIONS_WRITE` |
+| `POST .../{id}/enable`, `/disable`, `/activate` | `set_github_connection_enabled` | ADMIN · `INTEGRATIONS_WRITE` |
+| `POST .../{id}/test` | `test_github_connection` | ADMIN · `INTEGRATIONS_READ` |
+| `POST /api/github/import`, `/import/jobs` | `import_github_repos` | ADMIN, VULN · `VULNERABILITIES_READ` or `INTEGRATIONS_WRITE` |
+| `GET /api/github/import/runs`, `.../{id}` | `list_github_import_runs`, `get_github_import_run` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `GET /api/github/repositories`, `.../{id}` | `list_github_repositories`, `get_github_repository` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `GET /api/github/summary`, `/repositories/summary` | `get_github_summary` (the legacy totals are a subset of it) | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `GET /api/github/repositories/{id}/alerts` | `list_github_repo_alerts` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `PUT /api/github/repositories/{id}/owner-email` | `set_github_repo_owner_email` | ADMIN, VULN · `INTEGRATIONS_WRITE` |
+| `POST /api/github/owner-discovery/jobs` | `run_github_owner_discovery` | ADMIN, VULN · `INTEGRATIONS_WRITE` |
+| `GET .../repositories/{id}/contacts` | `list_github_repo_contacts` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `POST .../contacts/{cid}/confirm`, `/reject` | `confirm_github_repo_contact`, `reject_github_repo_contact` | ADMIN, VULN, SECCHAMPION · `INTEGRATIONS_WRITE` |
+| `GET /api/github/identity-links` | `list_github_identity_links` | ADMIN · `VULNERABILITIES_READ` |
+| `POST /api/github/identity-links`, `DELETE .../{id}` | `create_github_identity_link`, `delete_github_identity_link` | ADMIN · `INTEGRATIONS_WRITE` |
+| `POST .../identity-links/import`, `/upload-csv` | `import_github_identity_links` (rows; a file upload has no MCP form) | ADMIN · `INTEGRATIONS_WRITE` |
+| `GET/POST/DELETE /api/github/repo-alert-exceptions` | `list_/create_/delete_github_repo_alert_exception` | read ADMIN, VULN, SECCHAMPION (`VULNERABILITIES_READ`); write ADMIN, VULN (`INTEGRATIONS_WRITE`) |
+| `GET/POST/DELETE /api/github/owner-email-mappings` | `list_/create_/delete_github_owner_email_mapping` | read +SECCHAMPION; write ADMIN, VULN · `VULNERABILITIES_READ` |
+| `PUT .../owner-email-mappings/{id}` | `update_github_owner_email_mapping` | ADMIN, VULN · `INTEGRATIONS_WRITE` |
+| `POST .../owner-email-mappings/upload-csv` | `import_github_owner_email_mappings` (rows) | ADMIN, VULN · `INTEGRATIONS_WRITE` |
+| `POST .../owner-email-mappings/discover` | `discover_github_owner_email_mappings` | ADMIN, VULN · `VULNERABILITIES_READ` |
+| `POST /api/github/notifications/preview` | `preview_github_repo_notifications` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `POST /api/github/notifications/send` | `send_github_repo_notifications` (`confirm: true`) | ADMIN, SECCHAMPION · `NOTIFICATIONS_SEND` |
+| `GET /api/github/notifications` | `list_github_repo_notifications` | ADMIN, VULN, SECCHAMPION · `VULNERABILITIES_READ` |
+| `POST /api/cli/github-repo-alerts/send` | `send_github_repo_alerts` | ADMIN · `NOTIFICATIONS_SEND` |
+| `GET /api/github/webhooks/deliveries`, `/status` | `list_github_webhook_deliveries`, `get_github_webhook_status` | ADMIN · `INTEGRATIONS_READ` |
+| `POST /api/public/github/webhooks/{connectionId}` | none (exception: GitHub's own call, HMAC-protected) | |
+| `POST /api/integrations/v1/dependabot-snapshots` | `submit_github_dependabot_snapshot` | the scanner's service user (ADMIN) · `INTEGRATIONS_WRITE` |
+| `GET /api/integrations/v1/dependabot-collectors` | `list_github_collectors` | ADMIN · `INTEGRATIONS_READ` |
+
+Tools that write under `VULNERABILITIES_READ` (`create_/delete_/discover_github_owner_email_mapping*`) are the remaining ones to move to `INTEGRATIONS_WRITE`; the announcement and the one-release window are described in `docs/MCP.md`.
 
 ## Email
 
@@ -446,7 +560,44 @@ Do not run both the scheduler and a cron entry for the same time: the second one
 
 **Runbook step 8 (first notification).** After the Unowned tab is reviewed (confirm candidates, add identity links): `./scripts/secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example`, read the owner mails and the oversight content, then send without `--dry-run`. Repeat per policy. The command never runs by itself; schedule it from cron only if you want a regular digest (for example weekly), and use `--dry-run` in a second cron entry to be told what it would do.
 
-Multi-tenant connections, all-severity counts and owner resolution are implemented (this document); manual notifications are implemented (this document); webhooks are implemented (this document, Webhooks); the standalone source scanner is planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (designs: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)).
+Multi-tenant connections, all-severity counts, owner resolution, manual notifications, webhooks, the edge collector and the standalone source scanner are all implemented. The plan and the two design documents record the reasoning and remain useful background: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md), [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md).
+
+## Security notes
+
+- **Outbound URLs (A10).** Every GitHub request goes to the connection's API base URL, which must be https on the default port, in `SECMAN_GITHUB_ALLOWED_API_HOSTS`, and public unless also in `SECMAN_GITHUB_PRIVATE_API_HOSTS`. The check runs on create, update, test, import and discovery. `Link` pagination and evidence URLs must stay on the API origin; owner and repository names are validated and encoded before they enter a path.
+- **Secrets.** The App private key and the webhook secret are encrypted at rest (`EncryptedStringConverter`), masked as `***HIDDEN***` in every response and never accepted or returned over MCP. Logs never carry a token, key, secret, payload, signature or recipient address (recipient domains only).
+- **The one public endpoint.** `POST /api/public/github/webhooks/{connectionId}` is `IS_ANONYMOUS` by explicit decision; the HMAC-SHA256 signature over the raw body, the size limit and the off-by-default switch are its controls (see Webhooks). Nothing from a payload is trusted for counts, owners or names.
+- **Mail.** Recipients come from verified evidence only (a login becomes an address through an identity link; a commit's e-mail field alone is never used). The domain filter is applied server-side, intersected with the operator ceiling. Sending needs ADMIN or SECCHAMPION, `confirm: true` over MCP, and every send is idempotent through the outbox. Templates escape every value and render only `https` links.
+- **Authorization.** Every endpoint carries `@Secured` with the roles in the REST table; every MCP tool needs delegation, the same role check and both permission-table entries. The UI mirrors the roles; the controller is the boundary.
+- **Privacy.** Candidate owners and identity links are personal data: retention and deletion are in the "What is stored and for how long" paragraph and `docs/DATAPRIVACY.md`.
+
+## Troubleshooting
+
+| Symptom | Where to look |
+|---|---|
+| Connection test fails with "API base URL rejected" | the host is not in `SECMAN_GITHUB_ALLOWED_API_HOSTS`, the URL has a port, query or credentials, or it resolves privately without being in `SECMAN_GITHUB_PRIVATE_API_HOSTS` |
+| Connection test fails on TLS | a GHES appliance with a company CA: add the CA to the backend JVM trust store (`javax.net.ssl.trustStore`) |
+| Run `PARTIAL` with `rate_limited` | the App's hourly budget is shared with another consumer; see the runbook below |
+| Repository `FORBIDDEN` or `DISABLED` | the [statuses table](#statuses-at-a-glance) |
+| Repository unowned | the Unowned tab, `github-repo-contacts`, an identity link, an owner mapping or the `owner-email` custom property ([How the owner is found](#how-the-owner-is-found)) |
+| Owner mail missing, exit 1, or `alreadySent` | the Notifications preview and the outbox log; the runbook below |
+| Webhook answers 401, 404, 411, 413 or 503 | the webhook troubleshooting table |
+| A collector shows no submission | the Collectors tab and `docs/INTEGRATION_RESULTS.md` (Dependabot edge collector) |
+| `mcp.sh` or an MCP client gets a permission error | the tool's API-key permission in the parity table; the key also needs delegation |
+
+The import runbook (stuck runs, lease, missing 05:40 run) is under [Scheduling, lease and runs](#scheduling-lease-and-runs); the webhook table is under [Webhooks](#troubleshooting); the checker's own troubleshooting is in `extensions/secman_source/docs/dependabot.md`.
+
+## Testing
+
+| Tier | What | Run |
+|---|---|---|
+| Unit and contract | owner rules, response classification, link and name safety (`GithubOwnerResolutionVectorsTest`, `GithubContractVectorsTest`), notification policies, outbox, webhook signature and worker, collector validation, MCP guards and permission tables (`McpToolPermissionsTest`, `GithubOwnerEmailMappingWriteToolsTest`), CLI commands | `./scripts/runbackendtests.sh --tests "*Github*"`, `./gradlew :cli:test` |
+| Contract gate | the shared fixtures and the three mail templates are byte-identical in secman_source, and its parity tests pass | `./scripts/check-integration-contract.sh --run` (skill `/integration-contract-test`) |
+| Frontend | tab logic in `utils/github*.ts` | `cd src/frontend && npm test && npm run build` |
+| E2E (isolated runner) | full flow against a fake GitHub into the SMTP sink: `test-e2e-github-dependabot.sh`; every MCP tool as an allowed and a forbidden user: `test-e2e-mcp-github-dependabot.sh`; the webhook receiver: `test-e2e-github-webhooks.sh`; the collector endpoint: `test-e2e-github-collector.sh` | skill `/github-dependabot-e2e` |
+| Examples | `scripts/examples/github-dependabot/` (see its README); `webhook-test.sh` signs a sample delivery | run by hand |
+
+**The fake GitHub.** `scripts/test/github-api-stub.py` is a stdlib HTTPS stub of the endpoints SecMan reads (installations, access tokens, installation repositories, organization and repository alerts with `Link` paging, properties, CODEOWNERS, collaborators, teams, commits, SCIM) with scenario switches (`rate-limit`, `disabled`, `forbidden`, `foreign-link`); it accepts any bearer token and never logs one. The two flow drivers need a one-time `--prepare` that generates a throwaway certificate and a copy of the JDK trust store plus that certificate; the runner command then carries `SECMAN_GITHUB_ALLOWED_API_HOSTS=localhost`, `SECMAN_GITHUB_PRIVATE_API_HOSTS=localhost` and `JAVA_TOOL_OPTIONS` with the trust store. The production host policy is not relaxed. It does require the stub to listen on port 443 (the policy refuses other ports), so the user running the test must be allowed to bind it (root, `net.ipv4.ip_unprivileged_port_start=443` on Linux, or macOS). The scripts and the stub were written without access to `pass-cli` or MariaDB and are syntax-checked only until the first run in the isolated runner.
 
 ## Files
 
@@ -454,8 +605,8 @@ Multi-tenant connections, all-severity counts and owner resolution are implement
 - Services: `GithubAppClientService.kt` (App JWT via `util/PemUtils.kt`, installation enumeration and tokens per connection+installation, repo/alert queries, organisation alert stream, `fetchPublicEmail`, per-config `apiBaseUrl`), `GithubApiSafety.kt` (response classifier, link/name safety, `GithubInstances`, `GithubPermissions`, API host policy), `GithubConnectionService.kt` (connection rules shared by REST and MCP), `GithubRepoImportService.kt`, `GithubImportCoordinator.kt` (lease, run row, status), `GithubImportLeaseService.kt`, `GithubImportProgress.kt`, `GithubPostImportHook.kt`, `GithubRepositoryQueryService.kt` (filters, paging, summary shared by REST and MCP), `GithubRepoAlertService.kt` (NON_DECREASE rule and mail), `GithubNotificationService.kt` (preview, send, retry, log), `GithubNotificationPlanner.kt` (selection, recipients, oversight), `GithubNotificationOutbox.kt` (reserve, send, mark), `GithubNotificationMailBuilder.kt` (the three templates), `GithubNotificationModels.kt`, `GithubNotifySettings.kt`, `GithubRepoAlertExceptionService.kt`, `GithubOwnerEmailMappingService.kt`, `GithubOwnerEmailDiscoveryService.kt`, `CSVGithubOwnerEmailMappingParser.kt`; owner resolution: `GithubOwnerResolver.kt` (pure rules of the contract), `GithubOwnerModel.kt`, `GithubOwnerEmails.kt` (addresses, CODEOWNERS parser), `GithubEvidenceClient.kt` and `GithubOwnerEvidenceCollector.kt` (the GitHub reads), `GithubOwnerDiscoveryService.kt` (+ opt-in `GithubOwnerDiscoveryHook`), `GithubOwnerDiscoveryStore.kt` (batch transactions), `GithubOwnerDiscoverySettings.kt`, `GithubRepoRecipientService.kt`, `GithubRepoContactService.kt`, `GithubIdentityLinkService.kt` (also captures GitHub sign-ins from `OAuthService`), `CSVGithubIdentityLinkParser.kt`
 - Scheduler: `scheduler/GithubDependabotImportScheduler.kt`
 - Controllers: `GithubConfigController.kt`, `GithubImportController.kt` (import triggers and run history), `GithubRepositoryController.kt` (also owns `/owner-email-mappings`, incl. `/discover`), `GithubOwnerDiscoveryController.kt` (discovery job, contacts, identity links), `GithubNotificationController.kt` (preview, send, log), `CliController.kt` (`/github-repo-alerts/send`)
-- MCP: `mcp/tools/ImportGithubReposTool.kt`, `SendGithubRepoAlertsTool.kt`, `ListGithubOwnerEmailMappingsTool.kt`, `CreateGithubOwnerEmailMappingTool.kt`, `DeleteGithubOwnerEmailMappingTool.kt`, `DiscoverGithubOwnerEmailMappingsTool.kt`, `GithubConnectionTools.kt` (six connection tools), `GithubRepositoryTools.kt` (four repository tools), `GithubImportRunTools.kt` (`get_github_import_run`, `list_github_import_runs`), `GithubOwnerDiscoveryTools.kt` (nine owner-resolution tools), `GithubNotificationTools.kt` (preview, send, log and the three exception tools) (auto-registered as `@Singleton` `McpTool` beans; permissions in `McpToolPermissions.kt`)
+- MCP: `mcp/tools/ImportGithubReposTool.kt`, `SendGithubRepoAlertsTool.kt`, `ListGithubOwnerEmailMappingsTool.kt`, `CreateGithubOwnerEmailMappingTool.kt`, `DeleteGithubOwnerEmailMappingTool.kt`, `DiscoverGithubOwnerEmailMappingsTool.kt`, `GithubConnectionTools.kt` (six connection tools), `GithubRepositoryTools.kt` (four repository tools), `GithubImportRunTools.kt` (`get_github_import_run`, `list_github_import_runs`), `GithubOwnerDiscoveryTools.kt` (nine owner-resolution tools), `GithubNotificationTools.kt` (preview, send, log and the three exception tools), `GithubOwnerEmailMappingWriteTools.kt` (update and bulk import of owner mappings), `GithubWebhookTools.kt`, `GithubCollectorTools.kt` (auto-registered as `@Singleton` `McpTool` beans; permissions in `McpToolPermissions.kt`)
 - CLI: `src/cli/.../commands/ImportGithubReposCommand.kt`, `AlertGithubRepoOwnersCommand.kt`, `ManageGithubOwnerMappingsCommand.kt` + `AddGithubOwnerMappingCommand.kt`, `ListGithubOwnerMappingsCommand.kt`, `RemoveGithubOwnerMappingCommand.kt`, `ImportGithubOwnerMappingsCommand.kt`, `DiscoverGithubOwnerMappingsCommand.kt`, `GithubOwnerDiscoveryCommand.kt`, `GithubRepoContactsCommand.kt`, `ManageGithubIdentitiesCommand.kt` (+ `GithubOwnerCli.kt`), `NotifyGithubRepoOwnersCommand.kt`, `GithubExceptionsCommand.kt`
 - UI: `pages/github-repos.astro` + `components/GithubRepoTabs.tsx` (tab shell), `GithubRepoManagement.tsx`, `GithubOwnerEmailMappings.tsx`, `GithubImportRuns.tsx`, `GithubRepoContacts.tsx`, `GithubIdentityLinks.tsx`, `GithubNotifications.tsx`, `pages/admin/github-config.astro` + `components/GithubConfigManagement.tsx`, `services/githubReposService.ts`, pure logic with `node:test` coverage in `utils/githubConnections.ts`, `utils/githubRepos.ts` and `utils/githubImportRuns.ts` and `utils/githubOwners.ts` and `utils/githubNotifications.ts`
-- Tests: `GithubRepoImportServiceTest`, `GithubImportCoordinatorTest`, `GithubImportLeaseServiceTest`, `GithubImportLeaseIntegrationTest` (two threads, one lease; needs MariaDB), `GithubDependabotImportSchedulerTest`, `GithubImportControllerTest`, `GithubImportMcpToolsTest`, `GithubMultiTenantClientTest`, `GithubAppClientServiceTest`, `GithubInstancesTest`, `GithubContractVectorsTest` and `GithubOwnerResolutionVectorsTest` (run `docs/contracts/github-owner-resolution-v1.json`: classification, link, name and all 72 owner cases), `GithubEvidenceClientTest` (stub GitHub server, permission degradation, CODEOWNERS precedence), `GithubOwnerDiscoveryServiceTest`, `GithubOwnerDiscoveryStoreTest`, `GithubRepoRecipientServiceTest`, `GithubRepoContactServiceTest`, `GithubIdentityLinkServiceTest`, `CSVGithubIdentityLinkParserTest`, `CodeownersParserTest`, `GithubOwnerDiscoveryControllerRbacTest`, `GithubOwnerDiscoveryControllerIntegrationTest` (needs MariaDB), `GithubOwnerDiscoveryMcpToolsTest`, `GithubNotificationServiceTest` (every policy, exclusions, oversight recipients, domain intersection, event keys, dedupe, retry cap, dry run equals send), `GithubNotificationMailBuilderTest` (escaping, https-only links, template parity), `GithubNotificationControllerRbacTest`, `GithubNotificationMcpToolsTest` (confirm, roles, permissions), `GithubNotificationOutboxIntegrationTest` (INSERT IGNORE race; needs MariaDB), `GithubMcpToolsTest`, `GithubConfigControllerIntegrationTest`, `GithubRepositoryControllerIntegrationTest`, CLI `NotifyGithubRepoOwnersCommandTest`, `GithubExceptionsCommandTest`, `ListGithubReposCommandTest`, `ImportGithubReposCommandTest`, `GithubImportRunsCommandTest`
-- E2E: Phase 8d in `scripts/test/test-e2e-vuln-exception-full.sh`
+- Tests: `GithubRepoImportServiceTest`, `GithubImportCoordinatorTest`, `GithubImportLeaseServiceTest`, `GithubImportLeaseIntegrationTest` (two threads, one lease; needs MariaDB), `GithubDependabotImportSchedulerTest`, `GithubImportControllerTest`, `GithubImportMcpToolsTest`, `GithubMultiTenantClientTest`, `GithubAppClientServiceTest`, `GithubInstancesTest`, `GithubContractVectorsTest` and `GithubOwnerResolutionVectorsTest` (run `docs/contracts/github-owner-resolution-v1.json`: classification, link, name and all 72 owner cases), `GithubEvidenceClientTest` (stub GitHub server, permission degradation, CODEOWNERS precedence), `GithubOwnerDiscoveryServiceTest`, `GithubOwnerDiscoveryStoreTest`, `GithubRepoRecipientServiceTest`, `GithubRepoContactServiceTest`, `GithubIdentityLinkServiceTest`, `CSVGithubIdentityLinkParserTest`, `CodeownersParserTest`, `GithubOwnerDiscoveryControllerRbacTest`, `GithubOwnerDiscoveryControllerIntegrationTest` (needs MariaDB), `GithubOwnerDiscoveryMcpToolsTest`, `GithubNotificationServiceTest` (every policy, exclusions, oversight recipients, domain intersection, event keys, dedupe, retry cap, dry run equals send), `GithubNotificationMailBuilderTest` (escaping, https-only links, template parity), `GithubNotificationControllerRbacTest`, `GithubNotificationMcpToolsTest` (confirm, roles, permissions), `GithubNotificationOutboxIntegrationTest` (INSERT IGNORE race; needs MariaDB), `GithubMcpToolsTest`, `GithubOwnerEmailMappingWriteToolsTest`, `GithubConfigControllerIntegrationTest`, `GithubRepositoryControllerIntegrationTest`, CLI `NotifyGithubRepoOwnersCommandTest`, `GithubExceptionsCommandTest`, `ListGithubReposCommandTest`, `ImportGithubReposCommandTest`, `GithubImportRunsCommandTest`
+- E2E and examples: `scripts/test/test-e2e-github-dependabot.sh`, `test-e2e-mcp-github-dependabot.sh`, `test-e2e-github-webhooks.sh`, `test-e2e-github-collector.sh`, `github-api-stub.py`, `lib/github-stub.sh`, `scripts/examples/github-dependabot/`, skill `/github-dependabot-e2e`; Phase 8d in `scripts/test/test-e2e-vuln-exception-full.sh`

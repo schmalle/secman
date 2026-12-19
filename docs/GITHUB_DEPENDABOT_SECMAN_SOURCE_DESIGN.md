@@ -1,8 +1,9 @@
 # Technical design: Dependabot ingestion and owner notification in secman_source
 
-Status: **target design, not implemented**, revision 2 (2026-12-19). Kept in the SecMan repository
-so both implementations are reviewed together; when Phase 6 starts, the user-facing parts move to
-secman_source `README.md`, `docs/dependabot.md` and `docs/dependabot-architecture.md`.
+Status: **implemented (2026-12-19) — see docs/GITHUB_REPOS.md; this document records the design rationale**. Revision 2 (2026-12-19). Kept in the SecMan
+repository so both implementations are reviewed together; the user-facing parts now live in secman_source
+`README.md`, `docs/dependabot.md` and `docs/dependabot-architecture.md`. Deviations of the SecMan side are in the
+"Implementation notes" of `GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`.
 
 - Plan and decisions: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md)
 - Normative rules (classification, owner resolution, notification): [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md) §4.2, §4.4, §5, §6
