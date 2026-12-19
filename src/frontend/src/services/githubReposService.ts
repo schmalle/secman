@@ -1,6 +1,7 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
 import type { GithubImportRun, PagedImportRuns } from '../utils/githubImportRuns';
+import type { NotificationLogPage, NotificationRequest, NotificationResult } from '../utils/githubNotifications';
 import {
   identityLinksQuery,
   type GithubIdentityLink,
@@ -368,4 +369,36 @@ export function severityBadgeClass(severity: string): string {
     case 'low': return 'bg-secondary';
     default: return 'bg-light text-dark';
   }
+}
+
+/** The exact plan of a send (POST /api/github/notifications/preview); nothing is written. */
+export async function previewGithubNotifications(request: NotificationRequest): Promise<NotificationResult> {
+  const response = await authenticatedPost('/api/github/notifications/preview', request);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || `Preview failed: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Mails the owners and the oversight recipients (POST /api/github/notifications/send; ADMIN, SECCHAMPION). */
+export async function sendGithubNotifications(request: NotificationRequest): Promise<NotificationResult> {
+  const response = await authenticatedPost('/api/github/notifications/send', request);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || `Send failed: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** One page of the outbox log, newest first. */
+export async function getGithubNotifications(page: number, size: number, policy = '', status = ''): Promise<NotificationLogPage> {
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
+  if (policy) query.set('policy', policy);
+  if (status) query.set('status', status);
+  const response = await authenticatedGet(`/api/github/notifications?${query.toString()}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch the notification log: ${response.status}`);
+  }
+  return response.json();
 }

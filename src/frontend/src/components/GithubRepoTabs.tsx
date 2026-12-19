@@ -3,12 +3,13 @@ import GithubRepoManagement from './GithubRepoManagement';
 import GithubOwnerEmailMappings from './GithubOwnerEmailMappings';
 import GithubImportRuns from './GithubImportRuns';
 import GithubIdentityLinks from './GithubIdentityLinks';
+import GithubNotifications from './GithubNotifications';
 import { useClientHasRole } from '../utils/useClientAuth';
 import { UnownedOnlyContext } from '../utils/githubOwnersContext';
 
-type Tab = 'repositories' | 'unowned' | 'owner-email-mappings' | 'identity-links' | 'import-runs';
+type Tab = 'repositories' | 'unowned' | 'owner-email-mappings' | 'identity-links' | 'import-runs' | 'notifications';
 
-/** Tab shell for the GitHub repos page: inventory, unowned repositories, owner email mappings, identity links (ADMIN) and import runs. */
+/** Tab shell for the GitHub repos page: inventory, unowned repositories, owner email mappings, identity links (ADMIN), import runs and manual notifications. */
 const GithubRepoTabs: React.FC = () => {
   const [tab, setTab] = useState<Tab>('repositories');
   const isAdmin = useClientHasRole('ADMIN');
@@ -58,6 +59,14 @@ const GithubRepoTabs: React.FC = () => {
             Import runs
           </button>
         </li>
+        <li className="nav-item">
+          <button
+            className={`nav-link ${tab === 'notifications' ? 'active' : ''}`}
+            onClick={() => setTab('notifications')}
+          >
+            Notifications
+          </button>
+        </li>
       </ul>
       {tab === 'repositories' && <GithubRepoManagement />}
       {tab === 'unowned' && (
@@ -72,6 +81,7 @@ const GithubRepoTabs: React.FC = () => {
         </div>
       )}
       {tab === 'import-runs' && <GithubImportRuns />}
+      {tab === 'notifications' && <GithubNotifications />}
     </div>
   );
 };
