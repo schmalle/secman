@@ -245,7 +245,7 @@ Backend import semantics:
 
 ### `import-github-repos` — GitHub repository import via GitHub App
 
-Triggers the backend to import every repository accessible to the **GitHub App** configured under **Admin → GitHub App** (`POST /api/github/import`). For each repository, the backend fetches the open Dependabot alerts, stores the high/critical counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. Repos surface in the UI under **Vulnerability Management → GitHub**.
+Triggers the backend to import every repository accessible to **every enabled GitHub App connection** configured under **Admin → GitHub App** (`POST /api/github/import`) — github.com and enterprise tenants side by side, all installations of each App. For each repository, the backend reads the open Dependabot alerts, stores the critical/high/medium/low counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. The summary also shows the medium and low totals and how many repos a complete listing no longer contained; `--verbose` adds one line per connection. Repos surface in the UI under **Vulnerability Management → GitHub**.
 
 GitHub credentials live in the backend (encrypted GitHub App key, configured under Admin → GitHub App); this command needs only secman credentials. Re-runs upsert by the stable numeric GitHub repository id (rename-safe). Run it regularly (e.g. daily via cron) to build the 30-day comparison history. Each import also replaces every repo's per-alert detail (package, CVE/GHSA, vulnerable range, patched version) — see `docs/GITHUB_REPOS.md`.
 
@@ -260,7 +260,27 @@ GitHub credentials live in the backend (encrypted GitHub App key, configured und
 | `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
 | `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN (the REST endpoint also accepts VULN) |
 
-Exit codes: `0` clean import, `1` failed or completed with per-repo errors (fails when no active GitHub App configuration exists). Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+Exit codes: `0` clean import, `1` failed or completed with per-repo errors (fails when no enabled GitHub App connection exists). Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+
+### `list-github-repos` — inventory with alert counts
+
+Lists the imported repositories (`GET /api/github/repositories`, read-only, ADMIN/VULN/SECCHAMPION): instance, repository, open **critical / high / medium / low** alerts, alerts status (`OK`, `DISABLED`, `FORBIDDEN`, `ERROR`, `UNKNOWN`) and owner email. Repos that a complete GitHub listing no longer contains are not shown.
+
+```bash
+./scripts/secman list-github-repos
+./scripts/secman list-github-repos --instance ghe.corp.example --min-severity high
+./scripts/secman list-github-repos --unowned --format json
+```
+
+| Option | Default | Notes |
+|---|---|---|
+| `--instance <host>` | all | one GitHub instance web host, e.g. `github.com` or `ghe.corp.example` |
+| `--unowned` | false | only repos without a notification email |
+| `--min-severity <level>` | all | `critical`, `high`, `medium` or `low`: repos with an open alert of at least that severity |
+| `--format <table\|json>` | `table` | `json` prints the repository rows as one array |
+| `--backend-url`, `--username` / `--password`, `--verbose` | as `import-github-repos` | |
+
+Exit codes: `0` success, `1` authentication or request failed, `2` invalid option value. Filters are sent as query parameters and validated again by the backend.
 
 ### `alert-github-repo-owners` — 30-day non-decrease alerting
 

@@ -112,6 +112,9 @@ Operator allowlist for the REST API host of a GitHub App configuration (A10). Th
 |---|---|---|
 | `SECMAN_GITHUB_ALLOWED_API_HOSTS` | `api.github.com` | comma-separated exact hosts; add `api.<tenant>.ghe.com` for a GHE.com tenant and the appliance host for GHES (`https://<host>/api/v3`); resolved addresses must be public unless the host is also in the next variable |
 | `SECMAN_GITHUB_PRIVATE_API_HOSTS` | *(empty)* | subset of the allowlist that may resolve to private or loopback addresses (GHES on an internal network); link-local (cloud metadata), unspecified and multicast addresses stay refused |
+| `SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS` | `7` | `secman.github.import.status-refresh-days`: with the Administration permission the importer checks whether Dependabot alerts are on for repos missing from an organisation alert stream, at most this often per repo |
+
+The host check applies to **every** enabled connection (several GitHub instances can be imported side by side); each connection's host must be on the list.
 
 ### CrowdStrike stale-asset cleanup
 
