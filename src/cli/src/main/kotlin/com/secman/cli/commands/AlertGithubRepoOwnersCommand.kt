@@ -36,6 +36,9 @@ class AlertGithubRepoOwnersCommand : Runnable {
     @Option(names = ["--only-email"], description = ["Only notify the repo owner with this email address (case-insensitive)"])
     var onlyEmail: String? = null
 
+    @Option(names = ["--allowed-domains"], split = ",", description = ["Only mail addresses in these exact domains (subdomains are not implied); an empty value allows nothing"])
+    var allowedDomains: List<String>? = null
+
     @Option(names = ["--verbose", "-v"], description = ["Detailed logging (show per-recipient status)"])
     var verbose: Boolean = false
 
@@ -88,12 +91,13 @@ class AlertGithubRepoOwnersCommand : Runnable {
             val authToken = cliHttpClient.authenticate(effectiveUsername, effectivePassword, effectiveUrl)
                 ?: throw RuntimeException("Authentication failed. Check credentials.")
 
-            val requestBody = mapOf(
+            val requestBody = mutableMapOf<String, Any?>(
                 "dryRun" to dryRun,
                 "thresholdDays" to thresholdDays,
                 "force" to force,
                 "onlyEmail" to onlyEmail
             )
+            allowedDomains?.let { domains -> requestBody["allowedDomains"] = domains.map { it.trim() }.filter { it.isNotEmpty() } }
 
             val result = cliHttpClient.postMap(
                 "$effectiveUrl/api/cli/github-repo-alerts/send",
@@ -155,6 +159,7 @@ class AlertGithubRepoOwnersCommand : Runnable {
             println("Excepted:          ${reposExcepted.size}")
             println("Unmapped:          ${unmappedRepos.size}")
             println("Skipped (history): ${skippedHistory.size}")
+            println("Already sent:      ${(result["alreadySent"] as? Number)?.toInt() ?: 0}")
             println()
 
             when (status) {

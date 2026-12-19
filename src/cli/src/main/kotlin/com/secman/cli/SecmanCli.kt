@@ -12,7 +12,9 @@ import com.secman.cli.commands.DeleteAllRequirementsCommand
 import com.secman.cli.commands.EolSyncCommand
 import com.secman.cli.commands.ExportRequirementsCommand
 import com.secman.cli.commands.GithubImportRunsCommand
+import com.secman.cli.commands.GithubExceptionsCommand
 import com.secman.cli.commands.GithubOwnerDiscoveryCommand
+import com.secman.cli.commands.NotifyGithubRepoOwnersCommand
 import com.secman.cli.commands.GithubRepoContactsCommand
 import com.secman.cli.commands.ManageGithubIdentitiesCommand
 import com.secman.cli.commands.ImportGithubReposCommand
@@ -376,6 +378,12 @@ class SecmanCli {
             args[0] == "alert-github-repo-owners" -> {
                 runPicocli(AlertGithubRepoOwnersCommand::class.java, args)
             }
+            args[0] == "notify-github-repo-owners" -> {
+                runPicocli(NotifyGithubRepoOwnersCommand::class.java, args)
+            }
+            args[0] == "github-exceptions" -> {
+                runPicocli(GithubExceptionsCommand::class.java, args)
+            }
             else -> {
                 System.err.println("ERROR: Unknown command: '${args[0]}'")
 
@@ -452,6 +460,8 @@ class SecmanCli {
                 github-import-runs     Show GitHub import runs (status, trigger, counts, errors)
                 list-github-repos      List imported GitHub repositories with alert counts per severity
                 alert-github-repo-owners  Alert repo owners whose high/critical vuln count has not decreased (ADMIN)
+                notify-github-repo-owners Mail repo owners (digest, non-decrease, new-critical) plus the oversight mail (ADMIN/SECCHAMPION)
+                github-exceptions      Manage GitHub repository alert exceptions (add, list, remove)
                 manage-github-owner-mappings  Manage GitHub owner (org/user login) to default email mappings
                 github-owner-discovery Resolve who owns GitHub repositories (ADMIN/VULN, --dry-run to preview)
                 github-repo-contacts   Review the candidate owners of a repository (list, confirm, reject)
@@ -1001,6 +1011,7 @@ class SecmanCli {
                 Options:
                   --days <number>          Comparison window in days (default: 30)
                   --dry-run                Preview planned alerts without sending emails
+                  --allowed-domains <a,b>  Only mail addresses in these exact domains (subdomains not implied)
                   --verbose, -v            Detailed logging (show per-recipient status)
                   --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
                   --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
@@ -1026,6 +1037,60 @@ class SecmanCli {
                   secman alert-github-repo-owners --dry-run
                   secman alert-github-repo-owners
                   secman alert-github-repo-owners --days 60 --verbose
+            """.trimIndent(),
+
+            "notify-github-repo-owners" to """
+                secman notify-github-repo-owners - Mail GitHub repository owners about Dependabot alerts
+
+                Usage: secman notify-github-repo-owners --policy digest|non-decrease|new-critical [options]
+
+                Options:
+                  --policy <name>          digest (open alerts), non-decrease (30-day rule) or new-critical
+                  --dry-run                Preview the owner and oversight mails; nothing is written or sent
+                  --allowed-domains <a,b>  Only mail addresses in these exact domains (subdomains not implied);
+                                           an empty value allows nothing; also limited by the server ceiling
+                  --min-severity <level>   Digest only: critical, high (default) or medium; low is never notified
+                  --retry-failed           Resend the failed mails of the current period (at most 5 attempts)
+                  --repo <owner/name>      Only this repository (--instance when the name is on several)
+                  --force                  non-decrease only: ignore the trend and the missing history
+                  --format table|json      Output format (default table)
+                  --verbose, -v            Show every mail and stack traces
+                  --username, --password, --backend-url   As for the other GitHub commands
+
+                Description:
+                  There is no schedule: nothing is mailed unless this command (or the MCP tool or the UI
+                  button) runs. Repositories that are archived, removed, excepted or whose alerts could not
+                  be read are skipped. The same run mails every enabled ADMIN and SECCHAMPION an oversight
+                  message: unowned repositories, rejected domains, invalid owner property, alerts not
+                  improving for 60 days and repositories whose alerts cannot be read. An identical second
+                  send in the same ISO week (NEW_CRITICAL: per send) mails nobody again.
+
+                Exit codes:
+                  0  sent (or dry run) without failures
+                  1  failure, some mails failed, or no ADMIN/SECCHAMPION address can receive the oversight mail
+                  2  usage error
+
+                Examples:
+                  secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example
+                  secman notify-github-repo-owners --policy new-critical --allowed-domains corp.example
+                  secman notify-github-repo-owners --policy digest --retry-failed
+            """.trimIndent(),
+
+            "github-exceptions" to """
+                secman github-exceptions - Manage GitHub repository alert exceptions
+
+                Usage: secman github-exceptions <add|list|remove> [options]
+
+                  add --repo <owner/name> --reason <text> [--until <ISO-8601>] [--instance <host>]
+                  list
+                  remove --id <n>
+
+                A repository with an active exception receives no digest, non-decrease or new-critical mail.
+
+                Examples:
+                  secman github-exceptions add --repo acme/legacy --reason "retired in Q2" --until 2027-06-30T00:00:00Z
+                  secman github-exceptions list
+                  secman github-exceptions remove --id 3
             """.trimIndent(),
 
             "eol-sync" to """

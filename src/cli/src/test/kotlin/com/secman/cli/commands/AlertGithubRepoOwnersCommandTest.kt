@@ -77,4 +77,26 @@ class AlertGithubRepoOwnersCommandTest {
         assertEquals(30, bodySlot.captured["thresholdDays"])
         assertEquals(true, bodySlot.captured["dryRun"])
     }
+
+    @Test
+    fun `allowed domains are sent only when the flag is given`() {
+        val cliHttpClient = mockk<CliHttpClient>()
+        every { cliHttpClient.authenticate("admin", "secret", "https://secman.example.test") } returns "token"
+        val bodySlot = slot<Map<String, Any?>>()
+        every { cliHttpClient.postMap(any(), capture(bodySlot), "token") } returns dryRunResult()
+        /** A signed-in dry-run command wired to the mocked client. */
+        fun command() = AlertGithubRepoOwnersCommand().apply {
+            this.cliHttpClient = cliHttpClient
+            this.username = "admin"
+            this.password = "secret"
+            this.backendUrl = "https://secman.example.test"
+            this.dryRun = true
+        }
+
+        command().run()
+        assertEquals(false, bodySlot.captured.containsKey("allowedDomains"))
+
+        command().apply { allowedDomains = listOf("corp.example", " ") }.run()
+        assertEquals(listOf("corp.example"), bodySlot.captured["allowedDomains"])
+    }
 }
