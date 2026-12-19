@@ -309,7 +309,7 @@ Exit codes: `0` success, `1` authentication or request failed, `2` invalid optio
 
 ### `alert-github-repo-owners` — 30-day non-decrease alerting
 
-Alerts GitHub repo owners whose open **high+critical** Dependabot alert count has **not decreased** over the last `--days` days (`POST /api/cli/github-repo-alerts/send`). The baseline is the newest import snapshot at least that old; a repo alerts when its current count is `> 0` and `>=` the baseline. One consolidated email per owner (`ownerEmail` on the repository — editable in the UI).
+Alerts GitHub repo owners whose open **high+critical** Dependabot alert count has **not decreased** over the last `--days` days (`POST /api/cli/github-repo-alerts/send`). The baseline is the newest import snapshot at least that old; a repo alerts when its current count is `> 0` and `>=` the baseline. One consolidated email per recipient (the repository's effective recipients: manual `ownerEmail`, confirmed contacts, owner custom property or inferred contacts; see `github-owner-discovery`).
 
 ```bash
 ./scripts/secman alert-github-repo-owners --dry-run
@@ -329,11 +329,53 @@ Alerts GitHub repo owners whose open **high+critical** Dependabot alert count ha
 | `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
 | `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN role required |
 
-The summary reports three special buckets: **excepted** repos (active `github_repo_alert_exception` — managed in the GitHub view), **unmapped** repos (non-decreasing but no `ownerEmail`), and **skipped** repos (no snapshot ≥ `--days` old yet — run the import regularly; suppressed by `--force`). Exit codes: `0` success/dry-run, `1` failure or partial failure, `2` usage error. Pure DB operation — no GitHub access needed. See `docs/GITHUB_REPOS.md`.
+The summary reports three special buckets: **excepted** repos (active `github_repo_alert_exception` — managed in the GitHub view), **unmapped** repos (non-decreasing but no effective recipient), and **skipped** repos (no snapshot ≥ `--days` old yet — run the import regularly; suppressed by `--force`). Exit codes: `0` success/dry-run, `1` failure or partial failure, `2` usage error. Pure DB operation — no GitHub access needed. See `docs/GITHUB_REPOS.md`.
+
+### `github-owner-discovery` — resolve who owns GitHub repositories
+
+Starts the owner discovery (`POST /api/github/owner-discovery/jobs`, ADMIN/VULN): for repositories that are new, were pushed since their last resolution or are older than the refresh window it reads the owner custom property, CODEOWNERS, repository admins, verified recent committers and owner mappings, stores the candidate owners and the effective recipients, and prints the totals and the first outcomes. Manual, confirmed and rejected contacts are never changed. Not run on a schedule by the CLI: with `SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED=true` the backend runs it after each import.
+
+```bash
+./scripts/secman github-owner-discovery --dry-run
+./scripts/secman github-owner-discovery --repo acme/payments --verbose
+./scripts/secman github-owner-discovery --limit 1000
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--dry-run` | false | resolve and report, write nothing |
+| `--repo <owner/name>` | all due | only this repository (`--instance` when the name exists on several instances) |
+| `--limit <1-1000>` | 200 | repositories per call; run again for the rest |
+| `--verbose`, `-v` | false | one line per repository instead of the first 25 |
+| `--backend-url`, `--username` / `--password` | as `import-github-repos` | ADMIN or VULN |
+
+Exit codes: `0` success or dry run, `1` failure, partial run (rate limit, unreadable repositories) or another discovery already running, `2` invalid option value.
+
+### `github-repo-contacts` — review the candidate owners of a repository
+
+Lists the candidates of `--repo owner/name` with status, confidence, source and (with `--verbose`) the evidence (`GET /api/github/repositories/{id}/contacts`); `confirm --contact ID` makes a candidate authoritative, `reject --contact ID` keeps it as a rejection that rediscovery never reverses (ADMIN/VULN/SECCHAMPION, audited).
+
+```bash
+./scripts/secman github-repo-contacts --repo acme/payments
+./scripts/secman github-repo-contacts --repo acme/payments confirm --contact 17
+./scripts/secman github-repo-contacts --repo acme/payments reject --contact 18
+```
+
+Exit codes: `0` success, `1` failure or contact not found.
+
+### `manage-github-identities` — GitHub login to e-mail links
+
+Manages `/api/github/identity-links` (ADMIN): `add --login jdoe --email jane.doe@corp.example [--instance github.com]`, `list [--search text]`, `remove --id N` and `import --file links.csv` (columns `instance,login,email` in any order; comma, semicolon or tab; at most 5000 rows, sent in chunks of 1000). An address outside `secman.github.owner-discovery.trusted-email-domains` is rejected. Other sources (GitHub sign-in, SCIM, signed commits) fill the same table automatically.
+
+```bash
+./scripts/secman manage-github-identities add --login jdoe --email jane.doe@corp.example
+./scripts/secman manage-github-identities import --file links.csv
+./scripts/secman manage-github-identities list --search corp.example
+```
 
 ### `manage-github-owner-mappings` — GitHub owner → default email mappings
 
-Maps a GitHub owner (org/user login) to a default notification email, so every repository under that owner picks up an `ownerEmail` without editing each repo individually. Creating or updating a mapping immediately backfills existing repos under that owner whose `ownerEmail` is currently blank; a manually-set or previously auto-filled value is never overwritten. See `docs/GITHUB_REPOS.md`.
+Maps a GitHub owner (org/user login) to a default notification email, as the organisation-wide candidate for every repository under that owner (the ORG_MAPPING source of the owner resolution). A mapping does **not** write `ownerEmail` any more and changes the recipients only at the next `github-owner-discovery`. See `docs/GITHUB_REPOS.md`.
 
 ```bash
 ./scripts/secman manage-github-owner-mappings add --owner acme-corp --email security@acme-corp.example.com

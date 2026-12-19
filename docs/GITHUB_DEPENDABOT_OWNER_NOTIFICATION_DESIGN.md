@@ -135,7 +135,7 @@ plain MariaDB unique key works). `REJECTED` survives rediscovery. `CONFIRMED` co
 
 | Column | Meaning |
 |---|---|
-| `github_instance`, `github_user_id` (unique pair), `github_login` | the id survives login renames |
+| `github_instance`, `github_login`, `source` (unique triple), `github_user_id?` | one row per login and source so the resolver can apply OAUTH > MANUAL > SCIM > SIGNED_COMMIT; the id is known for OAUTH and signed-commit links only and survives login renames there (implemented in V323; manual and SCIM entries carry a login only) |
 | `email` | verified corporate address |
 | `user_id` | FK → `users.id` when known |
 | `source` | `OAUTH`, `MANUAL`, `SCIM`, `SIGNED_COMMIT` |

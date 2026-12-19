@@ -118,6 +118,10 @@ Operator allowlist for the REST API host of a GitHub App configuration (A10). Th
 | `SECMAN_GITHUB_IMPORT_CRON` | `0 40 5 * * ?` | `secman.github.import.cron`: Quartz-style cron of the scheduled import (server time, daily 05:40) |
 | `SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE` | `500` | `secman.github.import.rate-limit-reserve`: stop reading an installation when GitHub reports fewer calls than this left; the run ends `PARTIAL` with `rate_limited` |
 | `SECMAN_GITHUB_IMPORT_LEASE_TTL` | `2h` | `secman.github.import.lease-ttl`: how long a crashed instance keeps the import lease before another may take it; the running import renews it |
+| `SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED` | `false` | `secman.github.owner-discovery.enabled`: run the owner discovery after every import (needs `owner_discovery_enabled` on the connection). On-demand runs (UI, CLI, MCP) work regardless |
+| `SECMAN_GITHUB_OWNER_PROPERTIES` | `owner-email,security-contact` | `secman.github.owner-discovery.custom-property-names`: organisation custom properties that hold the owner address(es), first valid one wins (optional: nothing breaks when they do not exist) |
+| `SECMAN_GITHUB_TRUSTED_EMAIL_DOMAINS` | *(empty = any)* | `secman.github.owner-discovery.trusted-email-domains`: identity e-mails (GitHub sign-in, SCIM, signed commits, manual and CSV) must be in these exact domains; other addresses are ignored (manual entries rejected) |
+| *(application.yml only)* | | `secman.github.owner-discovery.commit-lookback-days` (180), `max-commit-pages` (3, 100 commits each), `bot-logins` (`dependabot,renovate,github-actions`), `refresh-days` (7), `retention-days` (180: suggestions not seen that long are deleted), `max-codeowners-bytes` (131072). The API budget guard is `secman.github.import.rate-limit-reserve` |
 
 The host check applies to **every** enabled connection (several GitHub instances can be imported side by side); each connection's host must be on the list.
 
