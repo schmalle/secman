@@ -11,8 +11,9 @@ Concepts: a **connection** is one GitHub App on one **instance** (the web host: 
 ```
 Admin → GitHub App (UI)  ──▶ github_app_config  (one row per connection, several enabled;
                                     │              private key + webhook secret encrypted at rest)
-CLI import-github-repos ─┐          ▼
-MCP import_github_repos ─┼─▶ POST /api/github/import ──▶ for each enabled connection, each installation:
+Scheduler (opt-in) ──────┐          ▼
+CLI import-github-repos ─┤   GithubImportCoordinator ── lease (github_import_lease) + run row (github_import_run)
+MCP import_github_repos ─┼─▶ POST /api/github/import[/jobs] ──▶ for each enabled connection, each installation:
 UI  "Import now"        ─┘          │                       ├─ GET /app/installations         (App JWT)
                                     │                       ├─ GET /installation/repositories (installation token,
                                     │                       │                                   cached per connection+installation)
@@ -49,7 +50,7 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 
 **Client ID / Client secret are not needed.** The App's settings page also shows a Client ID and a "Client secrets" section — those are a separate credential pair for the *user-to-server* OAuth flow (signing users in through the App; see [GitHub's docs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/identifying-and-authorizing-users-for-github-apps)) and are unrelated to this integration, which only [authenticates as the App itself](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app) (App ID + private key → signed JWT → installation access token). The client secret is a plain opaque bearer string, not a cryptographic key — do not paste it into the private key field.
 
-## Data model (V238, V239, V241, V321)
+## Data model (V238, V239, V241, V321, V322)
 
 | Table | Purpose | Key fields |
 |---|---|---|
@@ -58,6 +59,8 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 | `github_repo_finding_snapshot` | Per-import count history | FK → repo (cascade), `snapshot_at`, `critical_count`, `high_count`, V321: `medium_count`, `low_count` |
 | `github_repo_alert_exception` | Alerting exceptions | FK → repo (cascade), `reason`, `expiration_date?` (null = permanent), `created_by`, `created_at` |
 | `github_repo_dependabot_alert` (V239) | Current open per-alert detail | FK → repo (cascade), unique `(repo, alert_number)` (V243), `package_name`, `ecosystem`, `manifest_path?`, `severity`, `ghsa_id?`, `cve_id?`, `summary?`, `vulnerable_version_range?`, `first_patched_version?`, `html_url?`, `alert_created_at?`, `alert_updated_at?`, V321: `first_seen_at` (when secman first saw it open; survives re-imports) |
+| `github_import_run` (V322) | One row per import execution | `trigger_type` (`SCHEDULER`/`UI`/`CLI`/`MCP`), `actor`, `started_at`, `finished_at`, `status` (`RUNNING`/`SUCCESS`/`PARTIAL`/`FAILURE`), `repos_seen`, `repos_ok`, `repos_failed`, `repos_removed`, `alerts_open`, `rate_limited`, `errors` (JSON array, at most 200 one-line sanitised entries, never a response body) |
+| `github_import_lease` (V322) | The cross-instance import lock | one seeded row `name = 'github-import'`: `holder` (`proc-<id>/run-<runId>`), `run_id`, `locked_until` |
 | `github_owner_email_mapping` (V240) | Default owner → email | `owner` (unique), `email`, `created_by`, `created_at`, `updated_at` |
 
 - `last_import_at` — stamped on every **OK** read of the repo.
@@ -101,9 +104,10 @@ The mapping table above is otherwise entirely manual. `GithubOwnerEmailDiscovery
 
 ## UI
 
-- **Vulnerability Management → GitHub** (`/github-repos`), visible to ADMIN, VULN, SECCHAMPION, with two tabs:
-  - **Repositories**: repository (link), instance, owner, **critical**, **high**, **medium**, **low**, status badge (OK / Disabled / No access / Error / Unknown; tooltip = stored error), last import, last high/critical finding, owner email (inline edit — ADMIN/VULN), exception badge. Filters: search, instance, status, minimum severity, "unowned only". Toolbar: **Import now** (ADMIN/VULN). Per-row: create/remove an alert exception (reason + optional expiry) — ADMIN/VULN; expand (chevron) to show that repo's open Dependabot alerts — severity, package/ecosystem, CVE/GHSA advisory link, vulnerable range, patched version, last updated.
+- **Vulnerability Management → GitHub** (`/github-repos`), visible to ADMIN, VULN, SECCHAMPION, with three tabs:
+  - **Repositories**: repository (link), instance, owner, **critical**, **high**, **medium**, **low**, status badge (OK / Disabled / No access / Error / Unknown; tooltip = stored error), last import, last high/critical finding, owner email (inline edit — ADMIN/VULN), exception badge. Filters: search, instance, status, minimum severity, "unowned only". Toolbar: **Import now** (ADMIN/VULN): starts a background run, follows it until it ends and reports the outcome; when another import already holds the lease it waits for that run instead of failing. Per-row: create/remove an alert exception (reason + optional expiry) — ADMIN/VULN; expand (chevron) to show that repo's open Dependabot alerts — severity, package/ecosystem, CVE/GHSA advisory link, vulnerable range, patched version, last updated.
   - **Owner email mappings**: owner, default email (inline edit — ADMIN/VULN), repo count, created by, updated. Add-row form + CSV upload (ADMIN/VULN).
+  - **Import runs**: the history of every import (scheduler, UI, CLI, MCP): run id, status (Running / Success / Partial / Failed, plus a *rate limited* badge), trigger and actor, start, duration, repositories seen, failed, removed, open alerts, and the expandable error list. While a run is running the list refreshes every few seconds.
 - **Admin → GitHub App** (`/admin/github-config`), ADMIN only: connection list (name, instance, App ID, scope, **enabled switch**), create/edit (display name, App ID, private key, API base URL with instance preview, allowed organizations, installation/organization pin, webhook secret, owner discovery flag — secret fields show a mask and send a value only when a new one is typed), delete, and **Test** (installations with granted / missing / optional-missing permissions).
 
 ## REST API
@@ -120,14 +124,16 @@ The mapping table above is otherwise entirely manual. `GithubOwnerEmailDiscovery
 | `/api/github/summary` | GET | ADMIN, VULN, SECCHAMPION | Totals per instance and severity, unowned and not-OK repository counts |
 | `/api/github/repositories/{id}/alerts` | GET | ADMIN, VULN, SECCHAMPION | A repository's current open Dependabot alerts (`?severity=critical\|high\|medium\|low`, `firstSeenAt` per alert) |
 | `/api/github/repositories/{id}/owner-email` | PUT | ADMIN, VULN | Set/clear the alert recipient (`{"ownerEmail": "x@y.z"}`, blank/null clears) |
-| `/api/github/import` | POST | ADMIN, VULN | Run the GitHub App import |
+| `/api/github/import` | POST | ADMIN, VULN | Run the import synchronously (kept for older CLIs); goes through the lease, **409** `{error, runningRunId}` while another import runs. Response shape unchanged |
+| `/api/github/import/jobs` | POST | ADMIN, VULN | Start the import in the background: **202** `{runId, status}`; **409** `{error, runningRunId}` while the lease is held; **400** without an enabled connection. `?source=cli` records the run as started by the CLI |
+| `/api/github/import/runs`, `/api/github/import/runs/{id}` | GET | ADMIN, VULN, SECCHAMPION | Run history, newest first, paged (`page`, `size` max 100; envelope `{content, totalElements, totalPages, size, number}`); one run (404 when unknown) |
 | `/api/github/repo-alert-exceptions[/{id}]` | GET / POST / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Alerting exceptions |
 | `/api/github/owner-email-mappings[/{id}]` | GET / POST / PUT / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Owner → default email mappings; create/update backfills blank repo `ownerEmail`s for that owner |
 | `/api/github/owner-email-mappings/upload-csv` | POST (multipart) | ADMIN, VULN | Bulk-create mappings from a CSV of `owner,email` rows |
 | `/api/github/owner-email-mappings/discover` | POST | ADMIN, VULN | Auto-discover owner emails via the GitHub API (`{"dryRun": bool}`) |
 | `/api/cli/github-repo-alerts/send` | POST | ADMIN | Run the 30-day alert (`{"dryRun": bool, "thresholdDays": int, "force": bool, "onlyEmail": string?}`) |
 
-Import response: `{reposDiscovered, reposNew, reposUpdated, totalCritical, totalHigh, totalMedium, totalLow, reposRemoved, reposWithAlertsDisabled[], errors[], importedAt, connections: [{connectionId, displayName, instanceHost, installations, reposDiscovered, errors}]}`. The import is synchronous and runs over **all enabled connections**; a failing connection or installation is reported in `errors` and does not stop the others. Repos with Dependabot alerts disabled/inaccessible keep their previous counts and are listed — they do not fail the run.
+Import response (synchronous endpoint): `{reposDiscovered, reposNew, reposUpdated, totalCritical, totalHigh, totalMedium, totalLow, reposRemoved, reposWithAlertsDisabled[], errors[], importedAt, connections: [{connectionId, displayName, instanceHost, installations, reposDiscovered, errors}], rateLimited, reposOk, reposFailed}` (the last three are additive). The import runs over **all enabled connections**; a failing connection or installation is reported in `errors` and does not stop the others. Repos with Dependabot alerts disabled/inaccessible keep their previous counts and are listed — they do not fail the run.
 
 Alert response: `{status: SUCCESS|DRY_RUN|PARTIAL_FAILURE|FAILURE, thresholdDays, reposEvaluated, reposAlerted, reposExcepted[], reposSkippedInsufficientHistory[], unmappedRepos[], emailsSent, emailsFailed, recipients[], failedRecipients[], alertedRepos[]}`.
 
@@ -138,8 +144,14 @@ Discovery response: `{status: SUCCESS|DRY_RUN|PARTIAL_FAILURE|FAILURE, ownersEva
 See `docs/CLI.md` for the full option tables.
 
 ```bash
-# Import repos + alert counts (backend does the GitHub calls):
+# Import repos + alert counts (backend does the GitHub calls; waits for the run, exit 1 for PARTIAL/FAILURE):
 ./scripts/secman import-github-repos
+./scripts/secman import-github-repos --no-wait          # only start it, print the run id
+./scripts/secman import-github-repos --timeout 2h
+
+# Import history:
+./scripts/secman github-import-runs
+./scripts/secman github-import-runs --id 42 --verbose
 
 # List what was imported (all instances, all severities):
 ./scripts/secman list-github-repos
@@ -178,7 +190,8 @@ Both authenticate with `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` against `SECMAN
 
 See `docs/MCP.md`. All require **User Delegation** (`X-MCP-User-Email`).
 
-- `import_github_repos` — no arguments. Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ`. Errors: `NO_GITHUB_CONFIG` when no enabled connection exists.
+- `import_github_repos` — `{wait?: boolean, timeoutSeconds?: number}` (default no wait; timeout 1-900 s, default 300). **Asynchronous**: starts a background run and returns it (`{runId, run, timedOut, message}`); with `wait: true` it polls until the run ends or the timeout passes (`timedOut: true` and the run still `RUNNING`; read it later with `get_github_import_run`). Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ` **or** `INTEGRATIONS_WRITE` (either is accepted for one release; `INTEGRATIONS_WRITE` becomes the only one afterwards). Errors: `NO_GITHUB_CONFIG` when no enabled connection exists, `IMPORT_RUNNING` (with `details.runningRunId`) while another import holds the lease.
+- **Import runs** (delegated user ADMIN, VULN or SECCHAMPION; API key `VULNERABILITIES_READ`): `get_github_import_run {runId?}` (the latest run when omitted), `list_github_import_runs {page?, size?}` (newest first, size max 100).
 - **Connections** (delegated user must be ADMIN, like the REST controller): `list_github_connections`, `get_github_connection {id}`, `test_github_connection {id}` (API key `INTEGRATIONS_READ`); `update_github_connection {id, displayName?, apiBaseUrl?, allowedOrganizations?, installationId?, organization?, ownerDiscoveryEnabled?}`, `delete_github_connection {id, confirm: true}`, `set_github_connection_enabled {id, enabled}` (API key `INTEGRATIONS_WRITE`). **Secrets stay out of MCP by decision**: no tool creates a connection or accepts a private key or webhook secret (a key sent through an AI client would pass through its context and logs); `update_github_connection` rejects `privateKey*`, `webhookSecret` and any unknown argument, and no tool returns a key or secret (`privateKeyConfigured` / `webhookSecretConfigured` booleans only). Creating a connection and rotating secrets is UI/REST only.
 - **Repositories** (delegated user ADMIN, VULN or SECCHAMPION; API key `VULNERABILITIES_READ`): `list_github_repositories {instance?, status?, unowned?, minSeverity?, q?, includeRemoved?, page?, size?}`, `get_github_repository {id}`, `list_github_repo_alerts {repositoryId, severity?}`, `get_github_summary`.
 - `send_github_repo_alerts` — `{dryRun?: boolean, thresholdDays?: number, force?: boolean, onlyEmail?: string}` (defaults false / 30 / false / all owners). Delegated user must be ADMIN; API key needs `NOTIFICATIONS_SEND`.
@@ -223,25 +236,47 @@ A repo that is skipped keeps its previous counts and snapshots, so the 30-day ba
 | `ERROR` | the last read failed (HTTP status in `lastImportError`) | rerun; check GitHub status |
 | `UNKNOWN` | never read | run the import |
 
-## Scheduling
+## Scheduling, lease and runs
 
-Run the import daily (cron-safe, idempotent upsert) and the alert e.g. weekly:
+**Scheduler (opt-in).** `GithubDependabotImportScheduler` imports all enabled connections on `secman.github.import.cron` (default `0 40 5 * * ?`, daily 05:40 server time). It does nothing unless `secman.github.import.enabled=true` (env `SECMAN_GITHUB_IMPORT_ENABLED`), never throws out of the scheduled method and logs the outcome. With several backend instances every one fires; the lease lets exactly one run and the others log "skipped". Without an enabled connection it skips quietly and records nothing.
+
+**Lease.** `github_import_lease` has one row. A run takes it with a single conditional `UPDATE ... WHERE name='github-import' AND (locked_until IS NULL OR locked_until < now)`, so two instances (or a scheduled and a manual trigger) cannot both win. The holder renews it after every repository and installation (throttled to once a minute) and releases it in a `finally`. If the process dies, the lease expires after `secman.github.import.lease-ttl` (default `2h`); the next run then marks the orphaned `RUNNING` row `FAILURE` ("abandoned"). If a holder finds its lease gone while running, it stops and the run ends with an error.
+
+**Runs.** Every trigger (scheduler, UI, CLI, MCP, the synchronous endpoint) writes a `github_import_run` row: `RUNNING` while it works, then `SUCCESS` (nothing failed), `PARTIAL` (some repository failed, some error was reported, or the rate-limit reserve stopped an installation) or `FAILURE` (an exception, or errors and nothing discovered). A trigger that finds the lease held writes no row and gets 409 with the running run id. The run row is written in short repository calls; no GitHub call happens inside a database transaction.
+
+**Rate-limit reserve.** After each repository the importer reads the `x-ratelimit-remaining` of the latest answer (the installation token's budget; reset per installation). Below `secman.github.import.rate-limit-reserve` (default `500`) it stops that installation, lists the repositories not processed in `errors`, sets `rate_limited` and the run ends `PARTIAL`; other installations continue with their own budget. Such an installation is never used to mark repositories removed. ETag / `If-None-Match` on the repository listing is **deferred**: the listing is a small share of the calls compared with one alert stream per organisation.
+
+**Hook for later phases.** After a `SUCCESS` or `PARTIAL` run the coordinator calls `GithubPostImportHook.afterImport(run)` (default: a no-op bean). A failing hook is logged and never changes the run's status.
+
+**Cron fallback.** Without the in-backend scheduler the CLI still works from cron (it waits for the run; exit 1 for PARTIAL/FAILURE):
 
 ```cron
 15 6 * * *  pass-cli run --env-file secman.env -- /path/to/scripts/secman import-github-repos
 30 7 * * 1  pass-cli run --env-file secman.env -- /path/to/scripts/secman alert-github-repo-owners
 ```
 
-Future work: an in-backend scheduler (following `scheduler/AwsAccountRiskAssessmentReminderScheduler.kt`) could replace the cron entries.
-Multi-tenant connections and all-severity counts are implemented (this document); the scheduler and owner discovery without metadata are planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (designs: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)).
+Do not run both the scheduler and a cron entry for the same time: the second one only gets 409 and exits 1.
+
+**Runbook.**
+
+| Symptom | Check |
+|---|---|
+| Run `PARTIAL`, `rate_limited` | another consumer shares the App's API budget; move the cron or lower `rate-limit-reserve`; the next run continues from scratch (the import is idempotent) |
+| `409 {runningRunId}` | an import is running; `github-import-runs --id <run>`; if it is a run that never ends, the lease frees itself after the TTL |
+| Run stuck `RUNNING` after a restart | the next run marks it `FAILURE` when it takes over the lease; before that, wait for the TTL |
+| Nothing at 05:40 | `SECMAN_GITHUB_IMPORT_ENABLED` is not `true`, no connection is enabled (log "skipped"), or another instance holds the lease |
+| Run `FAILURE`, no repositories | read the run's `errors`: host not allowed, App credentials rejected, or no installation matches the connection's filters |
+
+Multi-tenant connections and all-severity counts are implemented (this document); owner discovery without metadata is planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (designs: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)).
 
 ## Files
 
-- Entities: `src/backendng/.../domain/GithubAppConfig.kt` (`apiBaseUrl`, `effectiveApiBaseUrl()`, masking), `GithubRepository.kt` (+ `AlertsStatus`), `GithubRepoFindingSnapshot.kt`, `GithubRepoAlertException.kt`, `GithubRepoDependabotAlert.kt`, `GithubOwnerEmailMapping.kt` (+ Flyway `V238__github_repos.sql`, `V239__github_repo_dependabot_alerts.sql`, `V240__github_owner_email_mapping.sql`, `V241__github_app_config_api_base_url.sql`, `V321__github_multi_connection.sql`)
-- Services: `GithubAppClientService.kt` (App JWT via `util/PemUtils.kt`, installation enumeration and tokens per connection+installation, repo/alert queries, organisation alert stream, `fetchPublicEmail`, per-config `apiBaseUrl`), `GithubApiSafety.kt` (response classifier, link/name safety, `GithubInstances`, `GithubPermissions`, API host policy), `GithubConnectionService.kt` (connection rules shared by REST and MCP), `GithubRepoImportService.kt`, `GithubRepositoryQueryService.kt` (filters, paging, summary shared by REST and MCP), `GithubRepoAlertService.kt`, `GithubOwnerEmailMappingService.kt`, `GithubOwnerEmailDiscoveryService.kt`, `CSVGithubOwnerEmailMappingParser.kt`
-- Controllers: `GithubConfigController.kt`, `GithubRepositoryController.kt` (also owns `/owner-email-mappings`, incl. `/discover`), `CliController.kt` (`/github-repo-alerts/send`)
-- MCP: `mcp/tools/ImportGithubReposTool.kt`, `SendGithubRepoAlertsTool.kt`, `ListGithubOwnerEmailMappingsTool.kt`, `CreateGithubOwnerEmailMappingTool.kt`, `DeleteGithubOwnerEmailMappingTool.kt`, `DiscoverGithubOwnerEmailMappingsTool.kt`, `GithubConnectionTools.kt` (six connection tools), `GithubRepositoryTools.kt` (four repository tools) (auto-registered as `@Singleton` `McpTool` beans; permissions in `McpToolPermissions.kt`)
+- Entities: `src/backendng/.../domain/GithubAppConfig.kt` (`apiBaseUrl`, `effectiveApiBaseUrl()`, masking), `GithubRepository.kt` (+ `AlertsStatus`), `GithubRepoFindingSnapshot.kt`, `GithubRepoAlertException.kt`, `GithubRepoDependabotAlert.kt`, `GithubOwnerEmailMapping.kt` (+ Flyway `V238__github_repos.sql`, `V239__github_repo_dependabot_alerts.sql`, `V240__github_owner_email_mapping.sql`, `V241__github_app_config_api_base_url.sql`, `V321__github_multi_connection.sql`, `V322__github_import_runs.sql`), `GithubImportRun.kt`, `GithubImportLease.kt`
+- Services: `GithubAppClientService.kt` (App JWT via `util/PemUtils.kt`, installation enumeration and tokens per connection+installation, repo/alert queries, organisation alert stream, `fetchPublicEmail`, per-config `apiBaseUrl`), `GithubApiSafety.kt` (response classifier, link/name safety, `GithubInstances`, `GithubPermissions`, API host policy), `GithubConnectionService.kt` (connection rules shared by REST and MCP), `GithubRepoImportService.kt`, `GithubImportCoordinator.kt` (lease, run row, status), `GithubImportLeaseService.kt`, `GithubImportProgress.kt`, `GithubPostImportHook.kt`, `GithubRepositoryQueryService.kt` (filters, paging, summary shared by REST and MCP), `GithubRepoAlertService.kt`, `GithubOwnerEmailMappingService.kt`, `GithubOwnerEmailDiscoveryService.kt`, `CSVGithubOwnerEmailMappingParser.kt`
+- Scheduler: `scheduler/GithubDependabotImportScheduler.kt`
+- Controllers: `GithubConfigController.kt`, `GithubImportController.kt` (import triggers and run history), `GithubRepositoryController.kt` (also owns `/owner-email-mappings`, incl. `/discover`), `CliController.kt` (`/github-repo-alerts/send`)
+- MCP: `mcp/tools/ImportGithubReposTool.kt`, `SendGithubRepoAlertsTool.kt`, `ListGithubOwnerEmailMappingsTool.kt`, `CreateGithubOwnerEmailMappingTool.kt`, `DeleteGithubOwnerEmailMappingTool.kt`, `DiscoverGithubOwnerEmailMappingsTool.kt`, `GithubConnectionTools.kt` (six connection tools), `GithubRepositoryTools.kt` (four repository tools), `GithubImportRunTools.kt` (`get_github_import_run`, `list_github_import_runs`) (auto-registered as `@Singleton` `McpTool` beans; permissions in `McpToolPermissions.kt`)
 - CLI: `src/cli/.../commands/ImportGithubReposCommand.kt`, `AlertGithubRepoOwnersCommand.kt`, `ManageGithubOwnerMappingsCommand.kt` + `AddGithubOwnerMappingCommand.kt`, `ListGithubOwnerMappingsCommand.kt`, `RemoveGithubOwnerMappingCommand.kt`, `ImportGithubOwnerMappingsCommand.kt`, `DiscoverGithubOwnerMappingsCommand.kt`
-- UI: `pages/github-repos.astro` + `components/GithubRepoTabs.tsx` (tab shell), `GithubRepoManagement.tsx`, `GithubOwnerEmailMappings.tsx`, `pages/admin/github-config.astro` + `components/GithubConfigManagement.tsx`, `services/githubReposService.ts`, pure logic with `node:test` coverage in `utils/githubConnections.ts` and `utils/githubRepos.ts`
-- Tests: `GithubRepoImportServiceTest`, `GithubMultiTenantClientTest`, `GithubAppClientServiceTest`, `GithubInstancesTest`, `GithubContractVectorsTest` (runs `docs/contracts/github-owner-resolution-v1.json`: classification, link and name cases), `GithubMcpToolsTest`, `GithubConfigControllerIntegrationTest`, `GithubRepositoryControllerIntegrationTest`, CLI `ListGithubReposCommandTest`
+- UI: `pages/github-repos.astro` + `components/GithubRepoTabs.tsx` (tab shell), `GithubRepoManagement.tsx`, `GithubOwnerEmailMappings.tsx`, `GithubImportRuns.tsx`, `pages/admin/github-config.astro` + `components/GithubConfigManagement.tsx`, `services/githubReposService.ts`, pure logic with `node:test` coverage in `utils/githubConnections.ts`, `utils/githubRepos.ts` and `utils/githubImportRuns.ts`
+- Tests: `GithubRepoImportServiceTest`, `GithubImportCoordinatorTest`, `GithubImportLeaseServiceTest`, `GithubImportLeaseIntegrationTest` (two threads, one lease; needs MariaDB), `GithubDependabotImportSchedulerTest`, `GithubImportControllerTest`, `GithubImportMcpToolsTest`, `GithubMultiTenantClientTest`, `GithubAppClientServiceTest`, `GithubInstancesTest`, `GithubContractVectorsTest` (runs `docs/contracts/github-owner-resolution-v1.json`: classification, link and name cases), `GithubMcpToolsTest`, `GithubConfigControllerIntegrationTest`, `GithubRepositoryControllerIntegrationTest`, CLI `ListGithubReposCommandTest`, `ImportGithubReposCommandTest`, `GithubImportRunsCommandTest`
 - E2E: Phase 8d in `scripts/test/test-e2e-vuln-exception-full.sh`

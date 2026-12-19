@@ -80,7 +80,7 @@ it required. The App reads it with Metadata: read; no extra permission.
 
 ## 3. Data model (SecMan)
 
-New migrations start at V321. Every new entity uses `@GeneratedValue(strategy = GenerationType.IDENTITY)`.
+New migrations start at V321. Apply order: V321 connections, V322 import runs and lease, V323 contacts and identity links, V324 outbox, V325 webhook deliveries. Every new entity uses `@GeneratedValue(strategy = GenerationType.IDENTITY)`.
 
 ### 3.1 `github_app_config` (connection), extended in V321
 
@@ -115,7 +115,7 @@ New migrations start at V321. Every new entity uses `@GeneratedValue(strategy = 
 ### 3.4 `github_repo_dependabot_alert`: unique `(github_repository_id, alert_number)`, add `first_seen_at`;
 upsert open alerts, delete closed ones, touch nothing on a non-OK read.
 
-### 3.5 `github_repo_contact` (V322)
+### 3.5 `github_repo_contact` (V323)
 
 | Column | Meaning |
 |---|---|
@@ -131,7 +131,7 @@ upsert open alerts, delete closed ones, touch nothing on a non-OK read.
 Unique `(github_repository_id, source, email, github_login)` (empty strings instead of NULL so a
 plain MariaDB unique key works). `REJECTED` survives rediscovery. `CONFIRMED` counts as `AUTHORITATIVE`.
 
-### 3.6 `github_identity_link` (V322)
+### 3.6 `github_identity_link` (V323)
 
 | Column | Meaning |
 |---|---|
@@ -143,7 +143,7 @@ plain MariaDB unique key works). `REJECTED` survives rediscovery. `CONFIRMED` co
 
 Only verified sources exist (decision 3). Unverified commit or profile emails are never stored.
 
-### 3.7 `github_import_run`, `github_import_lease` (V323)
+### 3.7 `github_import_run`, `github_import_lease` (V322)
 
 `github_import_run`: `trigger` (`SCHEDULER`/`WEBHOOK`/`UI`/`CLI`/`MCP`/`COLLECTOR`), `actor`, times,
 `status` (`RUNNING`/`SUCCESS`/`PARTIAL`/`FAILURE`), `repos_seen`, `repos_ok`, `repos_failed`,
@@ -162,7 +162,7 @@ Renew during the run, release in `finally`; TTL 2 h frees a crashed pod's lease.
 Reserve with `INSERT IGNORE`, commit, send outside the transaction, mark: the pattern of
 `OwnerMailDeliveryService`.
 
-### 3.9 `github_webhook_delivery` (Phase 5)
+### 3.9 `github_webhook_delivery` (V325, Phase 5)
 
 `delivery_id` (unique), `connection_id`, `event`, `action`, `received_at`, `status`
 (`QUEUED`/`DONE`/`IGNORED`/`FAILED`), `repo_github_id`. Rows older than 7 days are deleted.
@@ -540,7 +540,7 @@ run with trigger `COLLECTOR`.
 | Vectors | `GithubOwnerResolutionVectorsTest` runs every case in `github-owner-resolution-v1.json`; secman_source runs the same file |
 | Unit | classifier (§4.2 table as parameterized test), link pinning, name validation, CODEOWNERS parser, signed-commit filter, scoring, recipient selection, domain filter, event keys, template escaping, template parity with secman_source |
 | Service | OK/DISABLED/RATE_LIMITED mixes; removal only after complete listing; `first_seen_at` kept; NEW_CRITICAL window; dry run equals send; oversight recipients = enabled ADMIN/SECCHAMPION |
-| Integration (disposable MariaDB) | V321–V324; lease with two threads; outbox `INSERT IGNORE`; paged queries |
+| Integration (disposable MariaDB) | V321–V325; lease with two threads; outbox `INSERT IGNORE`; paged queries |
 | Controller / MCP | RBAC matrix for R1–R32 and every tool in §7.2; masked secrets; 409 on held lease |
 | CLI | `:cli:test` for all commands and exit codes |
 | Frontend | pure logic in `.ts` with `node:test` |

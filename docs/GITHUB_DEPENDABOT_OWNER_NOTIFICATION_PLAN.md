@@ -174,7 +174,7 @@ own documentation (§7), tests (§8), example scripts (§9) and MCP tools for an
   rate-limit reserve; ETags on listings; incremental owner discovery after import.
 - CLI `import-github-repos --wait`; MCP `import_github_repos` returns the run,
   `get_github_import_run`, `list_github_import_runs`.
-- Migration V323. **Acceptance**: two backend instances produce one run per day; a manual
+- Migration V322 (runs and lease; contacts follow in V323). **Acceptance**: two backend instances produce one run per day; a manual
   trigger during a run returns 409 with the running id.
 
 ### Phase 3a: shared specification and test vectors (secman, copied to secman_source)
@@ -196,7 +196,7 @@ Before any owner code is written:
 
 ### Phase 3b: owner resolution (secman)
 
-- Tables `github_repo_contact`, `github_identity_link` (V322).
+- Tables `github_repo_contact`, `github_identity_link` (V323).
 - Custom property path **first** (decision 1): if a configured property holds a valid address,
   it is the only recipient source for that repo; the inference chain still runs for display.
   If the property is absent, empty or invalid, the inference chain decides.
@@ -283,7 +283,7 @@ Full logic without SecMan (decision 7). See the secman_source design.
 |---|---|---|
 | secman | unit/service tests (`*Github*Test`) | classifier, link pinning, CODEOWNERS parser, commit verification filter, ranking, recipients, outbox keys, templates |
 | secman | `GithubOwnerResolutionVectorsTest` | runs every case of `github-owner-resolution-v1.json` |
-| secman | integration tests (disposable MariaDB) | migrations V321–V324, lease, outbox dedupe, paging |
+| secman | integration tests (disposable MariaDB) | migrations V321–V325, lease, outbox dedupe, paging |
 | secman | controller + MCP tests | RBAC matrix per endpoint and per tool (LISTING, CALLING, guard) |
 | secman | `scripts/test/github-api-stub.py` | stdlib stub of the GitHub REST API: installations, repos, org/repo alerts, properties, CODEOWNERS, collaborators, teams, commits, SCIM; scenario switches for rate limit, disabled, foreign `Link` host |
 | secman | `scripts/test/test-e2e-github-dependabot.sh` | through `run-isolated-e2e.sh`: connection to the stub, import job, owner discovery, preview, send to `smtp-sink.py`, assertions on received mails, oversight mail to ADMIN/SECCHAMPION, `--allowed-domains`, cleanup |

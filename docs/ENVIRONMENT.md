@@ -114,6 +114,11 @@ Operator allowlist for the REST API host of a GitHub App configuration (A10). Th
 | `SECMAN_GITHUB_PRIVATE_API_HOSTS` | *(empty)* | subset of the allowlist that may resolve to private or loopback addresses (GHES on an internal network); link-local (cloud metadata), unspecified and multicast addresses stay refused |
 | `SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS` | `7` | `secman.github.import.status-refresh-days`: with the Administration permission the importer checks whether Dependabot alerts are on for repos missing from an organisation alert stream, at most this often per repo |
 
+| `SECMAN_GITHUB_IMPORT_ENABLED` | `false` | `secman.github.import.enabled`: turns on the scheduled import of all enabled connections. Manual triggers (UI, CLI, MCP) work regardless |
+| `SECMAN_GITHUB_IMPORT_CRON` | `0 40 5 * * ?` | `secman.github.import.cron`: Quartz-style cron of the scheduled import (server time, daily 05:40) |
+| `SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE` | `500` | `secman.github.import.rate-limit-reserve`: stop reading an installation when GitHub reports fewer calls than this left; the run ends `PARTIAL` with `rate_limited` |
+| `SECMAN_GITHUB_IMPORT_LEASE_TTL` | `2h` | `secman.github.import.lease-ttl`: how long a crashed instance keeps the import lease before another may take it; the running import renews it |
+
 The host check applies to **every** enabled connection (several GitHub instances can be imported side by side); each connection's host must be on the list.
 
 ### CrowdStrike stale-asset cleanup

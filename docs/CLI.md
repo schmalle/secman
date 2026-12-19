@@ -245,22 +245,47 @@ Backend import semantics:
 
 ### `import-github-repos` — GitHub repository import via GitHub App
 
-Triggers the backend to import every repository accessible to **every enabled GitHub App connection** configured under **Admin → GitHub App** (`POST /api/github/import`) — github.com and enterprise tenants side by side, all installations of each App. For each repository, the backend reads the open Dependabot alerts, stores the critical/high/medium/low counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. The summary also shows the medium and low totals and how many repos a complete listing no longer contained; `--verbose` adds one line per connection. Repos surface in the UI under **Vulnerability Management → GitHub**.
+Triggers the backend to import every repository accessible to **every enabled GitHub App connection** configured under **Admin → GitHub App** (`POST /api/github/import/jobs`, then polls the run) — github.com and enterprise tenants side by side, all installations of each App. For each repository, the backend reads the open Dependabot alerts, stores the critical/high/medium/low counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. The summary also shows the medium and low totals and how many repos a complete listing no longer contained; `--verbose` adds one line per connection. Repos surface in the UI under **Vulnerability Management → GitHub**.
 
 GitHub credentials live in the backend (encrypted GitHub App key, configured under Admin → GitHub App); this command needs only secman credentials. Re-runs upsert by the stable numeric GitHub repository id (rename-safe). Run it regularly (e.g. daily via cron) to build the 30-day comparison history. Each import also replaces every repo's per-alert detail (package, CVE/GHSA, vulnerable range, patched version) — see `docs/GITHUB_REPOS.md`.
 
 ```bash
 ./scripts/secman import-github-repos
 ./scripts/secman import-github-repos --verbose
+./scripts/secman import-github-repos --no-wait
+./scripts/secman import-github-repos --timeout 2h
+```
+
+The import runs as a background **job** under a lease that the scheduled import and every other trigger share, so only one import runs at a time (a second trigger prints the running run id and exits 1). The command polls the run every 5 seconds, so no proxy idle timeout applies. `--wait` is the **default**, which keeps the old synchronous behaviour for scripts and cron (the result is printed and the exit code tells the outcome); `--no-wait` only starts the run and prints its id. Against an older backend without the jobs endpoint the command falls back to the synchronous `POST /api/github/import`.
+
+| Option | Default | Notes |
+|---|---|---|
+| `--wait` / `--no-wait` | wait | wait for the run and report it, or only start it |
+| `--timeout` | `30m` | longest wait (`90s`, `30m`, `2h`); the import keeps running in the backend after a timeout |
+| `--verbose` | false | list every per-repo error and repos with alerts disabled |
+| `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
+| `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN (the REST endpoint also accepts VULN) |
+
+Exit codes: `0` run `SUCCESS`, `1` run `PARTIAL` (per-repo errors or the API rate-limit reserve was reached) or `FAILURE`, wait timeout, another import already running, or no enabled GitHub App connection; `2` invalid option value. Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+
+### `github-import-runs` — GitHub import history
+
+Shows the import runs recorded by every trigger (scheduler, UI, CLI, MCP): `GET /api/github/import/runs` (ADMIN/VULN/SECCHAMPION, read-only). Without `--id` it lists the newest runs; with `--id` it prints one run in full (counts, rate-limit flag, errors).
+
+```bash
+./scripts/secman github-import-runs
+./scripts/secman github-import-runs --id 42 --verbose
+./scripts/secman github-import-runs --format json
 ```
 
 | Option | Default | Notes |
 |---|---|---|
-| `--verbose` | false | list per-repo errors and repos with alerts disabled |
-| `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
-| `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN (the REST endpoint also accepts VULN) |
+| `--id <run>` | — | one run in full; exit 1 unless it ended `SUCCESS` |
+| `--limit <1-100>` | `20` | runs to list |
+| `--format table\|json` | `table` | |
+| `--backend-url`, `--username` / `--password`, `--verbose` | as `import-github-repos` | `--verbose` prints every error of a run |
 
-Exit codes: `0` clean import, `1` failed or completed with per-repo errors (fails when no enabled GitHub App connection exists). Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+Exit codes: `0` success, `1` request failed or run not found, `2` invalid option value.
 
 ### `list-github-repos` — inventory with alert counts
 
