@@ -13,6 +13,13 @@ for client in secman_ai_github secman_visual_check secman_web_check secman_sourc
     cmp docs/contracts/integration-run-v1.json "extensions/$client/tests/fixtures/integration-run-v1.json"
 done
 cmp docs/contracts/integration-direct-run-v1.json extensions/secman_web_check/tests/fixtures/integration-direct-run-v1.json
+# The GitHub notification mails render from the same bytes in SecMan and in secman_source (design 6.4).
+for template in digest new-critical oversight; do
+    for part in txt html; do
+        cmp "src/backendng/src/main/resources/email-templates/github-repo-$template.$part" \
+            "extensions/secman_source/src/secman/dependabot/templates/github-repo-$template.$part"
+    done
+done
 ./gradlew :backendng:test \
     --tests '*IntegrationRunValidatorTest' \
     --tests '*IntegrationRunWriterTest' \

@@ -325,11 +325,42 @@ Alerts GitHub repo owners whose open **high+critical** Dependabot alert count ha
 | `--dry-run` | false | compute + print recipients, send nothing |
 | `--force` | false | alert every eligible owner with open high/critical alerts, bypassing the non-decrease comparison (also alerts repos with no baseline snapshot yet, skipping the "skipped" bucket for them) |
 | `--only-email` | (all owners) | restrict the run to repos owned by this email address (case-insensitive) |
+| `--allowed-domains` | (no restriction) | comma-separated exact recipient domains (subdomains are not implied); an empty value allows nothing; also limited by `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` |
 | `--verbose` | false | per-recipient status |
 | `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
 | `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN role required |
 
 The summary reports three special buckets: **excepted** repos (active `github_repo_alert_exception` — managed in the GitHub view), **unmapped** repos (non-decreasing but no effective recipient), and **skipped** repos (no snapshot ≥ `--days` old yet — run the import regularly; suppressed by `--force`). Exit codes: `0` success/dry-run, `1` failure or partial failure, `2` usage error. Pure DB operation — no GitHub access needed. See `docs/GITHUB_REPOS.md`.
+
+### `notify-github-repo-owners` — manual owner notifications
+
+Mails the owners of GitHub repositories under a policy and the oversight message to every enabled ADMIN and SECCHAMPION user (`POST /api/github/notifications/{preview,send}`). **There is no schedule**: nothing is mailed unless this command, the MCP tool `send_github_repo_notifications` or the UI button runs. Preview needs ADMIN, VULN or SECCHAMPION; sending needs ADMIN or SECCHAMPION.
+
+```bash
+./scripts/secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example
+./scripts/secman notify-github-repo-owners --policy digest --allowed-domains corp.example
+./scripts/secman notify-github-repo-owners --policy new-critical --allowed-domains corp.example,other.example
+./scripts/secman notify-github-repo-owners --policy non-decrease --repo acme/payments --force
+./scripts/secman notify-github-repo-owners --policy digest --retry-failed
+```
+
+| Option | Default | Notes |
+|---|---|---|
+| `--policy` | required | `digest` (open alerts), `non-decrease` (30-day rule), `new-critical` (critical alerts first seen since the last successful send) |
+| `--dry-run` | false | preview the owner and oversight mails; nothing is written or sent |
+| `--allowed-domains a,b` | no restriction | exact recipient domains; an empty value allows nothing; intersected with `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` |
+| `--min-severity` | `high` | digest only: `critical`, `high` or `medium` (`low` is never notified) |
+| `--retry-failed` | false | resend the failed mails of the current period (at most 5 attempts); plans nothing new; not with `--dry-run` |
+| `--repo owner/name` (`--instance`) | all | only this repository |
+| `--force` | false | `non-decrease` only: ignore the trend and the missing history |
+| `--format table\|json` | table | `json` prints the response |
+| `--verbose` | false | every mail, full lists, stack traces |
+
+Exit codes: `0` sent or dry run without failures, `1` failure, partial failure, or an oversight mail that nobody can receive (no enabled ADMIN/SECCHAMPION address passes the domain filter), `2` usage error. An identical second send in the same period (ISO week; per send for `new-critical`) mails nobody and reports `already sent`.
+
+### `github-exceptions` — alert exceptions
+
+`github-exceptions add --repo owner/name --reason TEXT [--until 2027-06-30T00:00:00Z] [--instance HOST]`, `list`, `remove --id N` (`/api/github/repo-alert-exceptions`; add and remove need ADMIN or VULN, list also SECCHAMPION). A repository with an active exception receives no digest, non-decrease or new-critical mail.
 
 ### `github-owner-discovery` — resolve who owns GitHub repositories
 
