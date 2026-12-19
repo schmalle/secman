@@ -229,10 +229,10 @@ open class GithubOwnerDiscoveryService(
         val registerRows = evidence.associate { it.repo.id!! to register[GithubOwnerResolver.normalizeUrl(it.repo.htmlUrl.orEmpty())].orEmpty() }
         val users = store.usersByName(registerRows.values.flatten().flatMap { listOf(it.businessOwner, it.applicationManager) }.filter { OwnerEmails.normalize(it) == null && it.isNotBlank() }.map { it.trim() }.distinct())
         val resolved = evidence.map { ev ->
-            val inputs = inputsFor(ev, contactsByRepo[ev.repo.id!!].orEmpty(), registerRows[ev.repo.id!!].orEmpty(), users, links, mappings)
+            val inputs = GithubOwnerInputs.of(ev, contactsByRepo[ev.repo.id!!].orEmpty(), registerRows[ev.repo.id!!].orEmpty(), users, links, mappings)
             val repo = ev.repo
             val ref = OwnerRepoRef(instance, repo.owner, repo.name, repo.defaultBranch, repo.htmlUrl.orEmpty())
-            ResolvedRepo(repo, GithubOwnerResolver.resolve(ref, inputs, settings.resolverConfig(), RecipientCall(), state.start), githubIds(ev))
+            ResolvedRepo(repo, GithubOwnerResolver.resolve(ref, inputs, settings.resolverConfig(), RecipientCall(), state.start), GithubOwnerInputs.githubIds(ev))
         }
         record(resolved, evidence, state)
     }
@@ -253,25 +253,6 @@ open class GithubOwnerDiscoveryService(
         val entries = GithubOwnerResolver.signedCommitLinks(evidence.flatMap { it.commits }).map { (login, email) -> Triple(login, email, ids[login]) }
         if (entries.isNotEmpty()) identities.upsertDerived(instance, GithubIdentitySource.SIGNED_COMMIT, entries)
     }
-
-    private fun inputsFor(
-        ev: RepoEvidence, rows: List<com.secman.domain.GithubRepoContact>, register: List<AppRegisterRow>,
-        users: List<SecmanUserRef>, links: List<IdentityLinkRef>, mappings: Map<String, String>
-    ): OwnerInputs {
-        fun ref(c: com.secman.domain.GithubRepoContact) = ContactRef(c.source.name, c.email, c.githubLogin)
-        return OwnerInputs(
-            customProperties = ev.properties, manualOwnerEmail = ev.repo.ownerEmail,
-            confirmedContacts = rows.filter { it.status == GithubContactStatus.CONFIRMED }.map(::ref),
-            rejectedContacts = rows.filter { it.status == GithubContactStatus.REJECTED }.map(::ref),
-            appRegister = register, secmanUsers = users, codeowners = ev.codeowners,
-            teams = ev.teams.mapKeys { it.key.lowercase() }, collaboratorsAdmin = ev.admins,
-            teamsWithPermission = ev.teamsWithPermission, commits = ev.commits, identityLinks = links, orgMappings = mappings
-        )
-    }
-
-    private fun githubIds(ev: RepoEvidence): Map<String, Long> =
-        (ev.admins + ev.teams.values.flatten()).filter { it.githubId != null }.associate { it.login.lowercase() to it.githubId!! } +
-            ev.commits.filter { it.committerId != null }.associate { it.committerLogin.lowercase() to it.committerId!! }
 
     private companion object {
         const val BATCH = 25

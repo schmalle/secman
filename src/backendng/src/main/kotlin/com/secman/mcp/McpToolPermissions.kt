@@ -62,7 +62,7 @@ object McpToolPermissions {
      * `application_register` is intentionally absent — it has never been mapped.
      */
     val LISTING: Map<String, Set<McpPermission>> = table(
-        setOf(INTEGRATIONS_WRITE) to listOf("submit_integration_run"),
+        setOf(INTEGRATIONS_WRITE) to listOf("submit_integration_run", "submit_github_dependabot_snapshot"),
         setOf(INTEGRATIONS_READ, ASSETS_READ, INTEGRATIONS_WRITE) to listOf("list_integration_subjects"),
         setOf(INTEGRATIONS_READ) to listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
@@ -72,6 +72,8 @@ object McpToolPermissions {
             "list_github_connections", "get_github_connection", "test_github_connection",
             // GitHub webhook queue reads (ADMIN checked in execute()); never a secret or a payload.
             "list_github_webhook_deliveries", "get_github_webhook_status",
+            // Dependabot edge collectors (ADMIN checked in execute()).
+            "list_github_collectors",
         ),
         setOf(INTEGRATIONS_WRITE) to GITHUB_CONNECTION_WRITE_TOOLS,
         // GitHub owner resolution writes; ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
@@ -215,13 +217,14 @@ object McpToolPermissions {
      */
     val CALLING: Map<String, Set<McpPermission>> = buildMap {
         put("submit_integration_run", setOf(INTEGRATIONS_WRITE))
+        put("submit_github_dependabot_snapshot", setOf(INTEGRATIONS_WRITE))
         put("list_integration_subjects", setOf(INTEGRATIONS_READ, ASSETS_READ, INTEGRATIONS_WRITE))
         putAll(listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
             "list_github_connections", "get_github_connection", "test_github_connection",
-            "list_github_webhook_deliveries", "get_github_webhook_status",
+            "list_github_webhook_deliveries", "get_github_webhook_status", "list_github_collectors",
         ).associateWith { setOf(INTEGRATIONS_READ) })
         putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
         putAll(listOf(

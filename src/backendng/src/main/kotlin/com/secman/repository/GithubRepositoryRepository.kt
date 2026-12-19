@@ -166,4 +166,20 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
            WHERE r.githubConnectionId = :connectionId AND r.githubInstance = :instance AND r.githubRepoId = :repoId"""
     )
     fun clearOwnerDiscovery(connectionId: Long, instance: String, repoId: Long): Int
+
+    /**
+     * Collector removal: marks the repositories this collector scanner last wrote, on [instance], whose owner is one of
+     * [owners] (lower-case) and which were not reported at [collectedAt] (a report stamps `lastSeenAt` with it). Repositories
+     * written by APP or WEBHOOK never match: `source = 'COLLECTOR'` and the scanner id both have to hold.
+     */
+    @Query(
+        """UPDATE GithubRepository r SET r.removedAt = :removedAt
+           WHERE r.collectorScannerId = :scannerId AND r.source = 'COLLECTOR' AND r.githubInstance = :instance
+           AND r.removedAt IS NULL AND LOWER(r.owner) IN (:owners)
+           AND (r.lastSeenAt IS NULL OR r.lastSeenAt < :collectedAt)"""
+    )
+    fun markCollectorUnreportedRemoved(scannerId: Long, instance: String, owners: Collection<String>, collectedAt: java.time.Instant, removedAt: java.time.Instant): Int
+
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.collectorScannerId = :scannerId AND r.source = 'COLLECTOR' AND r.removedAt IS NULL")
+    fun countActiveByCollector(scannerId: Long): Long
 }

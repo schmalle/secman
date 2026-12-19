@@ -125,6 +125,10 @@ data class GithubRepository(
     @Column(name = "source", nullable = false, length = 16)
     var source: String = "APP",
 
+    /** The collector scanner that last wrote the repository (source COLLECTOR); null for APP and WEBHOOK writes. */
+    @Column(name = "collector_scanner_id")
+    var collectorScannerId: Long? = null,
+
     /**
      * Effective recipients (lower-case, comma separated, at most three) as computed by the owner
      * resolution before any per-call domain filter; see GithubRepoRecipientService.

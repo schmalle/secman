@@ -5,7 +5,7 @@ import jakarta.persistence.*
 import java.time.Instant
 
 /** What started an import run. */
-enum class GithubImportTrigger { SCHEDULER, UI, CLI, MCP }
+enum class GithubImportTrigger { SCHEDULER, UI, CLI, MCP, COLLECTOR }
 
 /** Lifecycle of an import run; everything but RUNNING is final. */
 enum class GithubImportStatus { RUNNING, SUCCESS, PARTIAL, FAILURE }
@@ -65,5 +65,12 @@ data class GithubImportRun(
     var rateLimited: Boolean = false,
 
     @Column(name = "errors", columnDefinition = "TEXT")
-    var errors: String? = null
+    var errors: String? = null,
+
+    /** Collector runs only: the scanner and the shared `collectedAt` of all its pages; unique together. */
+    @Column(name = "collector_scanner_id")
+    var collectorScannerId: Long? = null,
+
+    @Column(name = "collected_at")
+    var collectedAt: Instant? = null
 )

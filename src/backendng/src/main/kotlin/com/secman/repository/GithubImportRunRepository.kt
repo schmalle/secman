@@ -17,4 +17,10 @@ interface GithubImportRunRepository : JpaRepository<GithubImportRun, Long> {
 
 
     fun findByStatus(status: GithubImportStatus): List<GithubImportRun>
+
+    /** The collector run of one (scanner, collectedAt); all pages and replays share it. */
+    fun findByCollectorScannerIdAndCollectedAt(collectorScannerId: Long, collectedAt: java.time.Instant): Optional<GithubImportRun>
+
+    /** The newest run of one collector scanner. */
+    fun findFirstByCollectorScannerIdOrderByCollectedAtDesc(collectorScannerId: Long): Optional<GithubImportRun>
 }

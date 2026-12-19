@@ -377,8 +377,60 @@ open class GithubRepoImportService(
         connectionId: Long? = null,
         installationId: String? = null,
         statusChecked: Boolean = false
-    ): Boolean {
-        val resolved = githubRepositoryRepository.findByGithubInstanceAndGithubRepoId(instance, repoDto.repoId).orElse(null)
+    ): Boolean = write(Write(repoDto, counts, now, instance, connectionId, installationId, statusChecked))?.isNew ?: false
+
+    /** How a repository came to be written: which source, and for the collector which scanner. */
+    private class Write(
+        val repoDto: GithubAppClientService.GithubRepoDto,
+        val counts: GithubAppClientService.SeverityCounts,
+        val now: Instant,
+        val instance: String,
+        val connectionId: Long? = null,
+        val installationId: String? = null,
+        val statusChecked: Boolean = false,
+        val source: String = "APP",
+        val collectorScannerId: Long? = null,
+        val alertsStatusOverride: String? = null,
+        val skip: (GithubRepository) -> Boolean = { false }
+    )
+
+    /** Result of [persistCollected]: a new row, an updated row, or nothing because the stored data is newer. */
+    enum class CollectedOutcome { NEW, UPDATED, STALE }
+
+    /** The outcome and the id of the stored row (also for a stale one, which stays untouched). */
+    data class CollectedResult(val outcome: CollectedOutcome, val repositoryId: Long)
+
+    private class Written(val isNew: Boolean, val id: Long)
+
+    /**
+     * The collector's write: the same upsert as [persistRepo] with source COLLECTOR and the scanner recorded.
+     * [collectedAt] stands for "now", so a replay of an older snapshot never overwrites newer data: when the
+     * stored repository was seen after [collectedAt] (by any writer) nothing is written and the result is
+     * [CollectedOutcome.STALE]. [alertsStatus] is the collector's own status word; only OK replaces counts.
+     */
+    @Transactional
+    open fun persistCollected(
+        repoDto: GithubAppClientService.GithubRepoDto,
+        counts: GithubAppClientService.SeverityCounts,
+        collectedAt: Instant,
+        instance: String,
+        collectorScannerId: Long,
+        alertsStatus: String
+    ): CollectedResult {
+        val override = alertsStatus.takeIf { it == AlertsStatus.UNKNOWN }
+        val spec = Write(
+            repoDto, counts, collectedAt, instance, source = "COLLECTOR", collectorScannerId = collectorScannerId,
+            alertsStatusOverride = override, skip = { it.lastSeenAt?.isAfter(collectedAt) == true }
+        )
+        val written = write(spec)
+        if (written != null) return CollectedResult(if (written.isNew) CollectedOutcome.NEW else CollectedOutcome.UPDATED, written.id)
+        val stored = githubRepositoryRepository.findByGithubInstanceAndGithubRepoId(instance, repoDto.repoId).orElseThrow()
+        return CollectedResult(CollectedOutcome.STALE, stored.id!!)
+    }
+
+    /** The shared upsert; null when [Write.skip] says the stored row is newer. */
+    private fun write(w: Write): Written? {
+        val resolved = githubRepositoryRepository.findByGithubInstanceAndGithubRepoId(w.instance, w.repoDto.repoId).orElse(null)
 
         // Serialize concurrent imports of the same repo (CLI + UI "Import now" can overlap):
         // a PESSIMISTIC_WRITE row lock makes the snapshot insert + alert upsert below mutually
@@ -388,21 +440,28 @@ open class GithubRepoImportService(
         val existing = resolved?.id?.let {
             entityManager.find(GithubRepository::class.java, it, LockModeType.PESSIMISTIC_WRITE)
         }
+        if (existing != null && w.skip(existing)) return null
 
         val isNew = existing == null
         val repo = existing ?: GithubRepository()
-        applyMetadata(repo, repoDto, instance, connectionId, installationId, now)
-        if (statusChecked) repo.alertsStatusCheckedAt = now
+        applyMetadata(repo, w.repoDto, w.instance, w.connectionId, w.installationId, w.now)
+        repo.source = w.source
+        repo.collectorScannerId = w.collectorScannerId
+        if (w.statusChecked) repo.alertsStatusCheckedAt = w.now
         // ownerEmail is the user-maintained manual override. Owner mappings are no longer copied into it:
         // they are the ORG_MAPPING source of the owner resolution (GithubOwnerDiscoveryService).
-        val outcome = counts.effectiveOutcome
-        if (outcome == GithubResponseClass.OK) applyOkCounts(repo, counts, now) else applyNonOkStatus(repo, outcome, counts.detail)
+        val outcome = w.counts.effectiveOutcome
+        if (outcome == GithubResponseClass.OK) applyOkCounts(repo, w.counts, w.now) else applyNonOkStatus(repo, outcome, w.counts.detail)
+        w.alertsStatusOverride?.let {
+            repo.alertsStatus = it
+            repo.lastImportError = null
+        }
         val saved = if (isNew) githubRepositoryRepository.save(repo) else githubRepositoryRepository.update(repo)
         if (outcome == GithubResponseClass.OK) {
-            writeSnapshot(saved.id!!, counts, now)
-            upsertAlerts(saved.id!!, counts.alerts, now)
+            writeSnapshot(saved.id!!, w.counts, w.now)
+            upsertAlerts(saved.id!!, w.counts.alerts, w.now)
         }
-        return isNew
+        return Written(isNew, saved.id ?: 0L)
     }
 
     private fun applyMetadata(
@@ -427,7 +486,6 @@ open class GithubRepoImportService(
         repo.installationId = installationId ?: repo.installationId
         repo.lastSeenAt = now
         repo.removedAt = null
-        repo.source = "APP"
     }
 
     private fun applyOkCounts(repo: GithubRepository, counts: GithubAppClientService.SeverityCounts, now: Instant) {
