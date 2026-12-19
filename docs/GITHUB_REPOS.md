@@ -40,7 +40,7 @@ MCP send_github_repo_alerts ──┘     │  (pure DB — compares current cou
 3. Note the **App ID** and generate/download a **private key** (`.pem`, PKCS#1 `BEGIN RSA PRIVATE KEY`; PKCS#8 also accepted).
 4. In secman: **Admin → GitHub App** → *Add Connection* → enter App ID + private key (and the API base URL for a GHE.com tenant or GHES). `Installation ID`, `Organization` and `Allowed organizations` are optional: with none set every installation is imported; **Installation ID** or **Organization** pins one installation (as before); **Allowed organizations** (comma list of account logins) narrows the import and applies on top of a pin. Use **Test connection** to validate.
 
-Any number of connections can be **enabled** at once (one per App per instance: `(instance_host, app_id)` is unique). Enabling a connection does not disable the others; `POST /api/github-config/{id}/activate` stays as an alias of `/enable`. The private key and the webhook secret (stored for a later webhook phase, no behaviour yet) are encrypted at rest (`EncryptedStringConverter`) and every API response masks them as `***HIDDEN***`; sending the mask back keeps the stored value.
+Any number of connections can be **enabled** at once (one per App per instance: `(instance_host, app_id)` is unique). Enabling a connection does not disable the others; `POST /api/github-config/{id}/activate` stays as an alias of `/enable`. The private key and the webhook secret (verifies webhook deliveries, see Webhooks) are encrypted at rest (`EncryptedStringConverter`) and every API response masks them as `***HIDDEN***`; sending the mask back keeps the stored value.
 
 **Connection test.** `POST /api/github-config/{id}/test` signs an App JWT, lists the installations and returns, per installation: account login and type, repository selection, whether the connection's pin/filter imports it, `permissionsGranted`, `permissionsMissing` (required: Metadata, Dependabot alerts) and `optionalMissing` (Contents, Administration, Members for organisations). It never calls repository endpoints.
 
@@ -50,7 +50,7 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 
 **Client ID / Client secret are not needed.** The App's settings page also shows a Client ID and a "Client secrets" section — those are a separate credential pair for the *user-to-server* OAuth flow (signing users in through the App; see [GitHub's docs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/identifying-and-authorizing-users-for-github-apps)) and are unrelated to this integration, which only [authenticates as the App itself](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app) (App ID + private key → signed JWT → installation access token). The client secret is a plain opaque bearer string, not a cryptographic key — do not paste it into the private key field.
 
-## Data model (V238, V239, V241, V321, V322, V323, V324)
+## Data model (V238, V239, V241, V321, V322, V323, V324, V325)
 
 | Table | Purpose | Key fields |
 |---|---|---|
@@ -63,6 +63,7 @@ Any number of connections can be **enabled** at once (one per App per instance: 
 | `github_import_lease` (V322) | The cross-instance import lock | one seeded row `name = 'github-import'`: `holder` (`proc-<id>/run-<runId>`), `run_id`, `locked_until` |
 | `github_repo_contact` (V323) | A candidate owner of a repository with its evidence | FK → repo (cascade), `email` and `github_login` (both `NOT NULL DEFAULT ''`, so the plain unique key works on MariaDB), `github_user_id?`, `source` (`CUSTOM_PROPERTY`, `APP_REGISTER`, `CODEOWNERS`, `REPO_ADMIN`, `COMMIT_ACTIVITY`, `ORG_MAPPING`), `confidence` (`AUTHORITATIVE`, `HIGH`, `MEDIUM`; there is no LOW), `evidence_key`, `evidence`, `status` (`SUGGESTED`, `CONFIRMED`, `REJECTED`), `decided_by`, `decided_at`, `first_seen_at`, `last_seen_at`; unique `(repo, source, email, github_login)` |
 | `github_identity_link` (V323) | GitHub login → verified e-mail | `github_instance`, `github_login` (lower case), `github_user_id?`, `email`, `user_id?` (FK → `users`, `ON DELETE SET NULL`), `source` (`OAUTH`, `MANUAL`, `SCIM`, `SIGNED_COMMIT`), `created_by`, `updated_at`; unique `(github_instance, github_login, source)` so one login can hold several sources and the resolver applies its precedence |
+| `github_webhook_delivery` (V325) | Received webhook deliveries | `delivery_id` (unique), `connection_id`, `event`, `action?`, `received_at`, `status` (`QUEUED`/`PROCESSING`/`DONE`/`IGNORED`/`FAILED`), `routing`, `repo_github_id?`, `installation_id?`, `repo_ids?` (at most 50, installation events), `claimed_at?`, `processed_at?`, `detail?` (short code); no payload and no signature are stored; rows older than 7 days are deleted |
 | `github_owner_email_mapping` (V240) | Default owner → email | `owner` (unique), `email`, `created_by`, `created_at`, `updated_at` |
 
 - `last_import_at` — stamped on every **OK** read of the repo.
@@ -188,6 +189,9 @@ A GitHub **login** is only turned into an **address** through a verified link (s
 | `/api/github/import` | POST | ADMIN, VULN | Run the import synchronously (kept for older CLIs); goes through the lease, **409** `{error, runningRunId}` while another import runs. Response shape unchanged |
 | `/api/github/import/jobs` | POST | ADMIN, VULN | Start the import in the background: **202** `{runId, status}`; **409** `{error, runningRunId}` while the lease is held; **400** without an enabled connection. `?source=cli` records the run as started by the CLI |
 | `/api/github/import/runs`, `/api/github/import/runs/{id}` | GET | ADMIN, VULN, SECCHAMPION | Run history, newest first, paged (`page`, `size` max 100; envelope `{content, totalElements, totalPages, size, number}`); one run (404 when unknown) |
+| `/api/github/webhooks/deliveries` | GET | ADMIN | Received webhook deliveries, newest first (`page`, `size` max 100); routing facts only, no payload, no secret |
+| `/api/github/webhooks/status` | GET | ADMIN | `{webhooksEnabled, maxBodyBytes, queued, connections: [{connectionId, displayName, enabled, endpointPath, secretConfigured, lastDeliveryAt, lastDeliveryStatus}]}`; `?connectionId=` narrows it; `secretConfigured` is a boolean, the secret is never returned |
+| `/api/public/github/webhooks/{connectionId}` | POST | public, HMAC | GitHub's delivery endpoint, see Webhooks; **`IS_ANONYMOUS` by explicit decision** |
 | `/api/github/repo-alert-exceptions[/{id}]` | GET / POST / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Alerting exceptions |
 | `/api/github/owner-email-mappings[/{id}]` | GET / POST / PUT / DELETE | read: +SECCHAMPION; write: ADMIN, VULN | Owner → default email mappings (the ORG_MAPPING source; they no longer write `ownerEmail`) |
 | `/api/github/owner-email-mappings/upload-csv` | POST (multipart) | ADMIN, VULN | Bulk-create mappings from a CSV of `owner,email` rows |
@@ -281,6 +285,7 @@ Both authenticate with `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` against `SECMAN
 See `docs/MCP.md`. All require **User Delegation** (`X-MCP-User-Email`).
 
 - `import_github_repos` — `{wait?: boolean, timeoutSeconds?: number}` (default no wait; timeout 1-900 s, default 300). **Asynchronous**: starts a background run and returns it (`{runId, run, timedOut, message}`); with `wait: true` it polls until the run ends or the timeout passes (`timedOut: true` and the run still `RUNNING`; read it later with `get_github_import_run`). Delegated user must be ADMIN or VULN; API key needs `VULNERABILITIES_READ` **or** `INTEGRATIONS_WRITE` (either is accepted for one release; `INTEGRATIONS_WRITE` becomes the only one afterwards). Errors: `NO_GITHUB_CONFIG` when no enabled connection exists, `IMPORT_RUNNING` (with `details.runningRunId`) while another import holds the lease.
+- **Webhooks** (delegated user ADMIN; API key `INTEGRATIONS_READ`): `list_github_webhook_deliveries {page?, size?}` and `get_github_webhook_status {connectionId?}` (whether webhooks are enabled, the queue length, per connection the endpoint path, whether a secret is configured as a boolean, last delivery time and status). Neither returns a secret or a payload; setting the secret stays UI/REST only.
 - **Import runs** (delegated user ADMIN, VULN or SECCHAMPION; API key `VULNERABILITIES_READ`): `get_github_import_run {runId?}` (the latest run when omitted), `list_github_import_runs {page?, size?}` (newest first, size max 100).
 - **Connections** (delegated user must be ADMIN, like the REST controller): `list_github_connections`, `get_github_connection {id}`, `test_github_connection {id}` (API key `INTEGRATIONS_READ`); `update_github_connection {id, displayName?, apiBaseUrl?, allowedOrganizations?, installationId?, organization?, ownerDiscoveryEnabled?}`, `delete_github_connection {id, confirm: true}`, `set_github_connection_enabled {id, enabled}` (API key `INTEGRATIONS_WRITE`). **Secrets stay out of MCP by decision**: no tool creates a connection or accepts a private key or webhook secret (a key sent through an AI client would pass through its context and logs); `update_github_connection` rejects `privateKey*`, `webhookSecret` and any unknown argument, and no tool returns a key or secret (`privateKeyConfigured` / `webhookSecretConfigured` booleans only). Creating a connection and rotating secrets is UI/REST only.
 - **Repositories** (delegated user ADMIN, VULN or SECCHAMPION; API key `VULNERABILITIES_READ`): `list_github_repositories {instance?, status?, unowned?, minSeverity?, q?, includeRemoved?, page?, size?}`, `get_github_repository {id}`, `list_github_repo_alerts {repositoryId, severity?}`, `get_github_summary`.
@@ -328,6 +333,74 @@ A repo that is skipped keeps its previous counts and snapshots, so the 30-day ba
 | `ERROR` | the last read failed (HTTP status in `lastImportError`) | rerun; check GitHub status |
 | `UNKNOWN` | never read | run the import |
 
+## Webhooks
+
+GitHub can tell SecMan when a Dependabot alert, a repository or an installation changes, so a repository is
+refreshed within seconds instead of at the next scheduled import. Webhooks only **speed up** the import: nightly
+imports stay the source of truth, and nothing breaks if a delivery is lost.
+
+**Off by default.** The endpoint answers `404` until `SECMAN_GITHUB_WEBHOOKS_ENABLED=true` (`secman.github.webhooks.enabled`).
+
+### Setup
+
+GitHub side (per GitHub App, repeat per connection/instance):
+
+1. App settings, **General**, *Webhook*: tick **Active**.
+2. **Webhook URL**: `https://<secman host>/api/public/github/webhooks/<connection id>`. The URL with the right id is shown on the connection card (Admin, GitHub App) and in GitHub, Webhook deliveries. GHES and GHE.com need a SecMan URL reachable from the GitHub instance.
+3. **Content type**: `application/json` (not form-encoded).
+4. **Secret**: a long random value (for example `openssl rand -hex 32`). Enter the same value on the SecMan connection (SecMan side, step 2).
+5. App settings, **Permissions & events**, *Subscribe to events*: **Dependabot alerts**, **Repository**, **Installation repositories** and, for owner discovery, **Custom property**. Subscribing to more is harmless: other events are stored as `IGNORED`. The App needs the permissions of the import (Dependabot alerts: read, Metadata: read).
+
+SecMan side:
+
+1. Set `SECMAN_GITHUB_WEBHOOKS_ENABLED=true` and restart. Optional: `SECMAN_GITHUB_WEBHOOKS_MAX_BODY_BYTES` (default 1 MiB, bounded 1 KiB to 8 MiB).
+2. Admin, GitHub App: edit the connection and enter the same **Webhook secret**. It is encrypted at rest, masked in every response and never offered over MCP; a connection without a secret refuses every delivery.
+3. Check with `scripts/examples/github-dependabot/webhook-test.sh <URL>` (signs a sample with `GITHUB_WEBHOOK_SECRET`; `--dry-run` shows the command with the signature redacted), then in GitHub: App, *Advanced*, *Recent Deliveries*, **Redeliver**. GitHub's `ping` is answered `200` and stored as `IGNORED`.
+
+### How a delivery is handled
+
+`POST /api/public/github/webhooks/{connectionId}` is **`IS_ANONYMOUS` by explicit decision** (A01): GitHub cannot present a SecMan session, cookie or API key, so the HMAC-SHA256 signature over the exact body bytes with the connection's secret is the only control. The checks run in this order and nothing is parsed or stored before the signature is verified:
+
+| Input | Answer |
+|---|---|
+| webhooks switched off | `404` (also from the request filter, before the body is read) |
+| no `Content-Length` (chunked) | `411` |
+| body over `max-body-bytes` (declared or received) | `413` `{"error":"Payload too large"}` |
+| unknown or disabled connection, connection without secret, missing or malformed `X-Hub-Signature-256` (must be `sha256=` plus 64 hex digits), signature mismatch | `401` `{"error":"Unauthorized"}`, one generic body for every cause, nothing stored |
+| authentic, missing or malformed `X-GitHub-Delivery` / `X-GitHub-Event`, or a payload that is not a JSON object | `400` |
+| authentic, delivery id seen before (GitHub's Redeliver reuses the id) | `200` `{"status":"duplicate"}`, nothing queued |
+| authentic, unsupported event or action, or the ids needed are missing | `200` `{"status":"ignored"}`, stored as `IGNORED` |
+| authentic, supported, queue already holds `max-queued` (1000) deliveries | `503` with `Retry-After: 60`, nothing stored (GitHub can redeliver) |
+| authentic and supported | `202` `{"status":"queued"}` |
+
+The body is bound as raw bytes (`byte[]`), never as JSON, so the signature covers exactly what GitHub sent; the digests are compared with `MessageDigest.isEqual`. No CSRF protection applies (there is no ambient credential for a cross-site request to use, and a browser cannot produce the signature). `GithubWebhookRequestFilter` runs inside the security-headers filter, so every answer carries the security headers. Logs name delivery id, event, connection id and outcome only, never the body or the signature; client-supplied header values are reduced to `[A-Za-z0-9_.-]` before they are logged.
+
+Supported events: `dependabot_alert` (created, reopened, fixed, dismissed, auto_dismissed, auto_reopened, reintroduced), `repository` (archived, unarchived, renamed, transferred, deleted), `installation_repositories` (added, removed), `custom_property_values`.
+
+### The worker
+
+Only routing facts are kept (event, action, repository id, installation id, up to 50 repository ids for installation events). The payload is **never trusted for counts, names or owners**: the worker reads GitHub itself. Every instance runs `GithubWebhookDrainScheduler` every `drain-interval` (10 s); a guarded `UPDATE` claims each `QUEUED` row for exactly one instance (`PROCESSING`; rows stuck for 15 minutes after a restart are queued again). Per delivery, with HTTP outside any transaction:
+
+| Routing | Worker action |
+|---|---|
+| `dependabot_alert`, `repository` | installation token, `GET /repositories/{id}`, per-repository alert read, then the import's `persistRepo` (the per-repository row lock). If GitHub answers `404` the repository is marked **removed** (`removed_at`), that one only |
+| `installation_repositories` | re-lists the installation; named repositories that are listed are refreshed, named repositories that are not listed are marked removed; other repositories are untouched. More than 50 named ids are left to the next import |
+| `custom_property_values` | clears `owner_discovered_at` of that repository so the next owner discovery resolves it again; no GitHub read |
+
+Several deliveries for one repository in a pass refresh it once. A delivery of a disabled connection, or of an installation the connection does not import (installation pin, allowed organizations), ends `IGNORED`, so a webhook cannot widen what the import reads. A GitHub error or rate limit ends the delivery `FAILED` with a short code; the next scheduled import repairs it. The worker does **not** take the import lease: single-repository writes already serialise on the repository row lock and each writes a fresher read than the one it replaces, so it is allowed while a full run holds the lease. Deliveries older than `retention-days` (7) are deleted by the drain.
+
+### Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| GitHub shows `401` | the secret in the GitHub App differs from the connection's, the connection id in the URL is wrong or disabled, or the connection has no secret; content type must be `application/json` and a proxy must not alter the body |
+| GitHub shows `413` | body over `max-body-bytes` (raise `SECMAN_GITHUB_WEBHOOKS_MAX_BODY_BYTES`) |
+| GitHub shows `404` | `SECMAN_GITHUB_WEBHOOKS_ENABLED` is not `true`, or the URL path is wrong |
+| GitHub shows `411` | a proxy forwards the request chunked; make it send `Content-Length` |
+| `503` | `max-queued` deliveries are waiting; check that the worker runs (Webhook deliveries tab) |
+| deliveries stay `QUEUED` | webhooks off, or no backend instance runs the scheduler; look for `GitHub webhook drain` in the log |
+| `FAILED` "GitHub read failed (HTTP 4xx)" | the App lost the installation or a permission; use **Test connection** |
+
 ## Scheduling, lease and runs
 
 **Scheduler (opt-in).** `GithubDependabotImportScheduler` imports all enabled connections on `secman.github.import.cron` (default `0 40 5 * * ?`, daily 05:40 server time). It does nothing unless `secman.github.import.enabled=true` (env `SECMAN_GITHUB_IMPORT_ENABLED`), never throws out of the scheduled method and logs the outcome. With several backend instances every one fires; the lease lets exactly one run and the others log "skipped". Without an enabled connection it skips quietly and records nothing.
@@ -363,7 +436,7 @@ Do not run both the scheduler and a cron entry for the same time: the second one
 
 **Runbook step 8 (first notification).** After the Unowned tab is reviewed (confirm candidates, add identity links): `./scripts/secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example`, read the owner mails and the oversight content, then send without `--dry-run`. Repeat per policy. The command never runs by itself; schedule it from cron only if you want a regular digest (for example weekly), and use `--dry-run` in a second cron entry to be told what it would do.
 
-Multi-tenant connections, all-severity counts and owner resolution are implemented (this document); manual notifications are implemented (this document); webhooks and the standalone source scanner are planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (designs: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)).
+Multi-tenant connections, all-severity counts and owner resolution are implemented (this document); manual notifications are implemented (this document); webhooks are implemented (this document, Webhooks); the standalone source scanner is planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (designs: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md), [`GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md`](GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md)).
 
 ## Files
 
