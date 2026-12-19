@@ -1,7 +1,10 @@
 package com.secman.service
 
 import com.secman.domain.AlertsStatus
+import com.secman.domain.GithubContactStatus
+import com.secman.domain.GithubRepoContact
 import com.secman.domain.GithubRepository
+import com.secman.repository.GithubRepoContactRepository
 import com.secman.repository.GithubRepoAlertExceptionRepository
 import com.secman.repository.GithubRepoDependabotAlertRepository
 import com.secman.repository.GithubRepositoryRepository
@@ -24,6 +27,17 @@ data class GithubActiveExceptionDto(
     val createdAt: Instant
 )
 
+/** The best candidate an admin has not decided on yet (shown on unowned repositories). */
+@Serdeable
+data class GithubSuggestionDto(
+    val contactId: Long,
+    val email: String,
+    val login: String,
+    val source: String,
+    val confidence: String,
+    val evidence: String?
+)
+
 /** A repository as the UI, REST and MCP read it. */
 @Serdeable
 data class GithubRepositoryDto(
@@ -35,7 +49,15 @@ data class GithubRepositoryDto(
     val owner: String,
     val fullName: String,
     val htmlUrl: String?,
+    /** The manual override; the effective recipients are in [recipients]. */
     val ownerEmail: String?,
+    /** Effective recipients with the source and confidence behind each. */
+    val recipients: List<RecipientDetail>,
+    val unowned: Boolean,
+    /** A configured owner custom property exists but holds no valid address. */
+    val ownerPropertyInvalid: Boolean,
+    val ownerDiscoveredAt: Instant?,
+    val bestSuggestion: GithubSuggestionDto?,
     val criticalCount: Int,
     val highCount: Int,
     val mediumCount: Int,
@@ -119,7 +141,9 @@ data class GithubRepositoryFilter(
 open class GithubRepositoryQueryService(
     private val repositories: GithubRepositoryRepository,
     private val exceptions: GithubRepoAlertExceptionRepository,
-    private val alerts: GithubRepoDependabotAlertRepository
+    private val alerts: GithubRepoDependabotAlertRepository,
+    private val contacts: GithubRepoContactRepository,
+    private val recipients: GithubRepoRecipientService
 ) {
     /** The filter value is not one of the allowed values. */
     class InvalidFilterException(message: String) : IllegalArgumentException(message)
@@ -143,9 +167,11 @@ open class GithubRepositoryQueryService(
             pageable = safePageable(pageable)
         )
         val now = Instant.now()
-        val byRepo = exceptions.findByGithubRepositoryIdIn(page.content.map { it.id!! }).groupBy { it.githubRepositoryId }
+        val ids = page.content.map { it.id!! }
+        val byRepo = exceptions.findByGithubRepositoryIdIn(ids).groupBy { it.githubRepositoryId }
+        val contactsByRepo = if (ids.isEmpty()) emptyMap() else contacts.findByGithubRepositoryIdIn(ids).groupBy { it.githubRepositoryId }
         return page.map { repo ->
-            toDto(repo, byRepo[repo.id!!]?.filter { it.isActive(now) }?.maxByOrNull { it.createdAt })
+            toDto(repo, byRepo[repo.id!!]?.filter { it.isActive(now) }?.maxByOrNull { it.createdAt }, contactsByRepo[repo.id!!].orEmpty())
         }
     }
 
@@ -154,7 +180,7 @@ open class GithubRepositoryQueryService(
     open fun get(id: Long): GithubRepositoryDto? {
         val repo = repositories.findById(id).orElse(null) ?: return null
         val active = exceptions.findByGithubRepositoryId(id).filter { it.isActive(Instant.now()) }.maxByOrNull { it.createdAt }
-        return toDto(repo, active)
+        return toDto(repo, active, contacts.findByGithubRepositoryId(id))
     }
 
     /** Open alerts of one repository, optionally one severity; null when the repository does not exist. */
@@ -204,9 +230,28 @@ open class GithubRepositoryQueryService(
         )
     }
 
-    private fun toDto(repo: GithubRepository, exception: com.secman.domain.GithubRepoAlertException?) = GithubRepositoryDto(
+    private fun bestSuggestion(repo: GithubRepository, rows: List<GithubRepoContact>, taken: Set<String>): GithubSuggestionDto? {
+        val discovered = repo.ownerDiscoveredAt ?: return null
+        return rows.filter { it.status == GithubContactStatus.SUGGESTED && it.email.isNotEmpty() && it.email !in taken && !it.lastSeenAt.isBefore(discovered) }
+            .minWithOrNull(Comparator { a, b -> GithubOwnerResolver.CONTACT_ORDER.compare(rank(a), rank(b)) })
+            ?.let { GithubSuggestionDto(it.id!!, it.email, it.githubLogin, it.source.name, it.confidence.name, it.evidence) }
+    }
+
+    private fun rank(c: GithubRepoContact) = ResolvedContact(c.source.name, c.confidence.name, c.email, c.githubLogin, c.evidenceKey)
+
+    private fun toDto(repo: GithubRepository, exception: com.secman.domain.GithubRepoAlertException?, rows: List<GithubRepoContact>): GithubRepositoryDto {
+        val details = recipients.detailsOf(repo, rows)
+        return toDto(repo, exception, details, bestSuggestion(repo, rows, details.map { it.email }.toSet()))
+    }
+
+    private fun toDto(
+        repo: GithubRepository, exception: com.secman.domain.GithubRepoAlertException?,
+        details: List<RecipientDetail>, suggestion: GithubSuggestionDto?
+    ) = GithubRepositoryDto(
         id = repo.id!!, githubRepoId = repo.githubRepoId, githubInstance = repo.githubInstance, name = repo.name,
         owner = repo.owner, fullName = repo.fullName, htmlUrl = repo.htmlUrl, ownerEmail = repo.ownerEmail,
+        recipients = details, unowned = repo.unowned, ownerPropertyInvalid = repo.ownerPropertyInvalid,
+        ownerDiscoveredAt = repo.ownerDiscoveredAt, bestSuggestion = suggestion,
         criticalCount = repo.criticalCount, highCount = repo.highCount, mediumCount = repo.mediumCount, lowCount = repo.lowCount,
         alertsStatus = repo.alertsStatus, lastAlertsOkAt = repo.lastAlertsOkAt, lastImportError = repo.lastImportError,
         lastImportAt = repo.lastImportAt, lastHighCriticalFindingAt = repo.lastHighCriticalFindingAt,

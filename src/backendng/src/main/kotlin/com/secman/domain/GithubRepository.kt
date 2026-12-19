@@ -64,7 +64,7 @@ data class GithubRepository(
     @Column(name = "html_url", length = 1024)
     var htmlUrl: String? = null,
 
-    /** Notification address for the 30-day alert; editable, null = unmapped. */
+    /** Manual owner override (MANUAL, AUTHORITATIVE in owner resolution); editable, null = none set. */
     @Column(name = "owner_email", length = 255)
     var ownerEmail: String? = null,
 
@@ -124,6 +124,28 @@ data class GithubRepository(
     /** Last writer: APP, WEBHOOK or COLLECTOR. */
     @Column(name = "source", nullable = false, length = 16)
     var source: String = "APP",
+
+    /**
+     * Effective recipients (lower-case, comma separated, at most three) as computed by the owner
+     * resolution before any per-call domain filter; see GithubRepoRecipientService.
+     */
+    @Column(name = "recipients", length = 800)
+    var recipients: String? = null,
+
+    /** True when [recipients] is empty; kept as a column so "unowned" is an indexed filter. */
+    @Column(name = "unowned", nullable = false)
+    var unowned: Boolean = true,
+
+    /** A configured owner custom property exists but holds no valid address (flagged to oversight). */
+    @Column(name = "owner_property_invalid", nullable = false)
+    var ownerPropertyInvalid: Boolean = false,
+
+    /** Start of the last successful owner discovery; contacts seen at this instant are current. */
+    @Column(name = "owner_discovered_at")
+    var ownerDiscoveredAt: Instant? = null,
+
+    @Column(name = "recipients_resolved_at")
+    var recipientsResolvedAt: Instant? = null,
 
     @Column(name = "last_import_at")
     var lastImportAt: Instant? = null,

@@ -17,6 +17,9 @@ import java.util.Optional
 interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
     fun findByGithubInstanceAndGithubRepoId(githubInstance: String, githubRepoId: Long): Optional<GithubRepository>
 
+    /** Batch read by id for on-demand owner discovery. */
+    fun findByIdIn(ids: Collection<Long>): List<GithubRepository>
+
     fun findByGithubRepoId(githubRepoId: Long): Optional<GithubRepository>
 
     fun findByFullName(fullName: String): Optional<GithubRepository>
@@ -63,28 +66,28 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
             WHERE (:includeRemoved = true OR r.removedAt IS NULL)
             AND (:instance = '' OR r.githubInstance = :instance)
             AND (:status = '' OR r.alertsStatus = :status)
-            AND (:unownedOnly = false OR r.ownerEmail IS NULL)
+            AND (:unownedOnly = false OR r.unowned = true)
             AND (:minSeverityRank = 0
                 OR (:minSeverityRank = 4 AND r.criticalCount > 0)
                 OR (:minSeverityRank = 3 AND (r.criticalCount > 0 OR r.highCount > 0))
                 OR (:minSeverityRank = 2 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0))
                 OR (:minSeverityRank = 1 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0 OR r.lowCount > 0)))
             AND (:search = '' OR LOWER(r.fullName) LIKE :search OR LOWER(r.owner) LIKE :search
-                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search)
+                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search OR LOWER(COALESCE(r.recipients, '')) LIKE :search)
         """,
         countQuery = """
             SELECT COUNT(r) FROM GithubRepository r
             WHERE (:includeRemoved = true OR r.removedAt IS NULL)
             AND (:instance = '' OR r.githubInstance = :instance)
             AND (:status = '' OR r.alertsStatus = :status)
-            AND (:unownedOnly = false OR r.ownerEmail IS NULL)
+            AND (:unownedOnly = false OR r.unowned = true)
             AND (:minSeverityRank = 0
                 OR (:minSeverityRank = 4 AND r.criticalCount > 0)
                 OR (:minSeverityRank = 3 AND (r.criticalCount > 0 OR r.highCount > 0))
                 OR (:minSeverityRank = 2 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0))
                 OR (:minSeverityRank = 1 AND (r.criticalCount > 0 OR r.highCount > 0 OR r.mediumCount > 0 OR r.lowCount > 0)))
             AND (:search = '' OR LOWER(r.fullName) LIKE :search OR LOWER(r.owner) LIKE :search
-                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search)
+                OR LOWER(COALESCE(r.ownerEmail, '')) LIKE :search OR LOWER(COALESCE(r.recipients, '')) LIKE :search)
         """
     )
     fun search(
@@ -96,6 +99,21 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
         includeRemoved: Boolean,
         pageable: Pageable
     ): Page<GithubRepository>
+
+    /**
+     * Owner-discovery candidates of one connection after [afterId] (keyset, ascending): repositories that
+     * were never resolved, were pushed since the last resolution, or whose resolution is older than
+     * [refreshBefore]. Archived and removed repositories are left alone.
+     */
+    @Query(
+        """SELECT r FROM GithubRepository r
+           WHERE r.githubConnectionId = :connectionId AND r.id > :afterId
+           AND r.removedAt IS NULL AND r.archived = false AND r.installationId IS NOT NULL
+           AND (r.ownerDiscoveredAt IS NULL OR r.ownerDiscoveredAt < :refreshBefore
+                OR (r.pushedAt IS NOT NULL AND r.pushedAt > r.ownerDiscoveredAt))
+           ORDER BY r.id ASC"""
+    )
+    fun findDiscoveryCandidates(connectionId: Long, afterId: Long, refreshBefore: java.time.Instant, pageable: Pageable): List<GithubRepository>
 
     /** Web hosts of the imported repositories that are still listed, for the per-instance summary. */
     @Query("SELECT DISTINCT r.githubInstance FROM GithubRepository r WHERE r.removedAt IS NULL ORDER BY r.githubInstance")
@@ -116,7 +134,7 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
     @Query("SELECT COALESCE(SUM(r.lowCount), 0) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance")
     fun sumLowByInstance(instance: String): Long
 
-    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance AND r.ownerEmail IS NULL")
+    @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.githubInstance = :instance AND r.unowned = true")
     fun countUnownedByInstance(instance: String): Long
 
     @Query("SELECT COUNT(r) FROM GithubRepository r WHERE r.removedAt IS NULL AND r.alertsStatus <> 'OK'")

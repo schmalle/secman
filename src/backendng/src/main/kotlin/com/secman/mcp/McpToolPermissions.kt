@@ -72,6 +72,12 @@ object McpToolPermissions {
             "list_github_connections", "get_github_connection", "test_github_connection",
         ),
         setOf(INTEGRATIONS_WRITE) to GITHUB_CONNECTION_WRITE_TOOLS,
+        // GitHub owner resolution writes; ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
+        setOf(INTEGRATIONS_WRITE) to listOf(
+            "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
+            "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
+            "import_github_identity_links",
+        ),
         setOf(REQUIREMENTS_READ) to listOf(
             "get_requirements", "list_use_cases", "export_requirements",
             // Releases and alignment — ADMIN/RELEASE_MANAGER/REQ role checked in execute()
@@ -136,6 +142,8 @@ object McpToolPermissions {
             // GitHub repository reads; ADMIN/VULN/SECCHAMPION checked in execute().
             "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
             "list_github_import_runs", "get_github_import_run",
+            // Owner resolution reads: ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
+            "list_github_repo_contacts", "list_github_identity_links",
         ),
         // The import starts a background run. It keeps its old permission and also accepts
         // INTEGRATIONS_WRITE; the old one is dropped one release after the announcement in docs/MCP.md.
@@ -210,6 +218,11 @@ object McpToolPermissions {
             "list_github_connections", "get_github_connection", "test_github_connection",
         ).associateWith { setOf(INTEGRATIONS_READ) })
         putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
+        putAll(listOf(
+            "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
+            "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
+            "import_github_identity_links",
+        ).associateWith { setOf(INTEGRATIONS_WRITE) })
         put("import_github_repos", setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE))
         putAll(table(
             setOf(ASSETS_READ) to listOf(
@@ -268,6 +281,7 @@ object McpToolPermissions {
                 "discover_github_owner_email_mappings",
                 "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
                 "list_github_import_runs", "get_github_import_run",
+                "list_github_repo_contacts", "list_github_identity_links",
                 // Also LISTING-only until now. refresh_ re-checks context.isAdmin;
                 // get_ scopes every row through context.getFilterableAssetIds().
                 "get_vulnerability_heatmap", "refresh_vulnerability_heatmap",

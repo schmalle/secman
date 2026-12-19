@@ -25,8 +25,9 @@ import java.time.temporal.ChronoUnit
  * `current(high+critical) > 0 && current >= baseline`. Repos without a
  * sufficiently old snapshot are skipped (reported, not alerted) — avoids
  * false alerts during the first month after rollout. Repos with an active
- * [com.secman.domain.GithubRepoAlertException] are skipped; repos without an
- * `ownerEmail` are reported as unmapped.
+ * [com.secman.domain.GithubRepoAlertException] are skipped; repos without effective
+ * recipients (see [GithubRepoRecipientService]: manual owner, confirmed contacts, custom property or
+ * inferred contacts) are reported as unmapped.
  *
  * Pure DB operation — no GitHub call. Triggered by
  * `POST /api/cli/github-repo-alerts/send` (CLI `alert-github-repo-owners`,
@@ -37,7 +38,8 @@ open class GithubRepoAlertService(
     private val githubRepositoryRepository: GithubRepositoryRepository,
     private val snapshotRepository: GithubRepoFindingSnapshotRepository,
     private val exceptionRepository: GithubRepoAlertExceptionRepository,
-    private val emailService: EmailService
+    private val emailService: EmailService,
+    private val recipientService: GithubRepoRecipientService
 ) {
     private val logger = LoggerFactory.getLogger(GithubRepoAlertService::class.java)
 
@@ -45,7 +47,9 @@ open class GithubRepoAlertService(
     data class AlertedRepo(
         val fullName: String,
         val htmlUrl: String?,
+        /** First effective recipient (kept for existing consumers); all of them are in [recipients]. */
         val ownerEmail: String?,
+        val recipients: List<String> = emptyList(),
         val currentCritical: Int,
         val currentHigh: Int,
         val baselineCritical: Int?,
@@ -89,8 +93,8 @@ open class GithubRepoAlertService(
         // per-repo queries.
         var pageNumber = 0
         do {
-            val page = loadPage(onlyEmail, pageNumber)
-            val repos = page.content
+            val page = loadPage(pageNumber)
+            val repos = page.content.filter { onlyEmail == null || recipientService.storedRecipients(it).any { r -> r.equals(onlyEmail, ignoreCase = true) } }
             evaluated += repos.size
             val ids = repos.mapNotNull { it.id }
             val exceptionsByRepo = if (ids.isEmpty()) emptyMap() else
@@ -117,14 +121,16 @@ open class GithubRepoAlertService(
                         continue // improving - no alert
                     }
                 }
-                if (repo.ownerEmail.isNullOrBlank()) {
+                val recipients = recipientService.viewOf(repo).recipients
+                if (recipients.isEmpty()) {
                     unmapped.add(repo.fullName)
                 }
                 alerted.add(
                     AlertedRepo(
                         fullName = repo.fullName,
                         htmlUrl = repo.htmlUrl,
-                        ownerEmail = repo.ownerEmail,
+                        ownerEmail = recipients.firstOrNull(),
+                        recipients = recipients,
                         currentCritical = repo.criticalCount,
                         currentHigh = repo.highCount,
                         baselineCritical = baseline?.criticalCount,
@@ -136,10 +142,10 @@ open class GithubRepoAlertService(
             pageNumber++
         } while (pageNumber < page.totalPages)
 
-        // One email per owner listing all their non-decreasing repos.
+        // One email per recipient listing all their non-decreasing repos.
         val byOwner = alerted
-            .filter { !it.ownerEmail.isNullOrBlank() }
-            .groupBy { it.ownerEmail!!.lowercase() }
+            .flatMap { repo -> repo.recipients.map { it to repo } }
+            .groupBy({ it.first }, { it.second })
 
         val sentRecipients = mutableListOf<String>()
         val failedRecipients = mutableListOf<String>()
@@ -189,11 +195,8 @@ open class GithubRepoAlertService(
         )
     }
 
-    private fun loadPage(onlyEmail: String?, pageNumber: Int): Page<GithubRepository> {
-        val pageable = Pageable.from(pageNumber, PAGE_SIZE, Sort.of(Sort.Order.asc("id")))
-        return if (onlyEmail != null) githubRepositoryRepository.findByOwnerEmailIgnoreCase(onlyEmail, pageable)
-        else githubRepositoryRepository.findAll(pageable)
-    }
+    private fun loadPage(pageNumber: Int): Page<GithubRepository> =
+        githubRepositoryRepository.findAll(Pageable.from(pageNumber, PAGE_SIZE, Sort.of(Sort.Order.asc("id"))))
 
     // ------------------------------------------------------------------
     // Rendering

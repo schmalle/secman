@@ -8,14 +8,10 @@ import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 
 /**
- * CRUD for [GithubOwnerEmailMapping], the default owner->email mapping used
- * to auto-fill [com.secman.domain.GithubRepository.ownerEmail] on import.
- *
- * Creating or updating a mapping immediately backfills every existing repo
- * for that owner whose `ownerEmail` is currently blank (case-insensitive
- * owner match) — repos with a manually-set or previously auto-filled
- * `ownerEmail` are left untouched. Deleting a mapping does not un-set any
- * `ownerEmail` it previously filled.
+ * CRUD for [GithubOwnerEmailMapping], the default owner->email mapping. A mapping is the ORG_MAPPING
+ * source (MEDIUM) of the owner resolution: it becomes a candidate contact at the next owner
+ * discovery and never writes [com.secman.domain.GithubRepository.ownerEmail], which stays the manual
+ * override. (Earlier versions copied the address into `ownerEmail` on import and on mapping changes.)
  */
 @Singleton
 open class GithubOwnerEmailMappingService(
@@ -51,7 +47,6 @@ open class GithubOwnerEmailMappingService(
                 createdBy = actor
             )
         )
-        backfill(trimmedOwner, normalizedEmail)
         log.info("GitHub owner email mapping created: {} -> {} by {}", trimmedOwner, normalizedEmail, actor)
         return saved
     }
@@ -60,12 +55,10 @@ open class GithubOwnerEmailMappingService(
     open fun update(id: Long, email: String): GithubOwnerEmailMapping {
         val mapping = mappingRepository.findById(id).orElseThrow { NotFoundException(id) }
         val normalizedEmail = validateAndNormalize(email)
-        val previousEmail = mapping.email
 
         mapping.email = normalizedEmail
         mapping.updatedAt = java.time.Instant.now()
         val saved = mappingRepository.update(mapping)
-        backfill(mapping.owner, normalizedEmail, replaceable = previousEmail)
         log.info("GitHub owner email mapping {} updated to {}", mapping.owner, normalizedEmail)
         return saved
     }
@@ -75,27 +68,6 @@ open class GithubOwnerEmailMappingService(
         val mapping = mappingRepository.findById(id).orElseThrow { NotFoundException(id) }
         mappingRepository.delete(mapping)
         log.info("GitHub owner email mapping for {} deleted", mapping.owner)
-    }
-
-    /**
-     * Fill `ownerEmail` on every repo for [owner] whose value is currently blank.
-     * On mapping update, [replaceable] carries the mapping's previous email so repos
-     * still holding the mapping-driven value follow the update; repos whose email was
-     * hand-edited to something else are never touched.
-     */
-    private fun backfill(owner: String, email: String, replaceable: String? = null) {
-        val repos = githubRepositoryRepository.findByOwnerIgnoreCase(owner)
-            .filter {
-                it.ownerEmail.isNullOrBlank() ||
-                    (replaceable != null && it.ownerEmail.equals(replaceable, ignoreCase = true))
-            }
-        repos.forEach { repo ->
-            repo.ownerEmail = email
-            githubRepositoryRepository.update(repo)
-        }
-        if (repos.isNotEmpty()) {
-            log.info("Backfilled ownerEmail for {} repo(s) under owner {}", repos.size, owner)
-        }
     }
 
     private fun validateAndNormalize(email: String): String {

@@ -6,28 +6,16 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import java.nio.file.Files
-import java.nio.file.Path
 
 /**
  * Runs the HTTP classification, link safety and name cases of the shared contract
  * `docs/contracts/github-owner-resolution-v1.json` against the production helpers. secman_source
  * runs the same file, so both implementations stay identical. (The owner `cases` belong to the
- * owner-resolution phase and are not run here.)
+ * owner-resolution phase and run in [GithubOwnerResolutionVectorsTest].)
  */
 class GithubContractVectorsTest {
 
-    private val vectors: JsonNode = ObjectMapper().readTree(Files.readString(locate()))
-
-    /** Walks up from the working directory (module or repository root) to the contract file. */
-    private fun locate(): Path {
-        var dir: Path? = Path.of(System.getProperty("user.dir")).toAbsolutePath()
-        while (dir != null) {
-            val candidate = dir.resolve("docs/contracts/github-owner-resolution-v1.json")
-            if (Files.isRegularFile(candidate)) return candidate
-            dir = dir.parent
-        }
-        throw IllegalStateException("docs/contracts/github-owner-resolution-v1.json not found above ${System.getProperty("user.dir")}")
-    }
+    private val vectors: JsonNode = ObjectMapper().readTree(Files.readString(ContractFiles.locate("github-owner-resolution-v1.json")))
 
     @TestFactory
     fun `classification cases`(): List<DynamicTest> = vectors.path("classificationCases").map { case ->

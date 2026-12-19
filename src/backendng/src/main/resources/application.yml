@@ -348,6 +348,23 @@ secman:
       # the run ends PARTIAL and rate_limited. The lease frees a crashed instance's lock after the TTL.
       rate-limit-reserve: ${SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE:500}
       lease-ttl: ${SECMAN_GITHUB_IMPORT_LEASE_TTL:2h}
+    # Who owns a repository (docs/GITHUB_REPOS.md): after each import, repositories that are new, were
+    # pushed since the last resolution or are older than refresh-days are resolved from the custom
+    # property, CODEOWNERS, repository admins, verified committers and owner mappings. On-demand runs
+    # (UI, CLI, MCP) work with this switched off; it only controls the run after an import.
+    owner-discovery:
+      enabled: ${SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED:false}
+      # Organisation custom properties holding the owner address(es); the first with a valid address wins.
+      custom-property-names: ${SECMAN_GITHUB_OWNER_PROPERTIES:owner-email,security-contact}
+      # Identity e-mails (OAuth, SCIM, signed commits, manual) must be in these domains; empty = any.
+      trusted-email-domains: ${SECMAN_GITHUB_TRUSTED_EMAIL_DOMAINS:}
+      commit-lookback-days: 180
+      max-commit-pages: 3
+      bot-logins: dependabot,renovate,github-actions
+      refresh-days: 7
+      # Suggestions not seen for this long are deleted; confirmed and rejected contacts stay.
+      retention-days: 180
+      max-codeowners-bytes: 131072
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

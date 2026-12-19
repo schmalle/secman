@@ -6,6 +6,7 @@ import com.secman.repository.GithubRepositoryRepository
 import com.secman.service.CSVGithubOwnerEmailMappingParser
 import com.secman.service.GithubOwnerEmailDiscoveryService
 import com.secman.service.GithubOwnerEmailMappingService
+import com.secman.service.GithubRepoRecipientService
 import com.secman.service.GithubRepositoryFilter
 import com.secman.service.GithubRepositoryQueryService
 import com.secman.service.GithubSummaryDto
@@ -47,8 +48,9 @@ import java.time.Instant
  * - `GET|POST|DELETE /api/github/repo-alert-exceptions` — exceptions from the
  *   30-day non-decrease alerting. Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
  * - `GET|POST|PUT|DELETE /api/github/owner-email-mappings` — default owner
- *   (org/user login) -> email mappings, auto-filling `ownerEmail` for repos
- *   that don't have one set. Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
+ *   (org/user login) -> email mappings, the ORG_MAPPING source of the owner resolution (they no
+ *   longer fill `ownerEmail`). Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
+ * - Owner discovery, contacts and identity links: [GithubOwnerDiscoveryController].
  * - `POST /api/github/owner-email-mappings/upload-csv` — bulk-create the
  *   above from a CSV of `owner,email` rows. ADMIN/VULN.
  */
@@ -61,7 +63,8 @@ open class GithubRepositoryController(
     private val queryService: GithubRepositoryQueryService,
     private val ownerEmailMappingService: GithubOwnerEmailMappingService,
     private val ownerEmailMappingCsvParser: CSVGithubOwnerEmailMappingParser,
-    private val ownerEmailDiscoveryService: GithubOwnerEmailDiscoveryService
+    private val ownerEmailDiscoveryService: GithubOwnerEmailDiscoveryService,
+    private val recipientService: GithubRepoRecipientService
 ) {
     private val log = LoggerFactory.getLogger(GithubRepositoryController::class.java)
 
@@ -109,7 +112,6 @@ open class GithubRepositoryController(
     @Serdeable
     data class ErrorResponse(val error: String)
 
-    private val emailRegex = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
     /**
      * Paged inventory. Filters (all optional): `instance` (web host), `status` (OK, DISABLED, FORBIDDEN,
@@ -186,23 +188,18 @@ open class GithubRepositoryController(
 
     @Put("/repositories/{id}/owner-email")
     @Secured("ADMIN", "VULN")
-    @Transactional
     open fun updateOwnerEmail(
         id: Long,
         @Body request: UpdateOwnerEmailRequest,
         authentication: Authentication
     ): HttpResponse<*> {
-        val repo = githubRepositoryRepository.findById(id).orElse(null)
-            ?: return HttpResponse.notFound(ErrorResponse("Repository not found"))
-
-        val email = request.ownerEmail?.trim()?.takeIf { it.isNotBlank() }
-        if (email != null && !emailRegex.matches(email)) {
-            return HttpResponse.badRequest(ErrorResponse("Invalid email address"))
+        return try {
+            val saved = recipientService.setManualOwner(id, request.ownerEmail, authentication.name)
+                ?: return HttpResponse.notFound(ErrorResponse("Repository not found"))
+            HttpResponse.ok(mapOf("id" to saved.id, "ownerEmail" to saved.ownerEmail, "recipients" to recipientService.storedRecipients(saved)))
+        } catch (e: IllegalArgumentException) {
+            HttpResponse.badRequest(ErrorResponse("Invalid email address"))
         }
-        repo.ownerEmail = email?.lowercase()
-        val saved = githubRepositoryRepository.update(repo)
-        log.info("Owner email for {} set to {} by {}", saved.fullName, saved.ownerEmail ?: "(none)", authentication.name)
-        return HttpResponse.ok(mapOf("id" to saved.id, "ownerEmail" to saved.ownerEmail))
     }
 
     @Get("/repo-alert-exceptions")

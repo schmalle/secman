@@ -33,7 +33,7 @@ import java.time.temporal.ChronoUnit
  * - GET  /api/github/repositories                (ADMIN/VULN/SECCHAMPION)
  * - PUT  /api/github/repositories/{id}/owner-email (ADMIN/VULN)
  * - POST/DELETE /api/github/repo-alert-exceptions (ADMIN/VULN)
- * - GET/POST/PUT/DELETE /api/github/owner-email-mappings (ADMIN/VULN/SECCHAMPION read; ADMIN/VULN write)
+ * - GET/POST/PUT/DELETE /api/github/owner-email-mappings (ADMIN/VULN/SECCHAMPION read; ADMIN/VULN write; they no longer fill ownerEmail)
  * - POST /api/cli/github-repo-alerts/send        (ADMIN)
  */
 @MicronautTest(environments = ["test"], transactional = false)
@@ -86,6 +86,8 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
                 fullName = "test-org/$name",
                 htmlUrl = "https://github.com/test-org/$name",
                 ownerEmail = ownerEmail,
+                recipients = ownerEmail?.lowercase(),
+                unowned = ownerEmail == null,
                 criticalCount = critical,
                 highCount = high,
                 lastImportAt = Instant.now()
@@ -410,7 +412,7 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `VULN creates an owner email mapping, backfills blank repos, SECCHAMPION cannot write`() {
+    fun `VULN creates an owner email mapping that no longer fills ownerEmail, SECCHAMPION cannot write`() {
         val owner = "owner-mapping-org-${System.nanoTime()}"
         val blankRepo = seedRepoNamed("bf-${System.nanoTime()}-a", ownerEmail = null).also {
             it.owner = owner
@@ -435,7 +437,8 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
         assertThat((body["repoCount"] as Number).toLong()).isEqualTo(2)
         val mappingId = (body["id"] as Number).toLong()
 
-        assertThat(githubRepositoryRepository.findById(blankRepo.id!!).get().ownerEmail).isEqualTo("default@example.com")
+        // A mapping is the ORG_MAPPING source of the owner resolution; it never writes ownerEmail.
+        assertThat(githubRepositoryRepository.findById(blankRepo.id!!).get().ownerEmail).isNull()
         assertThat(githubRepositoryRepository.findById(manualRepo.id!!).get().ownerEmail).isEqualTo("manual@example.com")
 
         // Duplicate owner rejected
@@ -492,7 +495,7 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
         assertThat(updated.status).isEqualTo(HttpStatus.OK)
         assertThat(updated.body()!!["email"]).isEqualTo("updated@example.com")
 
-        // Manual repo still untouched after update backfill re-run
+        // Manual repo untouched after the update
         assertThat(githubRepositoryRepository.findById(manualRepo.id!!).get().ownerEmail).isEqualTo("manual@example.com")
 
         // VULN can delete; regular user denied entirely
@@ -511,8 +514,7 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
         )
         assertThat(deleted.status).isEqualTo(HttpStatus.NO_CONTENT)
 
-        // Deleting the mapping does not un-set the already-backfilled repo email
-        assertThat(githubRepositoryRepository.findById(blankRepo.id!!).get().ownerEmail).isEqualTo("updated@example.com")
+        assertThat(githubRepositoryRepository.findById(blankRepo.id!!).get().ownerEmail).isNull()
     }
 
     @Test
@@ -566,7 +568,8 @@ class GithubRepositoryControllerIntegrationTest : BaseIntegrationTest() {
     ): GithubRepository = githubRepositoryRepository.save(
         GithubRepository(
             githubRepoId = System.nanoTime(), githubInstance = instance, name = "$marker-$name", owner = "tenant-org",
-            fullName = "tenant-org/$marker-$name", ownerEmail = ownerEmail, criticalCount = critical, highCount = high,
+            fullName = "tenant-org/$marker-$name", ownerEmail = ownerEmail, recipients = ownerEmail?.lowercase(),
+            unowned = ownerEmail == null, criticalCount = critical, highCount = high,
             mediumCount = medium, lowCount = low, alertsStatus = status, lastImportAt = Instant.now(),
             removedAt = if (removed) Instant.now() else null
         )

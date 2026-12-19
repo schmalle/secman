@@ -2,12 +2,10 @@ package com.secman.service
 
 import com.secman.domain.AlertsStatus
 import com.secman.domain.GithubAppConfig
-import com.secman.domain.GithubOwnerEmailMapping
 import com.secman.domain.GithubRepoDependabotAlert
 import com.secman.domain.GithubRepoFindingSnapshot
 import com.secman.domain.GithubRepository
 import com.secman.repository.GithubAppConfigRepository
-import com.secman.repository.GithubOwnerEmailMappingRepository
 import com.secman.repository.GithubRepoDependabotAlertRepository
 import com.secman.repository.GithubRepoFindingSnapshotRepository
 import com.secman.repository.GithubRepositoryRepository
@@ -33,7 +31,6 @@ class GithubRepoImportServiceTest {
     private lateinit var snapshotRepository: GithubRepoFindingSnapshotRepository
     private lateinit var alertRepository: GithubRepoDependabotAlertRepository
     private lateinit var client: GithubAppClientService
-    private lateinit var ownerEmailMappingRepository: GithubOwnerEmailMappingRepository
     private lateinit var entityManager: EntityManager
     private lateinit var hostPolicy: GithubApiHostPolicy
     private lateinit var service: GithubRepoImportService
@@ -50,12 +47,11 @@ class GithubRepoImportServiceTest {
         snapshotRepository = mockk()
         alertRepository = mockk()
         client = mockk()
-        ownerEmailMappingRepository = mockk()
         entityManager = mockk()
         hostPolicy = mockk(relaxed = true)
         service = GithubRepoImportService(
             configRepository, repoRepository, snapshotRepository, alertRepository, client,
-            ownerEmailMappingRepository, entityManager, hostPolicy, 7
+            entityManager, hostPolicy, 7
         )
         // Production gets the AOP self-proxy injected; the plain instance suffices in unit tests.
         // The field is private (public/internal visibility crashes the bean graph), so set via reflection.
@@ -81,7 +77,6 @@ class GithubRepoImportServiceTest {
         every { alertRepository.saveAll(any<Iterable<GithubRepoDependabotAlert>>()) } answers { firstArg() }
         every { alertRepository.updateAll(any<Iterable<GithubRepoDependabotAlert>>()) } answers { firstArg() }
         every { alertRepository.deleteAll(any<Iterable<GithubRepoDependabotAlert>>()) } returns Unit
-        every { ownerEmailMappingRepository.findByOwnerIgnoreCase(any()) } returns Optional.empty()
     }
 
     private fun repoDto(id: Long, fullName: String = "org/repo$id") =
@@ -507,17 +502,15 @@ class GithubRepoImportServiceTest {
     }
 
     @Test
-    fun `auto-fills ownerEmail from mapping for new repo with blank ownerEmail`() {
+    fun `the import no longer fills ownerEmail from an owner mapping`() {
         listRepos(repoDto(7))
         every { client.countOpenDependabotAlerts("token", "org", "repo7", api) } returns counts()
-        every { ownerEmailMappingRepository.findByOwnerIgnoreCase("org") } returns
-            Optional.of(GithubOwnerEmailMapping(id = 1, owner = "org", email = "org-default@example.com", createdBy = "admin"))
 
         service.importRepositories()
 
         val savedRepo = slot<GithubRepository>()
         verify { repoRepository.save(capture(savedRepo)) }
-        assertThat(savedRepo.captured.ownerEmail).isEqualTo("org-default@example.com")
+        assertThat(savedRepo.captured.ownerEmail).isNull()
     }
 
     @Test
@@ -533,7 +526,7 @@ class GithubRepoImportServiceTest {
     }
 
     @Test
-    fun `re-import does not overwrite a manually-set ownerEmail even when a mapping now exists`() {
+    fun `re-import keeps a manually-set ownerEmail`() {
         val existing = GithubRepository(
             id = 42, githubRepoId = 7, name = "repo7", owner = "org", fullName = "org/repo7",
             ownerEmail = "manual@example.com"
@@ -542,15 +535,12 @@ class GithubRepoImportServiceTest {
         every { entityManager.find(GithubRepository::class.java, 42L, LockModeType.PESSIMISTIC_WRITE) } returns existing
         listRepos(repoDto(7))
         every { client.countOpenDependabotAlerts("token", "org", "repo7", api) } returns counts()
-        every { ownerEmailMappingRepository.findByOwnerIgnoreCase("org") } returns
-            Optional.of(GithubOwnerEmailMapping(id = 1, owner = "org", email = "org-default@example.com", createdBy = "admin"))
 
         service.importRepositories()
 
         val updated = slot<GithubRepository>()
         verify { repoRepository.update(capture(updated)) }
         assertThat(updated.captured.ownerEmail).isEqualTo("manual@example.com")
-        verify(exactly = 0) { ownerEmailMappingRepository.findByOwnerIgnoreCase(any()) }
     }
 
     @Test

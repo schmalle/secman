@@ -162,6 +162,7 @@ open class OAuthService(
     private val emailSender: EmailSender,
     private val oauthConfig: OAuthConfig,
     private val jwksValidationService: JwksValidationService,
+    private val githubIdentityLinks: GithubIdentityLinkService,
     @Client("\${oauth.http-client.url:https://api.github.com}") private val githubApiClient: HttpClient,
     @Client private val genericHttpClient: HttpClient
 ) {
@@ -524,6 +525,7 @@ open class OAuthService(
                     return CallbackResult.Error(OAuthErrorCode.USER_CREATION_FAILED.userMessage)
                 }
                 val user = userResult.user
+                if (emailFromIdToken == null) recordGithubIdentity(provider, userInfo, user)
                 logger.info("[{}] User resolved: id={}, username={}, isNew={}, roles={}",
                     correlationId, user.id, user.username, userResult.isNewUser, user.roles)
 
@@ -848,6 +850,18 @@ open class OAuthService(
         }
     }
     
+    /**
+     * Remembers which GitHub account belongs to the SecMan user, so owner discovery can turn a GitHub login
+     * into a verified address. Only acts for a configured GitHub API user endpoint; never breaks the login.
+     */
+    private fun recordGithubIdentity(provider: IdentityProvider, info: UserInfoResponse, user: User) {
+        try {
+            githubIdentityLinks.recordOAuthLogin(provider.userInfoUrl, info.id, info.login, user.id, user.email)
+        } catch (e: Exception) {
+            logger.warn("GitHub identity link could not be recorded (login continues): {}", e.javaClass.simpleName)
+        }
+    }
+
     private fun parseJsonResponse(response: String): Map<String, Any> {
         return try {
             @Suppress("UNCHECKED_CAST")

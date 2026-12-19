@@ -82,6 +82,9 @@ interface UserRepository : JpaRepository<User, Long> {
 
     fun findByUsername(username: String): Optional<User>
 
+    /** Batch lookup by username (collation decides case); used by the GitHub owner resolution. */
+    fun findByUsernameIn(usernames: Collection<String>): List<User>
+
     fun findByEmail(email: String): Optional<User>
 
     fun findByEmailIgnoreCase(email: String): Optional<User>

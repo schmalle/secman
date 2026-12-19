@@ -44,7 +44,9 @@ class GithubRepoAlertServiceTest {
         snapshotRepository = mockk()
         exceptionRepository = mockk()
         emailService = mockk()
-        service = GithubRepoAlertService(repoRepository, snapshotRepository, exceptionRepository, emailService)
+        val settings = GithubOwnerDiscoverySettings(false, "owner-email", "", 180, 3, "", 7, 180, 131072, 500)
+        val recipients = GithubRepoRecipientService(repoRepository, mockk(), settings)
+        service = GithubRepoAlertService(repoRepository, snapshotRepository, exceptionRepository, emailService, recipients)
 
         every { exceptionRepository.findByGithubRepositoryIdIn(any()) } answers {
             val ids = firstArg<List<Long>>()
@@ -71,6 +73,8 @@ class GithubRepoAlertServiceTest {
         owner = fullName.substringBefore('/'),
         fullName = fullName,
         ownerEmail = ownerEmail,
+        recipients = ownerEmail?.lowercase(),
+        unowned = ownerEmail == null,
         criticalCount = critical,
         highCount = high
     )
@@ -275,9 +279,7 @@ class GithubRepoAlertServiceTest {
     fun `onlyEmail restricts alerts to the matching owner`() {
         val first = repo(1, fullName = "org/a", critical = 1, high = 0, ownerEmail = "target@example.com")
         val second = repo(2, fullName = "org/b", critical = 1, high = 0, ownerEmail = "other@example.com")
-        every { repoRepository.findByOwnerEmailIgnoreCase("TARGET@example.com", any()) } answers {
-            Page.of(listOf(first), secondArg<Pageable>(), 1L)
-        }
+        stubRepos(first, second)
         stubBaseline(1, baseline(1, critical = 1, high = 0))
         stubBaseline(2, baseline(2, critical = 1, high = 0))
 
@@ -342,6 +344,36 @@ class GithubRepoAlertServiceTest {
         assertThat(html).contains("href=\"https://github.com/org/a&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\"")
         assertThat(html).doesNotContain("javascript:")
         assertThat(html).contains("org/b")
+    }
+
+    @Test
+    fun `a repo with several effective recipients mails each of them once with all their repos`() {
+        val twoRecipients = repo(1, fullName = "org/a", critical = 1).also { it.recipients = "one@example.com,two@example.com"; it.ownerEmail = null }
+        val oneRecipient = repo(2, fullName = "org/b", critical = 1).also { it.recipients = "two@example.com"; it.ownerEmail = null }
+        stubRepos(twoRecipients, oneRecipient)
+        stubBaseline(1, baseline(1, critical = 1, high = 0))
+        stubBaseline(2, baseline(2, critical = 1, high = 0))
+
+        val result = service.sendGithubRepoAlerts(dryRun = false)
+
+        assertThat(result.recipients).containsExactlyInAnyOrder("one@example.com", "two@example.com")
+        assertThat(result.alertedRepos.first { it.fullName == "org/a" }.recipients).containsExactly("one@example.com", "two@example.com")
+        assertThat(result.alertedRepos.first { it.fullName == "org/a" }.ownerEmail).isEqualTo("one@example.com")
+        verify(exactly = 2) { emailService.sendEmailWithInlineImages(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an inferred recipient without a manual owner is used and a repo with none is unmapped`() {
+        val inferred = repo(1, fullName = "org/a", critical = 1, ownerEmail = null).also { it.recipients = "dev@example.com"; it.unowned = false }
+        val none = repo(2, fullName = "org/b", critical = 1, ownerEmail = null)
+        stubRepos(inferred, none)
+        stubBaseline(1, baseline(1, critical = 1, high = 0))
+        stubBaseline(2, baseline(2, critical = 1, high = 0))
+
+        val result = service.sendGithubRepoAlerts(dryRun = true)
+
+        assertThat(result.unmappedRepos).containsExactly("org/b")
+        assertThat(result.alertedRepos.first { it.fullName == "org/a" }.ownerEmail).isEqualTo("dev@example.com")
     }
 
     /** Builds [GithubRepoAlertService.AlertedRepo] rows for the rendering tests. */

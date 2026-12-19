@@ -609,6 +609,36 @@ open class GithubAppClientService(
         return text(node.path("email"))?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * One classified GET for the owner-evidence collectors. [body] is the parsed JSON of an OK answer
+     * only; [nextLink] is the `rel="next"` URL when it stays on the API origin. Nothing of an error
+     * body is kept.
+     */
+    class EvidenceResponse(
+        val responseClass: GithubResponseClass,
+        val status: Int,
+        val body: JsonNode?,
+        val nextLink: String?
+    )
+
+    /**
+     * Reads [url] (absolute, same origin as [apiBaseUrl]) with the installation [token]. A rate limit
+     * throws [GithubRateLimitedException] after the one bounded retry; every other outcome is returned
+     * so the caller can degrade that evidence source instead of failing the repository.
+     */
+    open fun readEvidence(token: String, url: String, apiBaseUrl: String = this.apiBaseUrl): EvidenceResponse {
+        require(GithubUrls.sameOrigin(apiBaseUrl, url)) { "Evidence URL is not on the GitHub API origin" }
+        val response = send(requestUrl("GET", url, token), retryOnRateLimit = true, retryOnServerError = true)
+        val responseClass = classify(response)
+        if (responseClass == GithubResponseClass.RATE_LIMITED) {
+            throw GithubRateLimitedException("GitHub API rate limit reached while reading owner evidence", response.status)
+        }
+        val body = if (responseClass == GithubResponseClass.OK) runCatching { objectMapper.readTree(response.body) }.getOrNull() else null
+        val effective = if (responseClass == GithubResponseClass.OK && body == null) GithubResponseClass.ERROR else responseClass
+        val next = response.nextLink?.takeIf { GithubUrls.sameOrigin(apiBaseUrl, it) }
+        return EvidenceResponse(effective, response.status, body, next)
+    }
+
     // ------------------------------------------------------------------
     // HTTP plumbing
     // ------------------------------------------------------------------

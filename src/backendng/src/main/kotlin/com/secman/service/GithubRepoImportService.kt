@@ -6,7 +6,6 @@ import com.secman.domain.GithubRepoDependabotAlert
 import com.secman.domain.GithubRepoFindingSnapshot
 import com.secman.domain.GithubRepository
 import com.secman.repository.GithubAppConfigRepository
-import com.secman.repository.GithubOwnerEmailMappingRepository
 import com.secman.repository.GithubRepoDependabotAlertRepository
 import com.secman.repository.GithubRepoFindingSnapshotRepository
 import com.secman.repository.GithubRepositoryRepository
@@ -36,8 +35,8 @@ import java.time.temporal.ChronoUnit
  * Triggered by `POST /api/github/import` (CLI `import-github-repos`, MCP `import_github_repos`, or
  * the UI "Import now" button).
  *
- * When a repo's `ownerEmail` is blank, it is auto-filled from [GithubOwnerEmailMappingRepository]
- * (owner login -> default email); a manually-set or previously auto-filled value is never overwritten.
+ * The import never writes `ownerEmail` (the manual override); owners are resolved afterwards by the
+ * owner discovery, in which an owner mapping is the ORG_MAPPING source.
  */
 @Singleton
 open class GithubRepoImportService(
@@ -46,7 +45,6 @@ open class GithubRepoImportService(
     private val snapshotRepository: GithubRepoFindingSnapshotRepository,
     private val alertRepository: GithubRepoDependabotAlertRepository,
     private val githubClient: GithubAppClientService,
-    private val ownerEmailMappingRepository: GithubOwnerEmailMappingRepository,
     private val entityManager: EntityManager,
     private val hostPolicy: GithubApiHostPolicy,
     @Value("\${secman.github.import.status-refresh-days:7}") private val statusRefreshDays: Long,
@@ -395,12 +393,8 @@ open class GithubRepoImportService(
         val repo = existing ?: GithubRepository()
         applyMetadata(repo, repoDto, instance, connectionId, installationId, now)
         if (statusChecked) repo.alertsStatusCheckedAt = now
-        // ownerEmail is user-maintained; only auto-filled from github_owner_email_mapping when
-        // currently blank — never overwrites a manually-set or previously auto-filled value.
-        if (repo.ownerEmail.isNullOrBlank()) {
-            ownerEmailMappingRepository.findByOwnerIgnoreCase(repoDto.owner)
-                .ifPresent { repo.ownerEmail = it.email }
-        }
+        // ownerEmail is the user-maintained manual override. Owner mappings are no longer copied into it:
+        // they are the ORG_MAPPING source of the owner resolution (GithubOwnerDiscoveryService).
         val outcome = counts.effectiveOutcome
         if (outcome == GithubResponseClass.OK) applyOkCounts(repo, counts, now) else applyNonOkStatus(repo, outcome, counts.detail)
         val saved = if (isNew) githubRepositoryRepository.save(repo) else githubRepositoryRepository.update(repo)

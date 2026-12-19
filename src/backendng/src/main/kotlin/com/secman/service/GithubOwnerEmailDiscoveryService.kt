@@ -12,8 +12,9 @@ import org.slf4j.LoggerFactory
  * system: for every already-imported [com.secman.domain.GithubRepository] with no
  * `ownerEmail` set, looks up the owner's public GitHub profile email
  * (`GET /users/{owner}`, via [GithubAppClientService.fetchPublicEmail]) and — unless
- * `dryRun` — creates a mapping via [GithubOwnerEmailMappingService.create], which also
- * backfills every matching repo, exactly like a manually-created mapping.
+ * `dryRun` — creates a mapping via [GithubOwnerEmailMappingService.create], exactly like a
+ * manually-created mapping. A mapping is the ORG_MAPPING (MEDIUM) source of the owner
+ * resolution; it does not write `ownerEmail`.
  *
  * Never calls GitHub's repo-listing API; only touches owners that don't already have a
  * mapping. Triggered explicitly via CLI (`manage-github-owner-mappings discover`) or MCP

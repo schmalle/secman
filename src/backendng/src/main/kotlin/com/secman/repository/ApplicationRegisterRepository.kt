@@ -13,6 +13,9 @@ interface ApplicationRegisterRepository : JpaRepository<ApplicationRegister, Lon
 
     fun existsByCarIdIgnoreCase(carId: String): Boolean
 
+    /** Entries that name a GitHub repository; paged so the owner resolution never loads the whole register. */
+    fun findByGithubRepositoryUrlIsNotNull(pageable: io.micronaut.data.model.Pageable): io.micronaut.data.model.Page<ApplicationRegister>
+
     @Query("SELECT a.carId FROM ApplicationRegister a")
     fun findAllCarIds(): List<String>
 
