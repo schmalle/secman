@@ -176,6 +176,7 @@ Run the import daily (cron-safe, idempotent upsert) and the alert e.g. weekly:
 ```
 
 Future work: an in-backend scheduler (following `scheduler/AwsAccountRiskAssessmentReminderScheduler.kt`) could replace the cron entries.
+That scheduler, multi-tenant connections, all-severity counts and owner discovery without metadata are planned in [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_PLAN.md) (design: [`GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md`](GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md)).
 
 ## Files
 
