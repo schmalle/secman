@@ -12,6 +12,7 @@ import com.secman.cli.commands.DeleteAllRequirementsCommand
 import com.secman.cli.commands.EolSyncCommand
 import com.secman.cli.commands.ExportRequirementsCommand
 import com.secman.cli.commands.ImportGithubReposCommand
+import com.secman.cli.commands.ListGithubReposCommand
 import com.secman.cli.commands.InstalledProductsCommand
 import com.secman.cli.commands.ManageGithubOwnerMappingsCommand
 import com.secman.cli.commands.ManageUserMappingsCommand
@@ -338,6 +339,9 @@ class SecmanCli {
             args[0] == "import-github-repos" -> {
                 runPicocli(ImportGithubReposCommand::class.java, args)
             }
+            args[0] == "list-github-repos" -> {
+                runPicocli(ListGithubReposCommand::class.java, args)
+            }
             args[0] == "manage-github-owner-mappings" -> {
                 runPicocli(ManageGithubOwnerMappingsCommand::class.java, args)
             }
@@ -428,7 +432,8 @@ class SecmanCli {
                 manage-workgroups      Manage workgroup asset assignments (list, assign, remove)
 
               GitHub:
-                import-github-repos    Import GitHub repositories via the configured GitHub App (ADMIN)
+                import-github-repos    Import GitHub repositories via the configured GitHub App(s) (ADMIN)
+                list-github-repos      List imported GitHub repositories with alert counts per severity
                 alert-github-repo-owners  Alert repo owners whose high/critical vuln count has not decreased (ADMIN)
                 manage-github-owner-mappings  Manage GitHub owner (org/user login) to default email mappings
 
@@ -767,8 +772,41 @@ class SecmanCli {
                   secman send-patch-notifications s --days 14 --dry-run
             """.trimIndent(),
 
+            "list-github-repos" to """
+                secman list-github-repos - List imported GitHub repositories with open Dependabot alerts
+
+                Usage: secman list-github-repos [options]
+
+                Options:
+                  --instance <host>        Only one GitHub instance (github.com, ghe.corp.example)
+                  --unowned                Only repositories without a notification email
+                  --min-severity <level>   critical | high | medium | low: only repositories with an
+                                           open alert of at least that severity
+                  --format <table|json>    Output format (default table)
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            Print stack traces on failure
+
+                Description:
+                  Reads the repository inventory (all enabled GitHub connections, so github.com and
+                  enterprise tenants side by side) with the open alert counts of all four severities
+                  and the alerts status (OK, DISABLED, FORBIDDEN, ERROR, UNKNOWN). Repositories that a
+                  complete GitHub listing no longer contains are not shown. Read-only.
+
+                Exit codes:
+                  0  success
+                  1  authentication or request failed
+                  2  invalid option value
+
+                Examples:
+                  secman list-github-repos
+                  secman list-github-repos --instance ghe.corp.example --min-severity high
+                  secman list-github-repos --unowned --format json
+            """.trimIndent(),
+
             "import-github-repos" to """
-                secman import-github-repos - Import GitHub repositories via the configured GitHub App
+                secman import-github-repos - Import GitHub repositories via the configured GitHub App(s)
 
                 Usage: secman import-github-repos [options]
 
@@ -779,14 +817,15 @@ class SecmanCli {
                   --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
 
                 Description:
-                  Triggers the backend to import every repository accessible to the GitHub App
-                  configured under Admin -> GitHub App. For each repository the backend fetches
-                  the open Dependabot alerts, stores the high/critical counts on the repository
+                  Triggers the backend to import every repository accessible to every enabled GitHub App
+                  connection configured under Admin -> GitHub App (github.com and enterprise tenants
+                  side by side, all installations of each App). For each repository the backend reads
+                  the open Dependabot alerts, stores the critical/high/medium/low counts on the repository
                   record and writes one finding snapshot per run. Those snapshots are the
                   history that alert-github-repo-owners compares against.
 
                   The GitHub credentials live in the backend (encrypted); this command needs
-                  only secman ADMIN credentials. Requires an active GitHub App configuration.
+                  only secman ADMIN credentials. Requires at least one enabled GitHub App connection.
                   Re-runs upsert by the stable GitHub repository id (rename-safe).
 
                 Exit codes:

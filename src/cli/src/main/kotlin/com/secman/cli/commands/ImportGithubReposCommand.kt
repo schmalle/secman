@@ -8,16 +8,16 @@ import jakarta.inject.Singleton
 /**
  * CLI command to import GitHub repositories into secman.
  *
- * The GitHub calls happen server-side using the GitHub App credentials
- * configured under Admin → GitHub App: the backend lists the installation's
- * repositories, counts each repo's open Dependabot alerts (high/critical),
+ * The GitHub calls happen server-side using the GitHub App credentials of every enabled
+ * connection configured under Admin → GitHub App: the backend lists each connection's
+ * installations and repositories, counts each repo's open Dependabot alerts (all four severities),
  * upserts the repository inventory and writes one finding snapshot per repo
  * — the history behind `alert-github-repo-owners`.
  */
 @Singleton
 @Command(
     name = "import-github-repos",
-    description = ["Import GitHub repositories (and their open high/critical Dependabot alert counts) via the configured GitHub App"],
+    description = ["Import GitHub repositories (and their open Dependabot alert counts) via the configured GitHub App"],
     mixinStandardHelpOptions = true
 )
 class ImportGithubReposCommand : Runnable {
@@ -70,6 +70,9 @@ class ImportGithubReposCommand : Runnable {
             val updated = (result["reposUpdated"] as? Number)?.toInt() ?: 0
             val totalCritical = (result["totalCritical"] as? Number)?.toInt() ?: 0
             val totalHigh = (result["totalHigh"] as? Number)?.toInt() ?: 0
+            val totalMedium = (result["totalMedium"] as? Number)?.toInt() ?: 0
+            val totalLow = (result["totalLow"] as? Number)?.toInt() ?: 0
+            val removed = (result["reposRemoved"] as? Number)?.toInt() ?: 0
             @Suppress("UNCHECKED_CAST")
             val alertsDisabled = (result["reposWithAlertsDisabled"] as? List<String>) ?: emptyList()
             @Suppress("UNCHECKED_CAST")
@@ -80,9 +83,18 @@ class ImportGithubReposCommand : Runnable {
             println("Updated:                  $updated")
             println("Open critical alerts:     $totalCritical")
             println("Open high alerts:         $totalHigh")
+            println("Open medium alerts:       $totalMedium")
+            println("Open low alerts:          $totalLow")
+            println("No longer listed:         $removed")
             println("Alerts disabled/hidden:   ${alertsDisabled.size}")
             println("Errors:                   ${errors.size}")
 
+            if (verbose) {
+                (result["connections"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach {
+                    println("   ${it["displayName"]} (${it["instanceHost"]}): ${it["installations"]} installation(s), " +
+                        "${it["reposDiscovered"]} repositories, ${it["errors"]} errors")
+                }
+            }
             if (verbose && alertsDisabled.isNotEmpty()) {
                 println()
                 println("Repositories with Dependabot alerts disabled or inaccessible:")
