@@ -11,6 +11,7 @@ import com.secman.cli.commands.DeleteAssetNotSeenCommand
 import com.secman.cli.commands.DeleteAllRequirementsCommand
 import com.secman.cli.commands.EolSyncCommand
 import com.secman.cli.commands.ExportRequirementsCommand
+import com.secman.cli.commands.GithubImportRunsCommand
 import com.secman.cli.commands.ImportGithubReposCommand
 import com.secman.cli.commands.ListGithubReposCommand
 import com.secman.cli.commands.InstalledProductsCommand
@@ -339,6 +340,9 @@ class SecmanCli {
             args[0] == "import-github-repos" -> {
                 runPicocli(ImportGithubReposCommand::class.java, args)
             }
+            args[0] == "github-import-runs" -> {
+                runPicocli(GithubImportRunsCommand::class.java, args)
+            }
             args[0] == "list-github-repos" -> {
                 runPicocli(ListGithubReposCommand::class.java, args)
             }
@@ -433,6 +437,7 @@ class SecmanCli {
 
               GitHub:
                 import-github-repos    Import GitHub repositories via the configured GitHub App(s) (ADMIN)
+                github-import-runs     Show GitHub import runs (status, trigger, counts, errors)
                 list-github-repos      List imported GitHub repositories with alert counts per severity
                 alert-github-repo-owners  Alert repo owners whose high/critical vuln count has not decreased (ADMIN)
                 manage-github-owner-mappings  Manage GitHub owner (org/user login) to default email mappings
@@ -811,6 +816,10 @@ class SecmanCli {
                 Usage: secman import-github-repos [options]
 
                 Options:
+                  --wait / --no-wait       Wait for the import and report it (default), or only start it
+                                           and print the run id
+                  --timeout <duration>     Longest wait, e.g. 90s, 30m, 2h (default 30m); the import
+                                           keeps running in the backend after a timeout
                   --verbose, -v            Detailed logging (list per-repo errors and disabled repos)
                   --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
                   --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
@@ -828,13 +837,52 @@ class SecmanCli {
                   only secman ADMIN credentials. Requires at least one enabled GitHub App connection.
                   Re-runs upsert by the stable GitHub repository id (rename-safe).
 
+                  The import runs as a background job under a lease shared with the scheduled import
+                  (SECMAN_GITHUB_IMPORT_ENABLED), so only one import runs at a time; the command polls
+                  the run, which avoids proxy idle timeouts. Against an older backend it falls back to
+                  the synchronous call.
+
                 Exit codes:
                   0  import completed without errors
-                  1  import failed or completed with per-repo errors
+                  1  import failed, partial (per-repo errors or API rate limit reached), timed out
+                     or another import is already running
+                  2  invalid option value
 
                 Examples:
                   secman import-github-repos
                   secman import-github-repos --verbose
+                  secman import-github-repos --no-wait
+                  secman import-github-repos --timeout 2h
+            """.trimIndent(),
+
+            "github-import-runs" to """
+                secman github-import-runs - Show GitHub import runs
+
+                Usage: secman github-import-runs [options]
+
+                Options:
+                  --id <run>               Show one run in full (counts, rate-limit flag, errors)
+                  --limit <1-100>          Runs to list (default 20, newest first)
+                  --format <table|json>    Output format (default table)
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            Show every error of a run and stack traces on failure
+
+                Description:
+                  Reads the import history written by every trigger: the scheduler, the UI, the CLI
+                  and MCP. Statuses: RUNNING, SUCCESS, PARTIAL (per-repo errors or rate limit),
+                  FAILURE. Read-only.
+
+                Exit codes:
+                  0  success (with --id: the run ended SUCCESS)
+                  1  request failed, run not found, or (with --id) the run did not end SUCCESS
+                  2  invalid option value
+
+                Examples:
+                  secman github-import-runs
+                  secman github-import-runs --id 42 --verbose
+                  secman github-import-runs --format json
             """.trimIndent(),
 
             "manage-github-owner-mappings" to """

@@ -130,6 +130,7 @@ class SecmanCliTest {
             "manage-user-mappings",
             "manage-workgroups",
             "import-github-repos",
+            "github-import-runs",
             "alert-github-repo-owners",
             "manage-github-owner-mappings",
             "port-scan",
