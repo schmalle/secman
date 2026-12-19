@@ -328,6 +328,14 @@ secman:
     welcome-template: ${SECMAN_ONBOARDING_WELCOME_TEMPLATE:account-welcome}
     questionnaire-template: ${SECMAN_ONBOARDING_QUESTIONNAIRE_TEMPLATE:account-onboarding-questionnaire}
     reminder-template: ${SECMAN_ONBOARDING_REMINDER_TEMPLATE:account-onboarding-reminder}
+  github:
+    # API hosts a GitHub App connection may use (comma-separated, exact names). The API base URL
+    # must be https and its host must be listed here; GHE.com tenants are api.<tenant>.ghe.com,
+    # GHES is the appliance host (base URL ends in /api/v3).
+    allowed-api-hosts: ${SECMAN_GITHUB_ALLOWED_API_HOSTS:api.github.com}
+    # Hosts from the list above that may resolve to private/loopback addresses (GHES on an
+    # internal network). Link-local (cloud metadata) stays refused. Empty = public addresses only.
+    private-api-hosts: ${SECMAN_GITHUB_PRIVATE_API_HOSTS:}
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

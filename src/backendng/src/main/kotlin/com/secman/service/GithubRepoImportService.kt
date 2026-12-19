@@ -24,6 +24,9 @@ import java.time.Instant
  * each repo's [GithubRepoDependabotAlert] rows with the freshly fetched
  * per-alert detail (current-state only — delete then reinsert).
  *
+ * Only a fully classified OK answer replaces a repo's alert rows, counts and snapshot; disabled,
+ * forbidden, failed and rate-limited answers leave them untouched (a missing answer is not zero).
+ *
  * Triggered by `POST /api/github/import` (CLI `import-github-repos`, MCP
  * `import_github_repos`, or the UI "Import now" button).
  *
@@ -39,7 +42,8 @@ open class GithubRepoImportService(
     private val alertRepository: GithubRepoDependabotAlertRepository,
     private val githubClient: GithubAppClientService,
     private val ownerEmailMappingRepository: GithubOwnerEmailMappingRepository,
-    private val entityManager: EntityManager
+    private val entityManager: EntityManager,
+    private val hostPolicy: GithubApiHostPolicy
 ) {
     private val logger = LoggerFactory.getLogger(GithubRepoImportService::class.java)
 
@@ -70,6 +74,7 @@ open class GithubRepoImportService(
         }
 
         val apiBaseUrl = config.effectiveApiBaseUrl()
+        hostPolicy.requireAllowed(apiBaseUrl)
         val token = githubClient.getInstallationToken(config)
         val discovered = githubClient.listInstallationRepositories(token, apiBaseUrl)
         logger.info("GitHub import: discovered {} repositories", discovered.size)
@@ -82,20 +87,29 @@ open class GithubRepoImportService(
         val alertsDisabled = mutableListOf<String>()
         val errors = mutableListOf<String>()
 
-        for (repoDto in discovered) {
+        for ((index, repoDto) in discovered.withIndex()) {
             try {
                 val counts = githubClient.countOpenDependabotAlerts(token, repoDto.owner, repoDto.name, apiBaseUrl)
-                if (counts.disabled) {
-                    alertsDisabled.add(repoDto.fullName)
+                when (counts.effectiveOutcome) {
+                    GithubResponseClass.OK -> {
+                        totalCritical += counts.critical
+                        totalHigh += counts.high
+                        // Via the self proxy so @Transactional applies; deadlock-retried because the
+                        // per-repo transaction takes a PESSIMISTIC_WRITE lock on the repo row.
+                        val wasNew = DeadlockRetry.withRetry("github-import ${repoDto.fullName}") {
+                            selfProvider.get().persistRepo(repoDto, counts, now, githubInstance(apiBaseUrl))
+                        }
+                        if (wasNew) created++ else updated++
+                    }
+                    // Stored counts, alerts and snapshots stay as they were: a missing answer is not "zero".
+                    GithubResponseClass.DISABLED -> alertsDisabled.add(repoDto.fullName)
+                    else -> errors.add("${repoDto.fullName}: ${counts.detail ?: counts.effectiveOutcome.name.lowercase()}")
                 }
-                totalCritical += counts.critical
-                totalHigh += counts.high
-                // Via the self proxy so @Transactional applies; deadlock-retried because the
-                // per-repo transaction takes a PESSIMISTIC_WRITE lock on the repo row.
-                val wasNew = DeadlockRetry.withRetry("github-import ${repoDto.fullName}") {
-                    selfProvider.get().persistRepo(repoDto, counts, now, githubInstance(apiBaseUrl))
-                }
-                if (wasNew) created++ else updated++
+            } catch (e: GithubAppClientService.GithubRateLimitedException) {
+                logger.warn("GitHub import stopped at {}: rate limited", repoDto.fullName)
+                errors.add("${repoDto.fullName}: ${e.message}")
+                discovered.drop(index + 1).forEach { errors.add("${it.fullName}: not processed (rate limited)") }
+                break
             } catch (e: Exception) {
                 logger.warn("GitHub import: failed for {}: {}", repoDto.fullName, e.message)
                 errors.add("${repoDto.fullName}: ${e.message}")

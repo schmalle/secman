@@ -25,7 +25,8 @@ open class GithubOwnerEmailDiscoveryService(
     private val githubRepositoryRepository: GithubRepositoryRepository,
     private val ownerEmailMappingRepository: GithubOwnerEmailMappingRepository,
     private val ownerEmailMappingService: GithubOwnerEmailMappingService,
-    private val githubClient: GithubAppClientService
+    private val githubClient: GithubAppClientService,
+    private val hostPolicy: GithubApiHostPolicy
 ) {
     private val log = LoggerFactory.getLogger(GithubOwnerEmailDiscoveryService::class.java)
 
@@ -53,6 +54,7 @@ open class GithubOwnerEmailDiscoveryService(
             IllegalStateException("No active GitHub App configuration — configure one under Admin → GitHub App")
         }
         val apiBaseUrl = config.effectiveApiBaseUrl()
+        hostPolicy.requireAllowed(apiBaseUrl)
         val token = githubClient.getInstallationToken(config)
 
         val ownersToRepoCount = githubRepositoryRepository.findByOwnerEmailIsNull()

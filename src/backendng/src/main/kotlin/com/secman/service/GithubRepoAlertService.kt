@@ -5,6 +5,9 @@ import com.secman.domain.GithubRepository
 import com.secman.repository.GithubRepoAlertExceptionRepository
 import com.secman.repository.GithubRepoFindingSnapshotRepository
 import com.secman.repository.GithubRepositoryRepository
+import io.micronaut.data.model.Page
+import io.micronaut.data.model.Pageable
+import io.micronaut.data.model.Sort
 import io.micronaut.serde.annotation.Serdeable
 import jakarta.inject.Singleton
 import org.slf4j.LoggerFactory
@@ -76,50 +79,62 @@ open class GithubRepoAlertService(
         val now = Instant.now()
         val cutoff = now.minus(thresholdDays.toLong(), ChronoUnit.DAYS)
 
-        val repos = githubRepositoryRepository.findAll()
-            .let { all -> if (onlyEmail != null) all.filter { it.ownerEmail.equals(onlyEmail, ignoreCase = true) } else all }
         val excepted = mutableListOf<String>()
         val skippedInsufficientHistory = mutableListOf<String>()
         val unmapped = mutableListOf<String>()
         val alerted = mutableListOf<AlertedRepo>()
+        var evaluated = 0
 
-        for (repo in repos) {
-            if (hasActiveException(repo, now)) {
-                excepted.add(repo.fullName)
-                continue
+        // Page the repos and batch-load exceptions and baselines per page: no findAll(), no
+        // per-repo queries.
+        var pageNumber = 0
+        do {
+            val page = loadPage(onlyEmail, pageNumber)
+            val repos = page.content
+            evaluated += repos.size
+            val ids = repos.mapNotNull { it.id }
+            val exceptionsByRepo = if (ids.isEmpty()) emptyMap() else
+                exceptionRepository.findByGithubRepositoryIdIn(ids).groupBy { it.githubRepositoryId }
+            val active = repos.filter { r ->
+                val isExcepted = exceptionsByRepo[r.id].orEmpty().any { it.isActive(now) }
+                if (isExcepted) excepted.add(r.fullName)
+                !isExcepted && r.criticalCount + r.highCount > 0
             }
-            val current = repo.criticalCount + repo.highCount
-            if (current == 0) continue
+            val baselines = if (active.isEmpty()) emptyMap() else
+                snapshotRepository.findBaselines(active.map { it.id!! }, cutoff)
+                    .groupBy { it.githubRepositoryId }
+                    .mapValues { (_, rows) -> rows.maxBy { it.id ?: 0L } }
 
-            val baseline = snapshotRepository
-                .findFirstByGithubRepositoryIdAndSnapshotAtLessThanEqualOrderBySnapshotAtDesc(repo.id!!, cutoff)
-                .orElse(null)
-
-            if (!force) {
-                if (baseline == null) {
-                    skippedInsufficientHistory.add(repo.fullName)
-                    continue
+            for (repo in active) {
+                val current = repo.criticalCount + repo.highCount
+                val baseline = baselines[repo.id]
+                if (!force) {
+                    if (baseline == null) {
+                        skippedInsufficientHistory.add(repo.fullName)
+                        continue
+                    }
+                    if (current < baseline.criticalCount + baseline.highCount) {
+                        continue // improving - no alert
+                    }
                 }
-                if (current < baseline.criticalCount + baseline.highCount) {
-                    continue // improving — no alert
+                if (repo.ownerEmail.isNullOrBlank()) {
+                    unmapped.add(repo.fullName)
                 }
+                alerted.add(
+                    AlertedRepo(
+                        fullName = repo.fullName,
+                        htmlUrl = repo.htmlUrl,
+                        ownerEmail = repo.ownerEmail,
+                        currentCritical = repo.criticalCount,
+                        currentHigh = repo.highCount,
+                        baselineCritical = baseline?.criticalCount,
+                        baselineHigh = baseline?.highCount,
+                        baselineDate = baseline?.snapshotAt
+                    )
+                )
             }
-
-            val detail = AlertedRepo(
-                fullName = repo.fullName,
-                htmlUrl = repo.htmlUrl,
-                ownerEmail = repo.ownerEmail,
-                currentCritical = repo.criticalCount,
-                currentHigh = repo.highCount,
-                baselineCritical = baseline?.criticalCount,
-                baselineHigh = baseline?.highCount,
-                baselineDate = baseline?.snapshotAt
-            )
-            if (repo.ownerEmail.isNullOrBlank()) {
-                unmapped.add(repo.fullName)
-            }
-            alerted.add(detail)
-        }
+            pageNumber++
+        } while (pageNumber < page.totalPages)
 
         // One email per owner listing all their non-decreasing repos.
         val byOwner = alerted
@@ -155,13 +170,13 @@ open class GithubRepoAlertService(
         }
         logger.info(
             "GitHub repo alert run ({}): {} evaluated, {} alerted, {} excepted, {} skipped, {} unmapped, {} sent, {} failed",
-            status, repos.size, alerted.size, excepted.size, skippedInsufficientHistory.size,
+            status, evaluated, alerted.size, excepted.size, skippedInsufficientHistory.size,
             unmapped.size, sentRecipients.size, failedRecipients.size
         )
         return AlertResult(
             status = status,
             thresholdDays = thresholdDays,
-            reposEvaluated = repos.size,
+            reposEvaluated = evaluated,
             reposAlerted = alerted.size,
             reposExcepted = excepted,
             reposSkippedInsufficientHistory = skippedInsufficientHistory,
@@ -174,8 +189,10 @@ open class GithubRepoAlertService(
         )
     }
 
-    private fun hasActiveException(repo: GithubRepository, now: Instant): Boolean {
-        return exceptionRepository.findByGithubRepositoryId(repo.id!!).any { it.isActive(now) }
+    private fun loadPage(onlyEmail: String?, pageNumber: Int): Page<GithubRepository> {
+        val pageable = Pageable.from(pageNumber, PAGE_SIZE, Sort.of(Sort.Order.asc("id")))
+        return if (onlyEmail != null) githubRepositoryRepository.findByOwnerEmailIgnoreCase(onlyEmail, pageable)
+        else githubRepositoryRepository.findAll(pageable)
     }
 
     // ------------------------------------------------------------------
@@ -184,14 +201,15 @@ open class GithubRepoAlertService(
 
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
 
-    private fun renderHtmlEmail(email: String, repos: List<AlertedRepo>, thresholdDays: Int): String {
+    /** HTML body for one owner; internal so the escaping can be tested without sending mail. */
+    internal fun renderHtmlEmail(email: String, repos: List<AlertedRepo>, thresholdDays: Int): String {
         val template = javaClass.getResourceAsStream("/email-templates/github-repo-alert.html")
             ?.readAllBytes()?.decodeToString()
             ?: throw IllegalStateException("github-repo-alert.html template not found")
 
         val rows = repos.joinToString("\n") { r ->
-            val name = if (r.htmlUrl != null) {
-                "<a href=\"${r.htmlUrl}\">${escapeHtml(r.fullName)}</a>"
+            val name = if (isHttpsUrl(r.htmlUrl)) {
+                "<a href=\"${escapeHtml(r.htmlUrl!!)}\">${escapeHtml(r.fullName)}</a>"
             } else {
                 escapeHtml(r.fullName)
             }
@@ -242,9 +260,17 @@ open class GithubRepoAlertService(
         }
     }
 
+    /** Only https links are rendered as anchors; anything else is shown as plain text. */
+    private fun isHttpsUrl(url: String?): Boolean = url != null && url.startsWith("https://", ignoreCase = true)
+
     private fun escapeHtml(s: String): String = s
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
+    private companion object {
+        const val PAGE_SIZE = 200
+    }
 }

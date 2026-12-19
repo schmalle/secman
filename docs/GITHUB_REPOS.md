@@ -37,6 +37,8 @@ Only one configuration can be active at a time. The private key is encrypted at 
 
 **GitHub Enterprise Server (corporate tenants)**: set `API Base URL` to your GHES REST API root, e.g. `https://ghe.corp.example.com/api/v3` (note the `/api/v3` suffix — GHES doesn't serve the API at the bare hostname the way github.com does). Leave it empty for public github.com. Every GitHub API call the App client makes — import, alerts, and owner-email discovery — uses this URL.
 
+**API host rule.** The API base URL must be `https` (default port, no credentials, no query) and its host must appear in `secman.github.allowed-api-hosts` (env `SECMAN_GITHUB_ALLOWED_API_HOSTS`, default `api.github.com`). GHE.com tenants (`https://api.<tenant>.ghe.com`) and GHES appliances are simply hosts in that list. A host that resolves to loopback, private or link-local addresses is refused unless it is also in `secman.github.private-api-hosts` (env `SECMAN_GITHUB_PRIVATE_API_HOSTS`, default empty); even then link-local and metadata addresses stay refused. The rule is enforced when the configuration is created or updated, on **Test connection**, and before each import and owner discovery, so tightening the allowlist takes effect without editing stored configurations. Pagination (`Link: rel="next"`) is followed only to the same scheme, host and port as the API base; owner and repository names are validated (`^[A-Za-z0-9][A-Za-z0-9-]*$`, `^[A-Za-z0-9_.-]+$`, not `.`/`..`) and URL-encoded before they enter a request path.
+
 **Client ID / Client secret are not needed.** The App's settings page also shows a Client ID and a "Client secrets" section — those are a separate credential pair for the *user-to-server* OAuth flow (signing users in through the App; see [GitHub's docs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/identifying-and-authorizing-users-for-github-apps)) and are unrelated to this integration, which only [authenticates as the App itself](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app) (App ID + private key → signed JWT → installation access token). The client secret is a plain opaque bearer string, not a cryptographic key — do not paste it into the private key field.
 
 ## Data model (V238, V239, V241)
@@ -165,6 +167,20 @@ See `docs/MCP.md`. All require **User Delegation** (`X-MCP-User-Email`).
 ## Email
 
 Template: `src/backendng/src/main/resources/email-templates/github-repo-alert.{html,txt}` — one email per owner, a table of their non-decreasing repos with current vs baseline counts and the baseline date.
+
+## Import outcomes and rate limits
+
+Each repo's alerts answer is classified; only a successful answer (`OK`) replaces that repo's stored counts and alert rows and writes a snapshot.
+
+| GitHub answer | Class | Import behaviour |
+|---|---|---|
+| 2xx | OK | counts, alert rows and snapshot replaced |
+| 404, or 403 saying alerts are disabled | DISABLED | repo listed in `reposWithAlertsDisabled`; nothing stored, nothing deleted |
+| other 403 | FORBIDDEN | reported in `errors`; nothing stored, nothing deleted |
+| 429, 403 with `x-ratelimit-remaining: 0`, 403 with `retry-after` | RATE_LIMITED | `retry-after` up to 30 s is honoured once; otherwise the run stops, the failing repo and every repo not yet processed are listed in `errors` |
+| 5xx, timeout, malformed body | ERROR | retried once after 1 s, then reported in `errors`; nothing stored |
+
+A repo that is skipped keeps its previous counts and snapshots, so the 30-day baseline is never polluted by a zero that GitHub did not actually report. A newly discovered repo with alerts disabled is not created until a good answer arrives. Troubleshooting: a run whose `errors` end in `not processed (rate limited)` shares the App's hourly budget with another consumer; rerun later or move the cron.
 
 ## Scheduling
 

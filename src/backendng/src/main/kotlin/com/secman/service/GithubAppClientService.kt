@@ -42,8 +42,17 @@ open class GithubAppClientService(
 
     open val apiBaseUrl: String = "https://api.github.com"
 
-    class GithubApiException(message: String, val status: Int = 0, cause: Throwable? = null) :
+    /** A GitHub call failed; [status] is the HTTP status, 0 for transport or local errors. */
+    open class GithubApiException(message: String, val status: Int = 0, cause: Throwable? = null) :
         RuntimeException(message, cause)
+
+    /** The API budget is exhausted (or GitHub asked us to back off for too long): the caller must stop the run. */
+    class GithubRateLimitedException(message: String, status: Int = 0) : GithubApiException(message, status)
+
+    /** Pause used for the single retry after a retry-after answer and after a 5xx; overridden in tests. */
+    internal open fun pause(millis: Long) {
+        Thread.sleep(millis)
+    }
 
     @Serdeable
     data class GithubRepoDto(
@@ -76,10 +85,17 @@ open class GithubAppClientService(
     data class SeverityCounts(
         val critical: Int = 0,
         val high: Int = 0,
-        /** True when Dependabot alerts are disabled/inaccessible for the repo. */
+        /** True when Dependabot alerts are disabled for the repo (kept for callers; same as outcome DISABLED). */
         val disabled: Boolean = false,
-        val alerts: List<AlertDto> = emptyList()
-    )
+        val alerts: List<AlertDto> = emptyList(),
+        /** Anything but OK means the counts are meaningless and must not be stored. */
+        val outcome: GithubResponseClass = GithubResponseClass.OK,
+        /** Short client-safe reason for a non-OK outcome. */
+        val detail: String? = null
+    ) {
+        val effectiveOutcome: GithubResponseClass
+            get() = if (disabled) GithubResponseClass.DISABLED else outcome
+    }
 
     // ------------------------------------------------------------------
     // App JWT + installation token
@@ -219,14 +235,18 @@ open class GithubAppClientService(
 
     /**
      * Fetches the repo's open Dependabot alerts: counts by severity plus
-     * full per-alert detail (package, CVE/GHSA, vulnerable range, etc.) —
-     * one pass over the same paginated response. 403/404 (alerts disabled
-     * or inaccessible) yields `disabled = true` instead of failing the
-     * whole import run.
+     * full per-alert detail (package, CVE/GHSA, vulnerable range, etc.) -
+     * one pass over the same paginated response.
+     *
+     * The answer is classified ([GithubResponseClassifier]): only OK carries counts. DISABLED
+     * (404, alerts switched off) and FORBIDDEN (missing permission) come back as a result with
+     * that outcome and no counts; RATE_LIMITED throws [GithubRateLimitedException] so the caller
+     * stops the run; anything else throws [GithubApiException].
      *
      * Unlike the other list endpoints, GitHub rejects `page` on this one
-     * ("Pagination using the `page` parameter is not supported") — it only
-     * supports cursor pagination via the `Link: rel="next"` response header.
+     * ("Pagination using the `page` parameter is not supported") - it only
+     * supports cursor pagination via the `Link: rel="next"` response header,
+     * and that URL is followed only when it points at the same origin as [apiBaseUrl].
      */
     open fun countOpenDependabotAlerts(
         token: String,
@@ -234,24 +254,49 @@ open class GithubAppClientService(
         repo: String,
         apiBaseUrl: String = this.apiBaseUrl
     ): SeverityCounts {
+        if (!GithubNames.isValidOwner(owner) || !GithubNames.isValidRepo(repo)) {
+            throw GithubApiException("Refusing to query alerts for an invalid repository name")
+        }
         var critical = 0
         var high = 0
         val alerts = mutableListOf<AlertDto>()
-        var url: String? = "$apiBaseUrl/repos/$owner/$repo/dependabot/alerts?state=open&per_page=100"
+        var url: String? = "$apiBaseUrl/repos/${GithubNames.encodeSegment(owner)}/${GithubNames.encodeSegment(repo)}" +
+            "/dependabot/alerts?state=open&per_page=100"
         while (url != null) {
-            val response = send(requestUrl("GET", url, token), retryOnRateLimit = true)
-            when {
-                response.status == 403 || response.status == 404 -> {
-                    log.debug("Dependabot alerts unavailable for {}/{} (HTTP {})", owner, repo, response.status)
-                    return SeverityCounts(disabled = true)
+            if (!GithubUrls.sameOrigin(apiBaseUrl, url)) {
+                throw GithubApiException("Refusing to follow a pagination link to a different host")
+            }
+            val response = send(requestUrl("GET", url, token), retryOnRateLimit = true, retryOnServerError = true)
+            when (classify(response)) {
+                GithubResponseClass.OK -> Unit
+                GithubResponseClass.DISABLED -> {
+                    log.debug("Dependabot alerts disabled for {}/{} (HTTP {})", owner, repo, response.status)
+                    return SeverityCounts(disabled = true, outcome = GithubResponseClass.DISABLED)
                 }
-                response.status !in 200..299 -> throw GithubApiException(
+                GithubResponseClass.FORBIDDEN -> {
+                    log.debug("Dependabot alerts forbidden for {}/{} (HTTP 403)", owner, repo)
+                    return SeverityCounts(
+                        outcome = GithubResponseClass.FORBIDDEN,
+                        detail = "forbidden: the App lacks the Dependabot alerts permission for this repository"
+                    )
+                }
+                GithubResponseClass.RATE_LIMITED -> throw GithubRateLimitedException(
+                    "GitHub API rate limit reached while reading $owner/$repo (HTTP ${response.status})", response.status
+                )
+                GithubResponseClass.ERROR -> throw GithubApiException(
                     "Failed to list Dependabot alerts for $owner/$repo (HTTP ${response.status}): ${truncate(response.body)}",
                     response.status
                 )
             }
-            val batch = objectMapper.readTree(response.body)
-            if (!batch.isArray || batch.isEmpty) break
+            val batch = try {
+                objectMapper.readTree(response.body)
+            } catch (e: Exception) {
+                throw GithubApiException("Malformed Dependabot alerts response for $owner/$repo", response.status, e)
+            }
+            if (!batch.isArray) {
+                throw GithubApiException("Unexpected Dependabot alerts response for $owner/$repo", response.status)
+            }
+            if (batch.isEmpty) break
             batch.forEach { alert ->
                 val severity = alert.path("security_advisory").path("severity").asText("").lowercase()
                 when (severity) {
@@ -263,6 +308,14 @@ open class GithubAppClientService(
             url = response.nextLink
         }
         return SeverityCounts(critical = critical, high = high, alerts = alerts)
+    }
+
+    private fun classify(response: GithubResponse): GithubResponseClass {
+        val message = if (response.status in 200..299) null else
+            runCatching { objectMapper.readTree(response.body).path("message").asText(null) }.getOrNull()
+        return GithubResponseClassifier.classify(
+            response.status, response.rateLimitRemaining, response.retryAfter, message
+        )
     }
 
     /** Maps one GitHub Dependabot alert JSON node to [AlertDto]. Package-internal so it's unit-testable without HTTP mocking. */
@@ -317,7 +370,8 @@ open class GithubAppClientService(
      * most GitHub accounts fall in the latter category.
      */
     open fun fetchPublicEmail(token: String, owner: String, apiBaseUrl: String = this.apiBaseUrl): String? {
-        val response = send(request("GET", "/users/$owner", token, apiBaseUrl))
+        GithubNames.requireOwner(owner)
+        val response = send(request("GET", "/users/${GithubNames.encodeSegment(owner)}", token, apiBaseUrl))
         if (response.status == 404) {
             return null
         }
@@ -349,29 +403,54 @@ open class GithubAppClientService(
             .build()
     }
 
-    private data class GithubResponse(val status: Int, val body: String, val nextLink: String?)
+    /** Parsed HTTP answer with the headers the classifier and pagination need. */
+    private data class GithubResponse(
+        val status: Int,
+        val body: String,
+        val nextLink: String?,
+        val rateLimitRemaining: String? = null,
+        val retryAfter: String? = null
+    )
 
-    /** One bounded retry on secondary rate limits. [GithubResponse.nextLink] is the `Link: rel="next"` URL, if any. */
-    private fun send(request: JdkHttpRequest, retryOnRateLimit: Boolean = false): GithubResponse {
+    /**
+     * One bounded retry: after a `retry-after` of at most 30 s (secondary rate limit), or after
+     * a 5xx with a short backoff. A primary rate limit (no `retry-after`) is never retried here.
+     * [GithubResponse.nextLink] is the `Link: rel="next"` URL, if any.
+     */
+    private fun send(
+        request: JdkHttpRequest,
+        retryOnRateLimit: Boolean = false,
+        retryOnServerError: Boolean = false
+    ): GithubResponse {
+        var response = sendOnce(request)
+        if (retryOnRateLimit && classify(response) == GithubResponseClass.RATE_LIMITED) {
+            val waitSeconds = response.retryAfter?.trim()?.toLongOrNull()
+            if (waitSeconds != null && waitSeconds in 0..MAX_RETRY_AFTER_SECONDS) {
+                log.warn("GitHub rate limit hit, retrying once after {}s", waitSeconds)
+                pause(waitSeconds * 1000)
+                response = sendOnce(request)
+            }
+        } else if (retryOnServerError && response.status >= 500) {
+            log.warn("GitHub server error (HTTP {}), retrying once", response.status)
+            pause(SERVER_ERROR_BACKOFF_MILLIS)
+            response = sendOnce(request)
+        }
+        return response
+    }
+
+    private fun sendOnce(request: JdkHttpRequest): GithubResponse {
         val response = try {
             httpClient.send(request, BodyHandlers.ofString())
         } catch (e: Exception) {
             throw GithubApiException("GitHub API request failed: ${e.message}", cause = e)
         }
-        if (retryOnRateLimit && response.statusCode() == 403 &&
-            response.headers().firstValue("retry-after").isPresent
-        ) {
-            val waitSeconds = response.headers().firstValue("retry-after").get().toLongOrNull() ?: 1
-            log.warn("GitHub secondary rate limit hit, retrying once after {}s", waitSeconds)
-            Thread.sleep(waitSeconds.coerceAtMost(30) * 1000)
-            val retried = try {
-                httpClient.send(request, BodyHandlers.ofString())
-            } catch (e: Exception) {
-                throw GithubApiException("GitHub API retry failed: ${e.message}", cause = e)
-            }
-            return GithubResponse(retried.statusCode(), retried.body(), nextLinkOf(retried))
-        }
-        return GithubResponse(response.statusCode(), response.body(), nextLinkOf(response))
+        return GithubResponse(
+            status = response.statusCode(),
+            body = response.body(),
+            nextLink = nextLinkOf(response),
+            rateLimitRemaining = response.headers().firstValue("x-ratelimit-remaining").orElse(null),
+            retryAfter = response.headers().firstValue("retry-after").orElse(null)
+        )
     }
 
     /** Parses the `Link` response header's `rel="next"` URL (RFC 8288), e.g. `<url>; rel="next", <url>; rel="prev"`. */
@@ -389,4 +468,9 @@ open class GithubAppClientService(
         Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
     private fun truncate(body: String): String = body.take(300)
+
+    private companion object {
+        const val MAX_RETRY_AFTER_SECONDS = 30L
+        const val SERVER_ERROR_BACKOFF_MILLIS = 1000L
+    }
 }

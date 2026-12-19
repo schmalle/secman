@@ -50,8 +50,12 @@ class GithubAppConfigTest {
             assertThat(it).contains("Installation ID must be numeric")
         }
         assertThat(config.copy(apiBaseUrl = "ghe.example.com/api/v3").validate()).anySatisfy {
-            assertThat(it).contains("API base URL must start with http")
+            assertThat(it).contains("API base URL must start with https://")
         }
+        assertThat(config.copy(apiBaseUrl = "http://ghe.example.com/api/v3").validate()).anySatisfy {
+            assertThat(it).contains("API base URL must start with https://")
+        }
+        assertThat(config.copy(apiBaseUrl = "https://ghe.example.com/api/v3").validate()).isEmpty()
     }
 
     @Test

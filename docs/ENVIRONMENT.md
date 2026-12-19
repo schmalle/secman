@@ -105,6 +105,14 @@ Source of the EOL lifecycle data. Operator configuration only — no request val
 | `SECMAN_EOL_MAX_PRODUCTS` | `2000` | bound on the upstream-controlled product index, so one admin action cannot become an unbounded crawl |
 | `SECMAN_EOL_SCAN_PAGE_SIZE` | `500` | page size for the inventory sweep (coerced to 50..5000) |
 
+### GitHub App API hosts (see `docs/GITHUB_REPOS.md`)
+Operator allowlist for the REST API host of a GitHub App configuration (A10). The API base URL must be `https`, default port, no credentials, and its host must be listed; the check runs on create/update, on **Test connection** and before every import and owner discovery.
+
+| Var | Default | Effect |
+|---|---|---|
+| `SECMAN_GITHUB_ALLOWED_API_HOSTS` | `api.github.com` | comma-separated exact hosts; add `api.<tenant>.ghe.com` for a GHE.com tenant and the appliance host for GHES (`https://<host>/api/v3`); resolved addresses must be public unless the host is also in the next variable |
+| `SECMAN_GITHUB_PRIVATE_API_HOSTS` | *(empty)* | subset of the allowlist that may resolve to private or loopback addresses (GHES on an internal network); link-local (cloud metadata), unspecified and multicast addresses stay refused |
+
 ### CrowdStrike stale-asset cleanup
 
 Set `CROWDSTRIKE_CLEANUP_AFTER_IMPORT=true` on the backend to enable cleanup after an ADMIN runs a complete streaming `query servers --save` import (including `scripts/import.sh`). Deploy the matching CLI and backend. The switch defaults to false and operates independently of the 02:30 job. Look in the cleanup history on `/admin/falcon-config` for `import:<run ID>:<device type>`, candidate and deletion counts, and any abort reason.

@@ -101,9 +101,9 @@ data class GithubAppConfig(
         }
         val apiBaseUrlValue = apiBaseUrl
         if (apiBaseUrlValue != null && apiBaseUrlValue.isNotBlank() &&
-            !(apiBaseUrlValue.startsWith("http://") || apiBaseUrlValue.startsWith("https://"))
+            !apiBaseUrlValue.trim().startsWith("https://", ignoreCase = true)
         ) {
-            errors.add("API base URL must start with http:// or https://")
+            errors.add("API base URL must start with https://")
         }
         return errors
     }

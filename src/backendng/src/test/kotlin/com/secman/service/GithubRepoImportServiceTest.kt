@@ -32,6 +32,7 @@ class GithubRepoImportServiceTest {
     private lateinit var client: GithubAppClientService
     private lateinit var ownerEmailMappingRepository: GithubOwnerEmailMappingRepository
     private lateinit var entityManager: EntityManager
+    private lateinit var hostPolicy: GithubApiHostPolicy
     private lateinit var service: GithubRepoImportService
 
     private val config = GithubAppConfig(id = 1, appId = "12345", privateKeyPem = "pem")
@@ -45,7 +46,8 @@ class GithubRepoImportServiceTest {
         client = mockk()
         ownerEmailMappingRepository = mockk()
         entityManager = mockk()
-        service = GithubRepoImportService(configRepository, repoRepository, snapshotRepository, alertRepository, client, ownerEmailMappingRepository, entityManager)
+        hostPolicy = mockk(relaxed = true)
+        service = GithubRepoImportService(configRepository, repoRepository, snapshotRepository, alertRepository, client, ownerEmailMappingRepository, entityManager, hostPolicy)
         // Production gets the AOP self-proxy injected; the plain instance suffices in unit tests.
         // The field is private (public/internal visibility crashes the bean graph), so set via reflection.
         GithubRepoImportService::class.java.getDeclaredField("selfProvider").apply {
@@ -157,19 +159,63 @@ class GithubRepoImportServiceTest {
     }
 
     @Test
-    fun `repo with alerts disabled is recorded with zero counts and listed`() {
+    fun `repo with alerts disabled is listed and neither stored nor snapshotted nor cleared`() {
         every { client.listInstallationRepositories("token", "https://api.github.com") } returns listOf(repoDto(7))
         every { client.countOpenDependabotAlerts("token", "org", "repo7", "https://api.github.com") } returns
-            GithubAppClientService.SeverityCounts(disabled = true)
+            GithubAppClientService.SeverityCounts(disabled = true, outcome = GithubResponseClass.DISABLED)
 
         val result = service.importRepositories()
 
         assertThat(result.reposWithAlertsDisabled).containsExactly("org/repo7")
         assertThat(result.errors).isEmpty()
-        val savedRepo = slot<GithubRepository>()
-        verify { repoRepository.save(capture(savedRepo)) }
-        assertThat(savedRepo.captured.criticalCount).isEqualTo(0)
-        assertThat(savedRepo.captured.highCount).isEqualTo(0)
+        assertThat(result.reposNew).isEqualTo(0)
+        verify(exactly = 0) { repoRepository.save(any()) }
+        verify(exactly = 0) { repoRepository.update(any<GithubRepository>()) }
+        verify(exactly = 0) { snapshotRepository.save(any()) }
+        verify(exactly = 0) { alertRepository.deleteByGithubRepositoryId(any()) }
+    }
+
+    @Test
+    fun `forbidden repo is reported as error and leaves stored data untouched`() {
+        every { client.listInstallationRepositories("token", "https://api.github.com") } returns listOf(repoDto(7))
+        every { client.countOpenDependabotAlerts("token", "org", "repo7", "https://api.github.com") } returns
+            GithubAppClientService.SeverityCounts(outcome = GithubResponseClass.FORBIDDEN, detail = "forbidden: no permission")
+
+        val result = service.importRepositories()
+
+        assertThat(result.errors).containsExactly("org/repo7: forbidden: no permission")
+        verify(exactly = 0) { snapshotRepository.save(any()) }
+        verify(exactly = 0) { alertRepository.deleteByGithubRepositoryId(any()) }
+    }
+
+    @Test
+    fun `rate limit stops the run, keeps stored data and reports the remaining repos`() {
+        every { client.listInstallationRepositories("token", "https://api.github.com") } returns
+            listOf(repoDto(1, "org/first"), repoDto(2, "org/second"), repoDto(3, "org/third"))
+        every { client.countOpenDependabotAlerts("token", "org", "first", "https://api.github.com") } returns
+            GithubAppClientService.SeverityCounts(critical = 1, high = 0)
+        every { client.countOpenDependabotAlerts("token", "org", "second", "https://api.github.com") } throws
+            GithubAppClientService.GithubRateLimitedException("rate limit reached", 403)
+
+        val result = service.importRepositories()
+
+        assertThat(result.reposNew).isEqualTo(1)
+        assertThat(result.errors).hasSize(2)
+        assertThat(result.errors[0]).contains("org/second")
+        assertThat(result.errors[1]).isEqualTo("org/third: not processed (rate limited)")
+        verify(exactly = 0) { client.countOpenDependabotAlerts("token", "org", "third", any()) }
+        verify(exactly = 1) { snapshotRepository.save(any()) }
+        verify(exactly = 1) { alertRepository.deleteByGithubRepositoryId(any()) }
+    }
+
+    @Test
+    fun `rejected API host aborts before any GitHub call`() {
+        every { hostPolicy.requireAllowed(any()) } throws IllegalStateException("GitHub API base URL rejected: nope")
+
+        assertThatThrownBy { service.importRepositories() }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("rejected")
+        verify(exactly = 0) { client.getInstallationToken(any()) }
     }
 
     @Test

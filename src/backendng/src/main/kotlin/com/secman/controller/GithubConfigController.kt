@@ -2,6 +2,7 @@ package com.secman.controller
 
 import com.secman.domain.GithubAppConfig
 import com.secman.repository.GithubAppConfigRepository
+import com.secman.service.GithubApiHostPolicy
 import com.secman.service.GithubAppClientService
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.HttpResponse
@@ -25,7 +26,8 @@ import org.slf4j.LoggerFactory
 @ExecuteOn(TaskExecutors.BLOCKING)
 open class GithubConfigController(
     private val githubAppConfigRepository: GithubAppConfigRepository,
-    private val githubClient: GithubAppClientService
+    private val githubClient: GithubAppClientService,
+    private val hostPolicy: GithubApiHostPolicy
 ) {
     private val log = LoggerFactory.getLogger(GithubConfigController::class.java)
 
@@ -112,7 +114,7 @@ open class GithubConfigController(
                 apiBaseUrl = request.apiBaseUrl?.trim()?.takeIf { it.isNotBlank() },
                 isActive = true
             )
-            val validationErrors = newConfig.validate()
+            val validationErrors = newConfig.validate() + hostErrors(newConfig)
             if (validationErrors.isNotEmpty()) {
                 return HttpResponse.badRequest(ErrorResponse(validationErrors.joinToString("; ")))
             }
@@ -166,7 +168,7 @@ open class GithubConfigController(
                 )
             }
 
-            val validationErrors = updatedConfig.validate()
+            val validationErrors = updatedConfig.validate() + hostErrors(updatedConfig)
             if (validationErrors.isNotEmpty()) {
                 return HttpResponse.badRequest(ErrorResponse(validationErrors.joinToString("; ")))
             }
@@ -228,13 +230,31 @@ open class GithubConfigController(
         return try {
             val config = githubAppConfigRepository.findById(id).orElse(null)
                 ?: return HttpResponse.notFound<ErrorResponse>()
+            hostPolicy.validate(config.effectiveApiBaseUrl())
             val message = githubClient.testConnection(config)
             HttpResponse.ok(TestResponse(success = true, message = message))
+        } catch (e: IllegalArgumentException) {
+            HttpResponse.ok(TestResponse(success = false, message = e.message ?: "API base URL rejected"))
         } catch (e: GithubAppClientService.GithubApiException) {
             HttpResponse.ok(TestResponse(success = false, message = e.message ?: "Connection test failed"))
         } catch (e: Exception) {
             log.error("Error testing GitHub App configuration", e)
             HttpResponse.serverError(ErrorResponse("Failed to test GitHub App configuration"))
+        }
+    }
+
+    /** Host allowlist / address check; only runs for a syntactically valid https URL so the user sees one error. */
+    private fun hostErrors(config: GithubAppConfig): List<String> {
+        val raw = config.apiBaseUrl
+        if (!raw.isNullOrBlank() && !raw.trim().startsWith("https://", ignoreCase = true)) {
+            return emptyList()
+        }
+        return try {
+            hostPolicy.validate(config.effectiveApiBaseUrl())
+            emptyList()
+        } catch (e: IllegalArgumentException) {
+            log.warn("GitHub API base URL rejected: {}", e.message)
+            listOf(e.message ?: "API base URL rejected")
         }
     }
 }

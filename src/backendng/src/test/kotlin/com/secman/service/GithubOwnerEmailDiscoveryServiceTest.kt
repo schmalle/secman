@@ -22,6 +22,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
     private lateinit var mappingRepository: GithubOwnerEmailMappingRepository
     private lateinit var mappingService: GithubOwnerEmailMappingService
     private lateinit var client: GithubAppClientService
+    private val hostPolicy = mockk<GithubApiHostPolicy>(relaxed = true)
     private lateinit var service: GithubOwnerEmailDiscoveryService
 
     private val config = GithubAppConfig(id = 1, appId = "12345", privateKeyPem = "pem")
@@ -36,7 +37,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
         mappingRepository = mockk()
         mappingService = mockk()
         client = mockk()
-        service = GithubOwnerEmailDiscoveryService(configRepository, repoRepository, mappingRepository, mappingService, client)
+        service = GithubOwnerEmailDiscoveryService(configRepository, repoRepository, mappingRepository, mappingService, client, hostPolicy)
 
         every { configRepository.findActiveConfig() } returns Optional.of(config)
         every { client.getInstallationToken(config) } returns "token"

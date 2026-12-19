@@ -30,6 +30,9 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
 
     fun findByOwnerIgnoreCase(owner: String): List<GithubRepository>
 
+    /** One page of the repos whose notification address matches (case-insensitive); bound parameter only. */
+    fun findByOwnerEmailIgnoreCase(ownerEmail: String, pageable: Pageable): Page<GithubRepository>
+
     fun countByOwnerIgnoreCase(owner: String): Long
 
     /** Repos with no notification email set yet — candidates for owner-email auto-discovery. */
