@@ -81,6 +81,7 @@ object McpToolPermissions {
             "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
             "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
             "import_github_identity_links",
+            "update_github_owner_email_mapping", "import_github_owner_email_mappings",
             "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
         ),
         setOf(REQUIREMENTS_READ) to listOf(
@@ -231,6 +232,7 @@ object McpToolPermissions {
             "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
             "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
             "import_github_identity_links",
+            "update_github_owner_email_mapping", "import_github_owner_email_mappings",
             "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
         ).associateWith { setOf(INTEGRATIONS_WRITE) })
         put("import_github_repos", setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE))
