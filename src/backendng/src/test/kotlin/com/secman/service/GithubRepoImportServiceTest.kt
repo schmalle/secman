@@ -68,6 +68,8 @@ class GithubRepoImportServiceTest {
         every { client.listInstallations(config) } returns listOf(userInstall)
         every { client.selectInstallations(any(), any()) } answers { secondArg() }
         every { client.getInstallationToken(any(), any()) } returns "token"
+        every { client.rateLimitRemaining() } returns null
+        every { client.resetRateLimitObservation() } returns Unit
         every { snapshotRepository.save(any()) } answers { firstArg() }
         every { repoRepository.findByGithubInstanceAndGithubRepoId(any(), any()) } returns Optional.empty()
         every { repoRepository.save(any()) } answers {
@@ -549,5 +551,58 @@ class GithubRepoImportServiceTest {
         verify { repoRepository.update(capture(updated)) }
         assertThat(updated.captured.ownerEmail).isEqualTo("manual@example.com")
         verify(exactly = 0) { ownerEmailMappingRepository.findByOwnerIgnoreCase(any()) }
+    }
+
+    @Test
+    fun `stops the installation and flags the run when the API budget falls below the reserve`() {
+        listRepos(repoDto(1), repoDto(2), repoDto(3))
+        every { client.countOpenDependabotAlerts("token", "org", any(), api) } returns counts(high = 1)
+        every { client.rateLimitRemaining() } returnsMany listOf(4000, 4000, 120)
+
+        val result = service.importRepositories()
+
+        assertThat(result.rateLimited).isTrue()
+        assertThat(result.reposNew).isEqualTo(2)
+        assertThat(result.reposFailed).isEqualTo(1)
+        assertThat(result.errors).anyMatch { it.contains("rate limit reserve") && it.contains("1 repositories not processed") }
+        // An incomplete read must never mark unlisted repos as removed.
+        verify(exactly = 0) { repoRepository.markUnlistedRemoved(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a rate-limit exception flags the run`() {
+        listRepos(repoDto(1), repoDto(2))
+        every { client.countOpenDependabotAlerts("token", "org", "repo1", api) } throws
+            GithubAppClientService.GithubRateLimitedException("limit", 403)
+
+        val result = service.importRepositories()
+
+        assertThat(result.rateLimited).isTrue()
+        assertThat(result.reposFailed).isEqualTo(2)
+    }
+
+    @Test
+    fun `stops reading when the heartbeat reports a lost lease`() {
+        listRepos(repoDto(1), repoDto(2))
+        every { client.countOpenDependabotAlerts("token", "org", any(), api) } returns counts()
+
+        val result = service.importRepositories(GithubImportProgress { false })
+
+        assertThat(result.reposNew).isEqualTo(1)
+        assertThat(result.errors).anyMatch { it.contains("lease was lost") }
+    }
+
+    @Test
+    fun `counts ok and failed repositories for the run`() {
+        listRepos(repoDto(1), repoDto(2))
+        every { client.countOpenDependabotAlerts("token", "org", "repo1", api) } returns counts(critical = 1)
+        every { client.countOpenDependabotAlerts("token", "org", "repo2", api) } returns
+            GithubAppClientService.SeverityCounts(outcome = GithubResponseClass.FORBIDDEN, detail = "forbidden")
+
+        val result = service.importRepositories()
+
+        assertThat(result.reposOk).isEqualTo(1)
+        assertThat(result.reposFailed).isEqualTo(1)
+        assertThat(result.rateLimited).isFalse()
     }
 }

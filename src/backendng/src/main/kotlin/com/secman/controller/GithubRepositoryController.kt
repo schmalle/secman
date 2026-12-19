@@ -6,7 +6,6 @@ import com.secman.repository.GithubRepositoryRepository
 import com.secman.service.CSVGithubOwnerEmailMappingParser
 import com.secman.service.GithubOwnerEmailDiscoveryService
 import com.secman.service.GithubOwnerEmailMappingService
-import com.secman.service.GithubRepoImportService
 import com.secman.service.GithubRepositoryFilter
 import com.secman.service.GithubRepositoryQueryService
 import com.secman.service.GithubSummaryDto
@@ -44,7 +43,7 @@ import java.time.Instant
  *   ADMIN/VULN/SECCHAMPION.
  * - `PUT /api/github/repositories/{id}/owner-email` — maintain the alert
  *   recipient. ADMIN/VULN.
- * - `POST /api/github/import` — run the GitHub App import. ADMIN/VULN.
+ * - Import triggers and run history live in [GithubImportController].
  * - `GET|POST|DELETE /api/github/repo-alert-exceptions` — exceptions from the
  *   30-day non-decrease alerting. Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
  * - `GET|POST|PUT|DELETE /api/github/owner-email-mappings` — default owner
@@ -59,7 +58,6 @@ import java.time.Instant
 open class GithubRepositoryController(
     private val githubRepositoryRepository: GithubRepositoryRepository,
     private val exceptionRepository: GithubRepoAlertExceptionRepository,
-    private val importService: GithubRepoImportService,
     private val queryService: GithubRepositoryQueryService,
     private val ownerEmailMappingService: GithubOwnerEmailMappingService,
     private val ownerEmailMappingCsvParser: CSVGithubOwnerEmailMappingParser,
@@ -205,20 +203,6 @@ open class GithubRepositoryController(
         val saved = githubRepositoryRepository.update(repo)
         log.info("Owner email for {} set to {} by {}", saved.fullName, saved.ownerEmail ?: "(none)", authentication.name)
         return HttpResponse.ok(mapOf("id" to saved.id, "ownerEmail" to saved.ownerEmail))
-    }
-
-    @Post("/import")
-    @Secured("ADMIN", "VULN")
-    open fun importRepositories(authentication: Authentication): HttpResponse<*> {
-        log.info("GitHub repo import triggered by {}", authentication.name)
-        return try {
-            HttpResponse.ok(importService.importRepositories())
-        } catch (e: IllegalStateException) {
-            HttpResponse.badRequest(ErrorResponse(e.message ?: "No enabled GitHub App connection"))
-        } catch (e: Exception) {
-            log.error("GitHub repo import failed", e)
-            HttpResponse.serverError(ErrorResponse("Import failed"))
-        }
     }
 
     @Get("/repo-alert-exceptions")

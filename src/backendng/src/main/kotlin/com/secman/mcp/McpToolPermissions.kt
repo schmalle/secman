@@ -130,13 +130,16 @@ object McpToolPermissions {
             "get_top_accounts_by_finding_age",
             "get_crowdstrike_last_import",
             "deduplicate_vulnerabilities",
-            "import_github_repos",
             "list_github_owner_email_mappings",
             "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
             "discover_github_owner_email_mappings",
             // GitHub repository reads; ADMIN/VULN/SECCHAMPION checked in execute().
             "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
+            "list_github_import_runs", "get_github_import_run",
         ),
+        // The import starts a background run. It keeps its old permission and also accepts
+        // INTEGRATIONS_WRITE; the old one is dropped one release after the announcement in docs/MCP.md.
+        setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE) to listOf("import_github_repos"),
         setOf(VULNERABILITIES_READ, ASSETS_READ) to listOf(
             "get_asset_most_vulnerabilities", "get_overdue_assets",
         ),
@@ -207,6 +210,7 @@ object McpToolPermissions {
             "list_github_connections", "get_github_connection", "test_github_connection",
         ).associateWith { setOf(INTEGRATIONS_READ) })
         putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
+        put("import_github_repos", setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE))
         putAll(table(
             setOf(ASSETS_READ) to listOf(
                 "get_assets", "get_asset_profile", "search_assets",
@@ -259,11 +263,11 @@ object McpToolPermissions {
                 "get_top_accounts_by_finding_age",
                 "get_crowdstrike_last_import",
                 "deduplicate_vulnerabilities",
-                "import_github_repos",
                 "list_github_owner_email_mappings",
                 "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
                 "discover_github_owner_email_mappings",
                 "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
+                "list_github_import_runs", "get_github_import_run",
                 // Also LISTING-only until now. refresh_ re-checks context.isAdmin;
                 // get_ scopes every row through context.getFilterableAssetIds().
                 "get_vulnerability_heatmap", "refresh_vulnerability_heatmap",

@@ -41,6 +41,21 @@ open class GithubAppClientService(
 
     open val apiBaseUrl: String = "https://api.github.com"
 
+    /** `x-ratelimit-remaining` of the newest answer that carried it; null until one did. */
+    @Volatile
+    private var lastRateLimitRemaining: Int? = null
+
+    /**
+     * Remaining calls of the budget the latest request drew on (the installation token's), or null when
+     * unknown. The importer compares it with `rate-limit-reserve` and stops an installation below it.
+     */
+    open fun rateLimitRemaining(): Int? = lastRateLimitRemaining
+
+    /** Forgets the last observation so one installation's budget is never judged by another's. */
+    open fun resetRateLimitObservation() {
+        lastRateLimitRemaining = null
+    }
+
     /** A GitHub call failed; [status] is the HTTP status, 0 for transport or local errors. */
     open class GithubApiException(message: String, val status: Int = 0, cause: Throwable? = null) :
         RuntimeException(message, cause)
@@ -653,11 +668,13 @@ open class GithubAppClientService(
         } catch (e: Exception) {
             throw GithubApiException("GitHub API request failed: ${e.message}", cause = e)
         }
+        val remaining = response.headers().firstValue("x-ratelimit-remaining").orElse(null)
+        remaining?.trim()?.toIntOrNull()?.let { lastRateLimitRemaining = it }
         return GithubResponse(
             status = response.statusCode(),
             body = response.body(),
             nextLink = nextLinkOf(response),
-            rateLimitRemaining = response.headers().firstValue("x-ratelimit-remaining").orElse(null),
+            rateLimitRemaining = remaining,
             retryAfter = response.headers().firstValue("retry-after").orElse(null)
         )
     }

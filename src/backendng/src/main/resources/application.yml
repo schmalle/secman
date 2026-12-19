@@ -340,6 +340,14 @@ secman:
       # With the Administration permission the importer checks whether Dependabot alerts are
       # switched on for repos that an organisation alert stream does not list, at most this often per repo.
       status-refresh-days: ${SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS:7}
+      # Scheduled import of all enabled connections. Off by default; every instance fires, the
+      # import lease lets one of them run. Manual triggers (UI, CLI, MCP) share the same lease.
+      enabled: ${SECMAN_GITHUB_IMPORT_ENABLED:false}
+      cron: ${SECMAN_GITHUB_IMPORT_CRON:0 40 5 * * ?}
+      # Stop reading an installation when GitHub reports fewer calls than this left in its budget;
+      # the run ends PARTIAL and rate_limited. The lease frees a crashed instance's lock after the TTL.
+      rate-limit-reserve: ${SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE:500}
+      lease-ttl: ${SECMAN_GITHUB_IMPORT_LEASE_TTL:2h}
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

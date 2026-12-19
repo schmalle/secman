@@ -49,7 +49,8 @@ open class GithubRepoImportService(
     private val ownerEmailMappingRepository: GithubOwnerEmailMappingRepository,
     private val entityManager: EntityManager,
     private val hostPolicy: GithubApiHostPolicy,
-    @Value("\${secman.github.import.status-refresh-days:7}") private val statusRefreshDays: Long
+    @Value("\${secman.github.import.status-refresh-days:7}") private val statusRefreshDays: Long,
+    @Value("\${secman.github.import.rate-limit-reserve:500}") private val rateLimitReserve: Int = 500
 ) {
     private val logger = LoggerFactory.getLogger(GithubRepoImportService::class.java)
 
@@ -86,12 +87,19 @@ open class GithubRepoImportService(
         val totalMedium: Int = 0,
         val totalLow: Int = 0,
         val reposRemoved: Int = 0,
-        val connections: List<ConnectionSummary> = emptyList()
+        val connections: List<ConnectionSummary> = emptyList(),
+        val rateLimited: Boolean = false,
+        val reposOk: Int = 0,
+        val reposFailed: Int = 0
     )
 
     /** Mutable totals of one run. */
-    private class Run(val now: Instant) {
+    private class Run(val now: Instant, val progress: GithubImportProgress) {
         var discovered = 0
+        var succeeded = 0
+        var failed = 0
+        var rateLimited = false
+        var aborted = false
         var created = 0
         var updated = 0
         var critical = 0
@@ -118,12 +126,19 @@ open class GithubRepoImportService(
     /** Counts of one repo plus whether the alerts-enabled check ran for it. */
     private class Read(val counts: GithubAppClientService.SeverityCounts, val statusChecked: Boolean = false)
 
-    open fun importRepositories(): ImportResult {
+    /** True when at least one connection is enabled, i.e. an import has something to do. */
+    open fun hasEnabledConnection(): Boolean = githubAppConfigRepository.findByIsActive(true).isNotEmpty()
+
+    /**
+     * Imports every enabled connection. [progress] is called after each repository and installation so a
+     * caller holding a lease can renew it; it returns false to stop the import.
+     */
+    open fun importRepositories(progress: GithubImportProgress = GithubImportProgress.NONE): ImportResult {
         val connections = githubAppConfigRepository.findByIsActive(true).sortedBy { it.id }
         if (connections.isEmpty()) {
             throw IllegalStateException("No enabled GitHub App connection — configure one under Admin → GitHub App")
         }
-        val run = Run(Instant.now())
+        val run = Run(Instant.now(), progress)
         val summaries = connections.map { importConnection(it, run) }
         logger.info(
             "GitHub import complete: {} connection(s), {} discovered, {} new, {} updated, {} removed, " +
@@ -135,11 +150,13 @@ open class GithubRepoImportService(
             reposDiscovered = run.discovered, reposNew = run.created, reposUpdated = run.updated,
             totalCritical = run.critical, totalHigh = run.high,
             reposWithAlertsDisabled = run.disabled, errors = run.errors, importedAt = run.now,
-            totalMedium = run.medium, totalLow = run.low, reposRemoved = run.removed, connections = summaries
+            totalMedium = run.medium, totalLow = run.low, reposRemoved = run.removed, connections = summaries,
+            rateLimited = run.rateLimited, reposOk = run.succeeded, reposFailed = run.failed
         )
     }
 
     private fun importConnection(config: GithubAppConfig, run: Run): ConnectionSummary {
+        if (run.aborted) return ConnectionSummary(config.id, config.label(), config.instanceHost, 0, 0, 0)
         val discoveredBefore = run.discovered
         val errorsBefore = run.errors.size
         var installationCount = 0
@@ -151,7 +168,10 @@ open class GithubRepoImportService(
             if (installations.isEmpty()) {
                 run.errors.add("${config.label()}: no installation to import (check the allowed organizations)")
             }
-            installations.forEach { importInstallation(config, it, apiBaseUrl, run) }
+            for (installation in installations) {
+                if (run.aborted) break
+                importInstallation(config, installation, apiBaseUrl, run)
+            }
         } catch (e: Exception) {
             logger.warn("GitHub import: connection {} failed: {}", config.id, e.message)
             run.errors.add("${config.label()}: ${e.message}")
@@ -172,6 +192,7 @@ open class GithubRepoImportService(
         val where = "${config.label()} / ${installation.accountLogin}"
         try {
             val token = githubClient.getInstallationToken(config, installation.installationId.toString())
+            githubClient.resetRateLimitObservation()
             val repos = githubClient.listInstallationRepositories(token, apiBaseUrl)
             run.discovered += repos.size
             val scope = Scope(config, installation, apiBaseUrl, token)
@@ -179,7 +200,9 @@ open class GithubRepoImportService(
             if (complete && config.id != null) {
                 run.removed += selfProvider.get().markUnlistedRemoved(config.id!!, scope.installationId, run.now)
             }
+            if (!run.progress.heartbeat()) stopForLostLease(run)
         } catch (e: GithubAppClientService.GithubRateLimitedException) {
+            run.rateLimited = true
             logger.warn("GitHub import stopped for {}: rate limited", where)
             run.errors.add("$where: ${e.message}")
         } catch (e: Exception) {
@@ -195,22 +218,49 @@ open class GithubRepoImportService(
         run: Run
     ): Boolean {
         val orgAlerts = loadOrganizationAlerts(scope)
+        if (belowReserve()) return stopForReserve(scope, repos, run)
         var complete = true
         for ((index, repo) in repos.withIndex()) {
             try {
                 processRepository(scope, repo, orgAlerts, run)
             } catch (e: GithubAppClientService.GithubRateLimitedException) {
+                run.rateLimited = true
                 logger.warn("GitHub import stopped at {}: rate limited", repo.fullName)
                 run.errors.add("${repo.fullName}: ${e.message}")
                 repos.drop(index + 1).forEach { run.errors.add("${it.fullName}: not processed (rate limited)") }
+                run.failed += repos.size - index
                 return false
             } catch (e: Exception) {
                 logger.warn("GitHub import: failed for {}: {}", repo.fullName, e.message)
                 run.errors.add("${repo.fullName}: ${e.message}")
+                run.failed++
                 complete = false
             }
+            if (!run.progress.heartbeat()) return stopForLostLease(run)
+            if (belowReserve()) return stopForReserve(scope, repos.drop(index + 1), run)
         }
         return complete
+    }
+
+    /** True when the API budget the last request drew on has fallen below `rate-limit-reserve`. */
+    private fun belowReserve(): Boolean = githubClient.rateLimitRemaining()?.let { it < rateLimitReserve } == true
+
+    /** Stops the installation and flags the run: the repos left are reported, never counted as absent. */
+    private fun stopForReserve(scope: Scope, notProcessed: List<GithubAppClientService.GithubRepoDto>, run: Run): Boolean {
+        run.rateLimited = true
+        logger.warn("GitHub import stopped for {}: API rate limit reserve ({}) reached", scope.installation.accountLogin, rateLimitReserve)
+        run.errors.add(
+            "${scope.config.label()} / ${scope.installation.accountLogin}: stopped, API rate limit reserve reached " +
+                "(${notProcessed.size} repositories not processed)"
+        )
+        run.failed += notProcessed.size
+        return false
+    }
+
+    private fun stopForLostLease(run: Run): Boolean {
+        run.aborted = true
+        run.errors.add("import stopped: the import lease was lost")
+        return false
     }
 
     /** One alert stream per organisation installation; null = read each repo on its own. */
@@ -243,13 +293,20 @@ open class GithubRepoImportService(
         val counts = read.counts
         when (counts.effectiveOutcome) {
             GithubResponseClass.OK -> {
+                run.succeeded++
                 run.critical += counts.critical
                 run.high += counts.high
                 run.medium += counts.medium
                 run.low += counts.low
             }
-            GithubResponseClass.DISABLED -> run.disabled.add(repo.fullName)
-            else -> run.errors.add("${repo.fullName}: ${counts.detail ?: counts.effectiveOutcome.name.lowercase()}")
+            GithubResponseClass.DISABLED -> {
+                run.succeeded++
+                run.disabled.add(repo.fullName)
+            }
+            else -> {
+                run.failed++
+                run.errors.add("${repo.fullName}: ${counts.detail ?: counts.effectiveOutcome.name.lowercase()}")
+            }
         }
         // Via the self proxy so @Transactional applies; deadlock-retried because the per-repo
         // transaction takes a PESSIMISTIC_WRITE lock on the repo row.
