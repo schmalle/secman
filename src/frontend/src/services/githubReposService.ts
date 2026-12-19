@@ -1,6 +1,7 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
 import type { GithubImportRun, PagedImportRuns } from '../utils/githubImportRuns';
+import type { GithubWebhookStatusReport, PagedWebhookDeliveries } from '../utils/githubWebhooks';
 import type { NotificationLogPage, NotificationRequest, NotificationResult } from '../utils/githubNotifications';
 import {
   identityLinksQuery,
@@ -151,6 +152,24 @@ export async function getGithubImportRuns(page: number, size: number): Promise<P
   const response = await authenticatedGet(`/api/github/import/runs?page=${page}&size=${size}`);
   if (!response.ok) {
     throw new Error(`Failed to fetch import runs: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** One page of received webhook deliveries, newest first (ADMIN). */
+export async function getGithubWebhookDeliveries(page: number, size: number): Promise<PagedWebhookDeliveries> {
+  const response = await authenticatedGet(`/api/github/webhooks/deliveries?page=${page}&size=${size}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch webhook deliveries: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Webhook switch, queue length and per-connection endpoint and secret state (ADMIN); never a secret. */
+export async function getGithubWebhookStatus(): Promise<GithubWebhookStatusReport> {
+  const response = await authenticatedGet('/api/github/webhooks/status');
+  if (!response.ok) {
+    throw new Error(`Failed to fetch the webhook status: ${response.status}`);
   }
   return response.json();
 }

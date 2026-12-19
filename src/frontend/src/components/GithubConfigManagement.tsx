@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { formatServerDateTime } from '../utils/dateUtils';
+import { endpointSummary, secretIndicator, webhookUrl, type GithubWebhookStatusReport } from '../utils/githubWebhooks';
 import {
     SECRET_MASK,
     buildCreatePayload,
@@ -33,6 +34,7 @@ const GithubConfigManagement = () => {
     const [success, setSuccess] = useState<string | null>(null);
     const [isAdmin, setIsAdmin] = useState(false);
     const [testingId, setTestingId] = useState<number | null>(null);
+    const [webhooks, setWebhooks] = useState<GithubWebhookStatusReport | null>(null);
     const [testResults, setTestResults] = useState<Record<number, ConnectionTestResult>>({});
 
     // Form state
@@ -86,6 +88,8 @@ const GithubConfigManagement = () => {
             setError(null);
             const response = await axios.get('/api/github-config');
             setConfigs(response.data);
+            // The webhook card is informational: a failure here must not hide the connections.
+            axios.get('/api/github/webhooks/status').then((r) => setWebhooks(r.data)).catch(() => setWebhooks(null));
         } catch (err: any) {
             setError(err.response?.data?.error || 'Failed to load GitHub App connections');
         } finally {
@@ -397,7 +401,7 @@ const GithubConfigManagement = () => {
                                     placeholder={editingConfig && formData.webhookSecret === SECRET_MASK ? 'Stored — type a new value to replace it' : 'Optional'}
                                 />
                                 <small className="form-text text-muted">
-                                    Stored encrypted and never shown again. Reserved for webhook-triggered refreshes; no behaviour yet.
+                                    Stored encrypted and never shown again. GitHub signs every webhook delivery with it; the same value goes into the GitHub App's webhook secret. Without one, deliveries are refused.
                                 </small>
                             </div>
 
@@ -520,6 +524,20 @@ const GithubConfigManagement = () => {
                                                     </div>
                                                 </td>
                                             </tr>
+                                            {webhooks?.connections.find((w) => w.connectionId === config.id) && (() => {
+                                                const hook = webhooks.connections.find((w) => w.connectionId === config.id)!;
+                                                const indicator = secretIndicator(hook);
+                                                return (
+                                                    <tr>
+                                                        <td></td>
+                                                        <td colSpan={6} className="small text-muted">
+                                                            Webhook URL: <code>{webhookUrl(window.location.origin, hook.endpointPath)}</code>{' '}
+                                                            <span className={`badge ${indicator.className}`} title={indicator.hint}>{indicator.label}</span>
+                                                            <div>{endpointSummary(webhooks)}</div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })()}
                                             {testResults[config.id] && (
                                                 <tr>
                                                     <td></td>
