@@ -365,6 +365,15 @@ secman:
       # Suggestions not seen for this long are deleted; confirmed and rejected contacts stay.
       retention-days: 180
       max-codeowners-bytes: 131072
+    # Manual owner notifications (CLI notify-github-repo-owners, MCP, UI); there is no schedule.
+    notify:
+      # Optional ceiling for recipient domains (comma-separated, exact domains, subdomains are not
+      # implied). Intersected with the per-call allowed-domains list; empty = no ceiling.
+      allowed-recipient-domains: ${SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS:}
+      min-severity: HIGH
+      non-decrease-days: 30
+      escalate-after-days: 60
+      max-repos-per-mail: 100
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

@@ -64,8 +64,13 @@ open class EmailTemplateRenderer {
             "cyberdef-ticket-update",
             "cyberdef-ticket-digest",
             "cyberdef-ticket-reminder",
-            "integration-privacy-inventory"
+            "integration-privacy-inventory",
+            "github-repo-digest",
+            "github-repo-new-critical",
+            "github-repo-oversight"
         )
+
+        private val DOLLAR_PLACEHOLDER = Regex("\\$\\{([A-Za-z_][A-Za-z0-9_]*)}")
     }
 
     /**
@@ -99,6 +104,26 @@ open class EmailTemplateRenderer {
         values.entries.fold(template) { acc, (key, value) ->
             acc.replace("{$key}", if (escape) escapeHtml(value) else value)
         }
+
+    /**
+     * Substitute `${placeholder}` tokens in one pass, so a value that itself contains `${other}`
+     * is never expanded again. The GitHub notification templates use this syntax because they are
+     * byte-identical to the ones secman_source ships. A token without a value is an error, as it
+     * is for Python's `string.Template.substitute`.
+     *
+     * [values] are escaped when [escape] is set; [fragments] hold caller-built markup that is
+     * already escaped and are substituted as they are.
+     */
+    fun renderDollar(
+        template: String,
+        values: Map<String, String>,
+        fragments: Map<String, String> = emptyMap(),
+        escape: Boolean
+    ): String = DOLLAR_PLACEHOLDER.replace(template) { match ->
+        val key = match.groupValues[1]
+        fragments[key] ?: values[key]?.let { if (escape) escapeHtml(it) else it }
+            ?: throw IllegalArgumentException("No value for template placeholder '$key'")
+    }
 
     /**
      * Render or strip a `{name}…{/name}` block, consuming one trailing newline so a stripped

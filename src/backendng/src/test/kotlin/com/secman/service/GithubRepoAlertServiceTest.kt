@@ -46,7 +46,8 @@ class GithubRepoAlertServiceTest {
         emailService = mockk()
         val settings = GithubOwnerDiscoverySettings(false, "owner-email", "", 180, 3, "", 7, 180, 131072, 500)
         val recipients = GithubRepoRecipientService(repoRepository, mockk(), settings)
-        service = GithubRepoAlertService(repoRepository, snapshotRepository, exceptionRepository, emailService, recipients)
+        val outbox = GithubNotificationOutbox(FakeNotificationStore().repository, emailService, EmailTemplateRenderer())
+        service = GithubRepoAlertService(repoRepository, snapshotRepository, exceptionRepository, outbox, recipients, GithubNotifySettings("", "HIGH", 30, 60, 100))
 
         every { exceptionRepository.findByGithubRepositoryIdIn(any()) } answers {
             val ids = firstArg<List<Long>>()
@@ -76,7 +77,8 @@ class GithubRepoAlertServiceTest {
         recipients = ownerEmail?.lowercase(),
         unowned = ownerEmail == null,
         criticalCount = critical,
-        highCount = high
+        highCount = high,
+        alertsStatus = com.secman.domain.AlertsStatus.READ_OK
     )
 
     private fun baseline(repoId: Long, critical: Int, high: Int, daysAgo: Long = 35) =

@@ -19,5 +19,11 @@ interface GithubRepoDependabotAlertRepository : JpaRepository<GithubRepoDependab
         severity: String
     ): List<GithubRepoDependabotAlert>
 
+    /** Open alerts of many repositories at the given severities (lower case), for one notification batch. */
+    fun findByGithubRepositoryIdInAndSeverityIn(
+        githubRepositoryIds: Collection<Long>,
+        severities: Collection<String>
+    ): List<GithubRepoDependabotAlert>
+
     fun deleteByGithubRepositoryId(githubRepositoryId: Long): Long
 }

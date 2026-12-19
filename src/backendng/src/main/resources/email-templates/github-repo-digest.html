@@ -1,0 +1,20 @@
+<html><body>
+<h2>Dependabot alerts for ${repository}</h2>
+<p>Instance: ${instance}</p>
+<p>Open alerts at or above ${minimum_severity}: <strong>${total}</strong></p>
+<ul>
+<li>Critical: ${critical}</li>
+<li>High: ${high}</li>
+<li>Medium: ${medium}</li>
+</ul>
+<p>Change since the last digest: ${change}<br>Oldest open critical alert: ${oldest_critical}</p>
+<p>${stagnation}</p>
+<h3>Top alerts</h3>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Severity</th><th>Package</th><th>Fixed in</th><th>Open for</th><th>Link</th></tr>
+${alert_rows}
+</table>
+<p><a href="${repository_url}">Open the repository's Dependabot page</a></p>
+<p>You receive this message because you are named as an owner of this repository (${owner_reason}).
+If this is wrong, tell ${oversight_contact}.</p>
+</body></html>
