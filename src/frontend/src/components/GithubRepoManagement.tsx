@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { formatServerDate } from '../utils/dateUtils';
 import {
   getGithubRepositories,
   getGithubRepositoriesSummary,
   updateOwnerEmail,
+  runOwnerDiscovery,
   startGithubImportJob,
   getGithubImportRun,
   GithubImportBusyError,
@@ -29,8 +30,37 @@ import {
   type RepoFilters,
 } from '../utils/githubRepos';
 import IntegrationFindingList from './IntegrationFindingList';
+import GithubRepoContacts from './GithubRepoContacts';
+import { canReviewContacts, canRunDiscovery, discoverySummary, ownerSummary } from '../utils/githubOwners';
+import { useClientRoles } from '../utils/useClientAuth';
+import { UnownedOnlyContext } from '../utils/githubOwnersContext';
 
 const PAGE_SIZE = 50;
+
+/** The recipients of a repository as source/confidence chips, a suggestion to review, or "unowned". */
+const RecipientCell: React.FC<{ repo: GithubRepo }> = ({ repo }) => {
+  const summary = ownerSummary(repo);
+  if (summary.kind === 'recipients') {
+    return (
+      <>
+        {summary.chips.map((chip) => (
+          <div key={chip.email} className="text-nowrap">
+            {chip.email} <span className={`badge ${chip.className}`} title={chip.title}>{chip.label}</span>
+          </div>
+        ))}
+      </>
+    );
+  }
+  if (summary.kind === 'suggestion') {
+    return (
+      <span className="text-muted" title={summary.suggestion.evidence ?? ''}>
+        unowned, suggestion: {summary.suggestion.email || `@${summary.suggestion.login}`}{' '}
+        <span className="badge bg-light text-dark border">{summary.suggestion.source}</span>
+      </span>
+    );
+  }
+  return <span className="text-muted">unowned{repo.ownerPropertyInvalid ? ' (owner property is empty or invalid)' : ''}</span>;
+};
 
 /**
  * Vulnerability Management → GitHub: repositories accessible via the
@@ -42,6 +72,8 @@ const PAGE_SIZE = 50;
  * management: ADMIN/VULN (mirrors the backend @Secured rules).
  */
 const GithubRepoManagement: React.FC = () => {
+  // The Unowned tab opens the same view with the unowned filter on.
+  const unownedOnly = useContext(UnownedOnlyContext);
   const [repos, setRepos] = useState<GithubRepo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +87,9 @@ const GithubRepoManagement: React.FC = () => {
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [filters, setFilters] = useState<RepoFilters>(emptyRepoFilters);
+  const [filters, setFilters] = useState<RepoFilters>({ ...emptyRepoFilters, unowned: unownedOnly });
+  const roles = useClientRoles();
+  const [discovering, setDiscovering] = useState(false);
   const [knownInstances, setKnownInstances] = useState<string[]>([]);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [totals, setTotals] = useState({ critical: 0, high: 0 });
@@ -188,6 +222,21 @@ const GithubRepoManagement: React.FC = () => {
       active: () => mountedRef.current,
     });
 
+  const handleDiscovery = async (dryRun: boolean) => {
+    setDiscovering(true);
+    setInfo(null);
+    setError(null);
+    try {
+      const result = await runOwnerDiscovery({ dryRun });
+      setInfo(discoverySummary(result));
+      loadRepos(page, debouncedSearch);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Owner discovery failed');
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
   const handleImport = async () => {
     setImporting(true);
     setInfo(null);
@@ -288,6 +337,17 @@ const GithubRepoManagement: React.FC = () => {
             </div>
             <div className="text-muted small">critical / high</div>
           </div>
+          {canRunDiscovery(roles) && (
+            <div className="btn-group me-2">
+              <button className="btn btn-outline-primary" onClick={() => handleDiscovery(false)} disabled={discovering} title="Resolve the owners of repositories that are new, changed or stale">
+                {discovering ? <span className="spinner-border spinner-border-sm me-2"></span> : <i className="bi bi-person-search me-2"></i>}
+                Find owners
+              </button>
+              <button className="btn btn-outline-secondary" onClick={() => handleDiscovery(true)} disabled={discovering} title="Show what a run would find without storing it">
+                Preview
+              </button>
+            </div>
+          )}
           {canManage && (
             <button className="btn btn-primary" onClick={handleImport} disabled={importing}>
               {importing ? (
@@ -412,7 +472,7 @@ const GithubRepoManagement: React.FC = () => {
                   <th>Status</th>
                   <th>Last import</th>
                   <th>Last high/critical finding</th>
-                  <th>Owner email</th>
+                  <th>Recipients</th>
                   <th>Exception</th>
                   {canManage && <th></th>}
                 </tr>
@@ -531,7 +591,7 @@ const GithubRepoManagement: React.FC = () => {
                             </div>
                           ) : (
                             <>
-                              {r.ownerEmail || <span className="text-muted">unmapped</span>}
+                              <RecipientCell repo={r} />
                               {canManage && (
                                 <button
                                   className="btn btn-link btn-sm p-0 ms-2"
@@ -586,6 +646,11 @@ const GithubRepoManagement: React.FC = () => {
                         <tr>
                           <td></td>
                           <td colSpan={canManage ? 13 : 12} className="bg-light">
+                            <GithubRepoContacts
+                              repositoryId={r.id}
+                              canReview={canReviewContacts(roles)}
+                              onDecided={() => loadRepos(page, debouncedSearch)}
+                            />
                             <IntegrationFindingList githubRepositoryId={r.id} />
                             <h3 className="h6 mt-4">Dependabot alerts</h3>
                             {loadingAlerts && !alertsByRepo[r.id] ? (

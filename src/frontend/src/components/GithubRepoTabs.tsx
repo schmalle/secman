@@ -2,12 +2,16 @@ import React, { useState } from 'react';
 import GithubRepoManagement from './GithubRepoManagement';
 import GithubOwnerEmailMappings from './GithubOwnerEmailMappings';
 import GithubImportRuns from './GithubImportRuns';
+import GithubIdentityLinks from './GithubIdentityLinks';
+import { useClientHasRole } from '../utils/useClientAuth';
+import { UnownedOnlyContext } from '../utils/githubOwnersContext';
 
-type Tab = 'repositories' | 'owner-email-mappings' | 'import-runs';
+type Tab = 'repositories' | 'unowned' | 'owner-email-mappings' | 'identity-links' | 'import-runs';
 
-/** Tab shell for the GitHub repos page: repository inventory, owner email mappings and import runs. */
+/** Tab shell for the GitHub repos page: inventory, unowned repositories, owner email mappings, identity links (ADMIN) and import runs. */
 const GithubRepoTabs: React.FC = () => {
   const [tab, setTab] = useState<Tab>('repositories');
+  const isAdmin = useClientHasRole('ADMIN');
 
   return (
     <div>
@@ -22,12 +26,30 @@ const GithubRepoTabs: React.FC = () => {
         </li>
         <li className="nav-item">
           <button
+            className={`nav-link ${tab === 'unowned' ? 'active' : ''}`}
+            onClick={() => setTab('unowned')}
+          >
+            Unowned
+          </button>
+        </li>
+        <li className="nav-item">
+          <button
             className={`nav-link ${tab === 'owner-email-mappings' ? 'active' : ''}`}
             onClick={() => setTab('owner-email-mappings')}
           >
             Owner email mappings
           </button>
         </li>
+        {isAdmin && (
+          <li className="nav-item">
+            <button
+              className={`nav-link ${tab === 'identity-links' ? 'active' : ''}`}
+              onClick={() => setTab('identity-links')}
+            >
+              Identity links
+            </button>
+          </li>
+        )}
         <li className="nav-item">
           <button
             className={`nav-link ${tab === 'import-runs' ? 'active' : ''}`}
@@ -38,6 +60,12 @@ const GithubRepoTabs: React.FC = () => {
         </li>
       </ul>
       {tab === 'repositories' && <GithubRepoManagement />}
+      {tab === 'unowned' && (
+        <UnownedOnlyContext.Provider value={true}>
+          <GithubRepoManagement />
+        </UnownedOnlyContext.Provider>
+      )}
+      {tab === 'identity-links' && isAdmin && <GithubIdentityLinks />}
       {tab === 'owner-email-mappings' && (
         <div className="container-fluid pb-4">
           <GithubOwnerEmailMappings />

@@ -1,6 +1,16 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
 import type { GithubImportRun, PagedImportRuns } from '../utils/githubImportRuns';
+import {
+  identityLinksQuery,
+  type GithubIdentityLink,
+  type GithubRepoContact,
+  type GithubSuggestion,
+  type IdentityImportResult,
+  type OwnerDiscoveryResult,
+  type PagedIdentityLinks,
+  type RecipientDetail,
+} from '../utils/githubOwners';
 
 /**
  * Active alert exception attached to a repository row
@@ -26,7 +36,12 @@ export interface GithubRepo {
   owner: string;
   fullName: string;
   htmlUrl?: string | null;
+  /** The manual override; the effective recipients are in [recipients]. */
   ownerEmail?: string | null;
+  recipients?: RecipientDetail[];
+  unowned?: boolean;
+  ownerPropertyInvalid?: boolean;
+  bestSuggestion?: GithubSuggestion | null;
   criticalCount: number;
   highCount: number;
   mediumCount: number;
@@ -249,6 +264,83 @@ export async function uploadOwnerEmailMappingsCsv(file: File): Promise<GithubOwn
   formData.append('csvFile', file);
 
   const response = await authenticatedPost('/api/github/owner-email-mappings/upload-csv', formData);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ error: 'Upload failed' }));
+    throw new Error(body?.error || `Upload failed with status ${response.status}`);
+  }
+  return response.json();
+}
+
+/** The candidate owners of a repository, best first. */
+export async function getGithubRepoContacts(repositoryId: number): Promise<GithubRepoContact[]> {
+  const response = await authenticatedGet(`/api/github/repositories/${repositoryId}/contacts`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch the repository contacts: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Confirms or rejects one candidate; the answer is the updated contact. */
+export async function decideGithubRepoContact(repositoryId: number, contactId: number, decision: 'confirm' | 'reject'): Promise<GithubRepoContact> {
+  const response = await authenticatedPost(`/api/github/repositories/${repositoryId}/contacts/${contactId}/${decision}`, {});
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || `Failed to ${decision} the contact: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Runs the owner discovery for a bounded batch of due repositories (POST /api/github/owner-discovery/jobs). */
+export async function runOwnerDiscovery(options: { dryRun: boolean; repositoryIds?: number[]; limit?: number }): Promise<OwnerDiscoveryResult> {
+  const response = await authenticatedPost('/api/github/owner-discovery/jobs', options);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || `Owner discovery failed: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** One page of identity links, optionally filtered by login or e-mail text (ADMIN). */
+export async function getGithubIdentityLinks(page: number, size: number, search: string): Promise<PagedIdentityLinks> {
+  const response = await authenticatedGet(`/api/github/identity-links?${identityLinksQuery(page, size, search)}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch identity links: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Creates or updates the manual link of a login; the server validates host, login and domain. */
+export async function createGithubIdentityLink(link: { instance: string; login: string; email: string }): Promise<GithubIdentityLink> {
+  const response = await authenticatedPost('/api/github/identity-links', link);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || `Failed to save the identity link: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** Removes one identity link by its id. */
+export async function deleteGithubIdentityLink(linkId: number): Promise<void> {
+  const response = await authenticatedDelete(`/api/github/identity-links/${linkId}`);
+  if (!response.ok && response.status !== 204) {
+    throw new Error(`Failed to delete the identity link: ${response.status}`);
+  }
+}
+
+/** Uploads a CSV with the columns instance,login,email (at most 5000 rows, 2 MB). */
+export async function uploadGithubIdentityLinksCsv(file: File): Promise<IdentityImportResult> {
+  if (!file.name.toLowerCase().endsWith('.csv')) {
+    throw new Error('File must be a CSV file (.csv extension)');
+  }
+  if (file.size === 0) {
+    throw new Error('File is empty');
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    throw new Error('File size must not exceed 2 MB');
+  }
+  const formData = new FormData();
+  formData.append('csvFile', file);
+  const response = await authenticatedPost('/api/github/identity-links/upload-csv', formData);
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: 'Upload failed' }));
     throw new Error(body?.error || `Upload failed with status ${response.status}`);
