@@ -1,4 +1,5 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
+import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
 
 /**
  * Active alert exception attached to a repository row
@@ -19,6 +20,7 @@ export interface GithubRepoActiveException {
 export interface GithubRepo {
   id: number;
   githubRepoId: number;
+  githubInstance: string;
   name: string;
   owner: string;
   fullName: string;
@@ -26,9 +28,19 @@ export interface GithubRepo {
   ownerEmail?: string | null;
   criticalCount: number;
   highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  /** OK, DISABLED, FORBIDDEN, ERROR or UNKNOWN; counts are current only for OK. */
+  alertsStatus: string;
+  lastAlertsOkAt?: string | null;
+  lastImportError?: string | null;
   lastImportAt?: string | null;
   lastHighCriticalFindingAt?: string | null;
+  lastSeenAt?: string | null;
+  removedAt?: string | null;
   archived: boolean;
+  visibility?: string | null;
+  githubConnectionId?: number | null;
   activeException?: GithubRepoActiveException | null;
 }
 
@@ -39,9 +51,13 @@ export interface GithubImportResult {
   reposUpdated: number;
   totalCritical: number;
   totalHigh: number;
+  totalMedium?: number;
+  totalLow?: number;
+  reposRemoved?: number;
   reposWithAlertsDisabled: string[];
   errors: string[];
   importedAt: string;
+  connections?: { connectionId?: number | null; displayName: string; instanceHost: string; installations: number; reposDiscovered: number; errors: number }[];
 }
 
 /** A repo alert exception row (GET /api/github/repo-alert-exceptions). */
@@ -72,11 +88,11 @@ export interface GithubRepoTotals {
 export async function getGithubRepositories(
   page: number,
   size: number,
-  search?: string
+  filters: RepoFilters | string = emptyRepoFilters
 ): Promise<PagedGithubRepos> {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
-  if (search) params.set('search', search);
-  const response = await authenticatedGet(`/api/github/repositories?${params.toString()}`);
+  // A plain string is the legacy "search" argument.
+  const effective: RepoFilters = typeof filters === 'string' ? { ...emptyRepoFilters, search: filters } : filters;
+  const response = await authenticatedGet(`/api/github/repositories?${buildRepoQuery(page, size, effective)}`);
   if (!response.ok) {
     throw new Error(`Failed to fetch GitHub repositories: ${response.status}`);
   }
