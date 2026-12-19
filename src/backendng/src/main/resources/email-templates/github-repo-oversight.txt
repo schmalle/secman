@@ -2,5 +2,5 @@ Dependabot owner oversight for ${instance}
 
 ${sections}
 This message goes to the oversight address because these repositories could not be
-mailed to an owner, or need a decision. Fix an owner with:
-  secman-dependabot contacts set-owner --repo OWNER/NAME --email ADDRESS
+mailed to an owner, or need a decision. Set the repository's owner-email custom property
+in GitHub, or record the owner in the tool that sent this mail.
