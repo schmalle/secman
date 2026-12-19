@@ -12,6 +12,9 @@ import com.secman.cli.commands.DeleteAllRequirementsCommand
 import com.secman.cli.commands.EolSyncCommand
 import com.secman.cli.commands.ExportRequirementsCommand
 import com.secman.cli.commands.GithubImportRunsCommand
+import com.secman.cli.commands.GithubOwnerDiscoveryCommand
+import com.secman.cli.commands.GithubRepoContactsCommand
+import com.secman.cli.commands.ManageGithubIdentitiesCommand
 import com.secman.cli.commands.ImportGithubReposCommand
 import com.secman.cli.commands.ListGithubReposCommand
 import com.secman.cli.commands.InstalledProductsCommand
@@ -346,6 +349,15 @@ class SecmanCli {
             args[0] == "list-github-repos" -> {
                 runPicocli(ListGithubReposCommand::class.java, args)
             }
+            args[0] == "github-owner-discovery" -> {
+                runPicocli(GithubOwnerDiscoveryCommand::class.java, args)
+            }
+            args[0] == "github-repo-contacts" -> {
+                runPicocli(GithubRepoContactsCommand::class.java, args)
+            }
+            args[0] == "manage-github-identities" -> {
+                runPicocli(ManageGithubIdentitiesCommand::class.java, args)
+            }
             args[0] == "manage-github-owner-mappings" -> {
                 runPicocli(ManageGithubOwnerMappingsCommand::class.java, args)
             }
@@ -441,6 +453,9 @@ class SecmanCli {
                 list-github-repos      List imported GitHub repositories with alert counts per severity
                 alert-github-repo-owners  Alert repo owners whose high/critical vuln count has not decreased (ADMIN)
                 manage-github-owner-mappings  Manage GitHub owner (org/user login) to default email mappings
+                github-owner-discovery Resolve who owns GitHub repositories (ADMIN/VULN, --dry-run to preview)
+                github-repo-contacts   Review the candidate owners of a repository (list, confirm, reject)
+                manage-github-identities  Manage GitHub login to e-mail identity links (ADMIN)
 
               Scanning:
                 port-scan              Port-scan internet-facing assets using nmap
@@ -903,6 +918,79 @@ class SecmanCli {
                   --backend-url <url>       Backend URL (or SECMAN_HOST / SECMAN_BACKEND_URL)
 
                 Run 'secman manage-github-owner-mappings <subcommand> --help' for details.
+            """.trimIndent(),
+
+            "github-owner-discovery" to """
+                secman github-owner-discovery - Resolve who owns GitHub repositories
+
+                Usage: secman github-owner-discovery [options]
+
+                Options:
+                  --dry-run                Resolve and report without writing anything
+                  --repo <owner/name>      Only this repository (--instance when the name exists on several)
+                  --limit <1-1000>         Repositories per call (default 200); run again for the rest
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            List every repository and stack traces on failure
+
+                Description:
+                  Reads the owner custom property, CODEOWNERS, repository admins, verified recent
+                  committers and owner mappings of repositories that are new, were pushed since the last
+                  run or are older than the refresh window, and stores the candidate owners and the
+                  effective recipients. Manual, confirmed and rejected contacts are never changed.
+                  Requires ADMIN or VULN.
+
+                Exit codes:
+                  0  success or dry run
+                  1  failure, partial run (rate limit, unreadable repositories) or another run is active
+                  2  invalid option value
+
+                Examples:
+                  secman github-owner-discovery --dry-run
+                  secman github-owner-discovery --repo acme/payments --verbose
+            """.trimIndent(),
+
+            "github-repo-contacts" to """
+                secman github-repo-contacts - Review the candidate owners of a GitHub repository
+
+                Usage: secman github-repo-contacts --repo <owner/name> [confirm|reject --contact <id>]
+
+                Without a subcommand the candidates are listed with source, confidence and status.
+
+                Subcommands:
+                  confirm --contact <id>   The candidate becomes authoritative and is kept
+                  reject  --contact <id>   The candidate is never suggested again
+
+                Options:
+                  --repo <owner/name>      Repository (required); --instance when the name exists on several
+                  --username, --password, --backend-url, --verbose   As for the other GitHub commands
+
+                Requires ADMIN, VULN or SECCHAMPION. Exit codes: 0 success, 1 failure or not found.
+
+                Examples:
+                  secman github-repo-contacts --repo acme/payments
+                  secman github-repo-contacts --repo acme/payments confirm --contact 17
+            """.trimIndent(),
+
+            "manage-github-identities" to """
+                secman manage-github-identities - Manage GitHub login to e-mail identity links
+
+                Usage: secman manage-github-identities <subcommand> [options]
+
+                Subcommands:
+                  add --login <login> --email <address> [--instance <host>]   Add or update a manual link
+                  list [--search <text>]                                       List links
+                  remove --id <id>                                             Remove a link
+                  import --file <links.csv>                                    Import instance,login,email rows
+
+                Common options:
+                  --username <user>         Backend username (or SECMAN_ADMIN_NAME)
+                  --password <pass>         Backend password (or SECMAN_ADMIN_PASS)
+                  --backend-url <url>       Backend URL (or SECMAN_HOST / SECMAN_BACKEND_URL)
+
+                Requires ADMIN. Addresses must be in the trusted domains when the backend sets them.
+                Run 'secman manage-github-identities <subcommand> --help' for details.
             """.trimIndent(),
 
             "alert-github-repo-owners" to """

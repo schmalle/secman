@@ -31,7 +31,7 @@ class GithubOwnerDiscoveryControllerRbacTest {
 
     @Test
     fun `identity links are ADMIN only`() {
-        listOf("listIdentityLinks", "createIdentityLink", "deleteIdentityLink", "uploadIdentityLinksCsv").forEach {
+        listOf("listIdentityLinks", "createIdentityLink", "deleteIdentityLink", "importIdentityLinks", "uploadIdentityLinksCsv").forEach {
             assertThat(roles(it)).describedAs(it).containsExactly("ADMIN")
         }
     }

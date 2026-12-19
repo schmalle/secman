@@ -2,6 +2,7 @@ package com.secman.controller
 
 import com.secman.service.CSVGithubIdentityLinkParser
 import com.secman.service.GithubIdentityLinkService
+import com.secman.service.GithubIdentityRow
 import com.secman.service.GithubOwnerDiscoveryService
 import com.secman.service.GithubRepoContactService
 import com.secman.service.OwnerDiscoveryRequest
@@ -32,7 +33,7 @@ import java.nio.file.attribute.PosixFilePermissions
  *   run at a time per backend instance (in-process guard): a second call answers 409.
  * - `GET /api/github/repositories/{id}/contacts` and `POST .../contacts/{cid}/{confirm,reject}`
  *   (ADMIN, VULN, SECCHAMPION); every decision is audited with actor, target and outcome.
- * - `GET|POST|DELETE /api/github/identity-links[/{id}]` and `POST .../upload-csv` (ADMIN).
+ * - `GET|POST|DELETE /api/github/identity-links[/{id}]`, `POST .../import` (rows as JSON) and `POST .../upload-csv` (ADMIN).
  */
 @Controller("/api/github")
 @Secured(SecurityRule.IS_AUTHENTICATED)
@@ -54,6 +55,10 @@ open class GithubOwnerDiscoveryController(
     data class IdentityLinkRequest(val instance: String, val login: String, val email: String)
 
     /** Error body shared by the endpoints of this controller. */
+    /** Body of `POST /api/github/identity-links/import`: at most 1000 rows. */
+    @Serdeable
+    data class IdentityLinkImportRequest(val rows: List<GithubIdentityRow> = emptyList())
+
     @Serdeable
     data class ErrorResponse(val error: String)
 
@@ -122,6 +127,15 @@ open class GithubOwnerDiscoveryController(
         HttpResponse.noContent<Any>()
     } catch (e: GithubIdentityLinkService.NotFoundException) {
         HttpResponse.notFound(ErrorResponse(e.message ?: "Identity link not found"))
+    }
+
+    /** The JSON form of the CSV upload for the CLI: at most 1000 rows, invalid rows are reported by number. */
+    @Post("/identity-links/import")
+    @Secured("ADMIN")
+    open fun importIdentityLinks(@Body request: IdentityLinkImportRequest, authentication: Authentication): HttpResponse<*> = try {
+        HttpResponse.ok(identities.importRows(request.rows, authentication.name))
+    } catch (e: GithubIdentityLinkService.InvalidIdentityException) {
+        HttpResponse.badRequest(ErrorResponse(e.message ?: "Invalid import"))
     }
 
     /** CSV `instance,login,email`, at most 5000 rows and 2 MB; extension, content type and size are checked before parsing. */
