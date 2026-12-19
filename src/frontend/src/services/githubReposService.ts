@@ -1,5 +1,6 @@
 import { authenticatedGet, authenticatedPost, authenticatedPut, authenticatedDelete } from '../utils/auth';
 import { buildRepoQuery, emptyRepoFilters, type RepoFilters } from '../utils/githubRepos';
+import type { GithubImportRun, PagedImportRuns } from '../utils/githubImportRuns';
 
 /**
  * Active alert exception attached to a repository row
@@ -42,22 +43,6 @@ export interface GithubRepo {
   visibility?: string | null;
   githubConnectionId?: number | null;
   activeException?: GithubRepoActiveException | null;
-}
-
-/** Result of POST /api/github/import. */
-export interface GithubImportResult {
-  reposDiscovered: number;
-  reposNew: number;
-  reposUpdated: number;
-  totalCritical: number;
-  totalHigh: number;
-  totalMedium?: number;
-  totalLow?: number;
-  reposRemoved?: number;
-  reposWithAlertsDisabled: string[];
-  errors: string[];
-  importedAt: string;
-  connections?: { connectionId?: number | null; displayName: string; instanceHost: string; installations: number; reposDiscovered: number; errors: number }[];
 }
 
 /** A repo alert exception row (GET /api/github/repo-alert-exceptions). */
@@ -115,11 +100,41 @@ export async function updateOwnerEmail(id: number, ownerEmail: string | null): P
   }
 }
 
-export async function triggerGithubImport(): Promise<GithubImportResult> {
-  const response = await authenticatedPost('/api/github/import', {});
+/** The import lease is held: [runningRunId] is the run to follow instead. */
+export class GithubImportBusyError extends Error {
+  constructor(public readonly runningRunId: number | null) {
+    super(runningRunId ? `An import is already running (run ${runningRunId})` : 'An import is already running');
+  }
+}
+
+/** Starts the import in the background (POST /api/github/import/jobs) and returns the run id. */
+export async function startGithubImportJob(): Promise<number> {
+  const response = await authenticatedPost('/api/github/import/jobs', {});
+  if (response.status === 409) {
+    const body = await response.json().catch(() => null);
+    throw new GithubImportBusyError(typeof body?.runningRunId === 'number' ? body.runningRunId : null);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error || `Import failed: ${response.status}`);
+  }
+  return (await response.json()).runId;
+}
+
+/** One run, for polling after an import was started. */
+export async function getGithubImportRun(id: number): Promise<GithubImportRun> {
+  const response = await authenticatedGet(`/api/github/import/runs/${id}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch import run ${id}: ${response.status}`);
+  }
+  return response.json();
+}
+
+/** One page of the import history, newest first. */
+export async function getGithubImportRuns(page: number, size: number): Promise<PagedImportRuns> {
+  const response = await authenticatedGet(`/api/github/import/runs?page=${page}&size=${size}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch import runs: ${response.status}`);
   }
   return response.json();
 }

@@ -4,7 +4,9 @@ import {
   getGithubRepositories,
   getGithubRepositoriesSummary,
   updateOwnerEmail,
-  triggerGithubImport,
+  startGithubImportJob,
+  getGithubImportRun,
+  GithubImportBusyError,
   createRepoAlertException,
   deleteRepoAlertException,
   getGithubRepoAlerts,
@@ -16,6 +18,7 @@ import {
 import { hasRole, hasVulnAccess } from '../utils/auth';
 import { useClientHasVulnAccess } from '../utils/useClientAuth';
 import Pagination from './Pagination';
+import { importSummary, pollRun, type GithubImportRun } from '../utils/githubImportRuns';
 import {
   ALERTS_STATUSES,
   MIN_SEVERITIES,
@@ -169,25 +172,46 @@ const GithubRepoManagement: React.FC = () => {
     setFilters((prev) => ({ ...prev, ...patch }));
   };
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const followRun = (runId: number): Promise<GithubImportRun | null> =>
+    pollRun({
+      fetchRun: () => getGithubImportRun(runId),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+      active: () => mountedRef.current,
+    });
+
   const handleImport = async () => {
     setImporting(true);
     setInfo(null);
     setError(null);
     try {
-      const result = await triggerGithubImport();
-      setInfo(
-        `Import complete: ${result.reposDiscovered} repositories (${result.reposNew} new, ` +
-          `${result.reposUpdated} updated), ${result.totalCritical} critical / ${result.totalHigh} high / ` +
-          `${result.totalMedium ?? 0} medium / ${result.totalLow ?? 0} low open alerts` +
-          (result.reposRemoved ? `, ${result.reposRemoved} no longer listed` : '') +
-          (result.errors.length > 0 ? ` — ${result.errors.length} errors` : '')
-      );
-      loadRepos(page, debouncedSearch);
-      loadSummary();
+      let runId: number;
+      try {
+        runId = await startGithubImportJob();
+      } catch (err) {
+        if (!(err instanceof GithubImportBusyError) || err.runningRunId === null) throw err;
+        runId = err.runningRunId;
+        setInfo(`An import is already running (run ${runId}); waiting for it.`);
+      }
+      const run = await followRun(runId);
+      if (run && mountedRef.current) {
+        if (run.status === 'FAILURE') setError(importSummary(run));
+        else setInfo(importSummary(run));
+        loadRepos(page, debouncedSearch);
+        loadSummary();
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed');
+      if (mountedRef.current) setError(err instanceof Error ? err.message : 'Import failed');
     } finally {
-      setImporting(false);
+      if (mountedRef.current) setImporting(false);
     }
   };
 
