@@ -2,6 +2,7 @@ package com.secman.mcp.tools
 
 import com.secman.domain.McpOperation
 import com.secman.dto.mcp.McpExecutionContext
+import com.secman.service.GithubNotificationService
 import com.secman.service.GithubRepoAlertService
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -43,6 +44,11 @@ class SendGithubRepoAlertsTool(
             "onlyEmail" to mapOf(
                 "type" to "string",
                 "description" to "If set, restricts the run to repos owned by this email address (case-insensitive)"
+            ),
+            "allowedDomains" to mapOf(
+                "type" to "array",
+                "items" to mapOf("type" to "string"),
+                "description" to "Exact recipient domains (subdomains are not implied); omit for no restriction, an empty list allows nothing. Also limited by the server ceiling"
             )
         ),
         "required" to emptyList<String>()
@@ -62,6 +68,11 @@ class SendGithubRepoAlertsTool(
         val thresholdDays = (arguments["thresholdDays"] as? Number)?.toInt() ?: 30
         val force = arguments["force"] as? Boolean ?: false
         val onlyEmail = arguments["onlyEmail"] as? String
+        val allowedDomains = try {
+            GithubNotificationService.normalizeDomains((arguments["allowedDomains"] as? List<*>)?.map { it?.toString() ?: "" })
+        } catch (e: IllegalArgumentException) {
+            return McpToolResult.error("INVALID_ARGUMENT", e.message ?: "Invalid allowedDomains")
+        }
         if (thresholdDays < 1) {
             return McpToolResult.error("INVALID_ARGUMENT", "thresholdDays must be >= 1")
         }
@@ -71,7 +82,9 @@ class SendGithubRepoAlertsTool(
                 dryRun = dryRun,
                 thresholdDays = thresholdDays,
                 force = force,
-                onlyEmail = onlyEmail
+                onlyEmail = onlyEmail,
+                allowedDomains = allowedDomains,
+                actor = context.delegatedUserEmail ?: "mcp"
             )
             McpToolResult.success(
                 mapOf(
@@ -87,6 +100,7 @@ class SendGithubRepoAlertsTool(
                     "emailsFailed" to result.emailsFailed,
                     "recipients" to result.recipients,
                     "failedRecipients" to result.failedRecipients,
+                    "alreadySent" to result.alreadySent,
                     "message" to if (dryRun) {
                         "Dry run: ${result.reposAlerted} repos have non-decreasing high/critical vulnerabilities " +
                             "(${result.unmappedRepos.size} without owner email, ${result.reposExcepted.size} excepted)"

@@ -77,6 +77,7 @@ object McpToolPermissions {
             "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
             "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
             "import_github_identity_links",
+            "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
         ),
         setOf(REQUIREMENTS_READ) to listOf(
             "get_requirements", "list_use_cases", "export_requirements",
@@ -144,6 +145,8 @@ object McpToolPermissions {
             "list_github_import_runs", "get_github_import_run",
             // Owner resolution reads: ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
             "list_github_repo_contacts", "list_github_identity_links",
+            // Manual notifications: preview and the log are reads, ADMIN/VULN/SECCHAMPION checked in execute().
+            "preview_github_repo_notifications", "list_github_repo_notifications", "list_github_repo_alert_exceptions",
         ),
         // The import starts a background run. It keeps its old permission and also accepts
         // INTEGRATIONS_WRITE; the old one is dropped one release after the announcement in docs/MCP.md.
@@ -169,7 +172,7 @@ object McpToolPermissions {
             "notify_new_accounts", "send_exception_expiry_reminders",
             "send_outdated_notifications", "send_vulnerability_notifications",
             "send_application_register_reminders",
-            "send_github_repo_alerts",
+            "send_github_repo_alerts", "send_github_repo_notifications",
             "notify_risk_assessment_respondent",
         ),
         setOf(SYSTEM_INFO) to listOf("get_secman_statistics"),
@@ -222,6 +225,7 @@ object McpToolPermissions {
             "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
             "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
             "import_github_identity_links",
+            "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
         ).associateWith { setOf(INTEGRATIONS_WRITE) })
         put("import_github_repos", setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE))
         putAll(table(
@@ -282,6 +286,7 @@ object McpToolPermissions {
                 "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
                 "list_github_import_runs", "get_github_import_run",
                 "list_github_repo_contacts", "list_github_identity_links",
+                "preview_github_repo_notifications", "list_github_repo_notifications", "list_github_repo_alert_exceptions",
                 // Also LISTING-only until now. refresh_ re-checks context.isAdmin;
                 // get_ scopes every row through context.getFilterableAssetIds().
                 "get_vulnerability_heatmap", "refresh_vulnerability_heatmap",
@@ -328,7 +333,7 @@ object McpToolPermissions {
                 "link_workgroup_aws_accounts",
             ),
             setOf(NOTIFICATIONS_SEND) to listOf(
-                "send_github_repo_alerts",
+                "send_github_repo_alerts", "send_github_repo_notifications",
                 // Same fail-closed gap: listed but never added to CALLING.
                 "notify_new_accounts", "send_application_register_reminders",
                 "send_exception_expiry_reminders", "send_outdated_notifications",
