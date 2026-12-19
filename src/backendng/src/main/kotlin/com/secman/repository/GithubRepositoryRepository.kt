@@ -151,4 +151,19 @@ interface GithubRepositoryRepository : JpaRepository<GithubRepository, Long> {
            AND r.removedAt IS NULL AND (r.lastSeenAt IS NULL OR r.lastSeenAt < :runStart)"""
     )
     fun markUnlistedRemoved(connectionId: Long, installationId: String, runStart: java.time.Instant, removedAt: java.time.Instant): Int
+
+    /** Webhook: marks one repository of one connection as removed (deleted, or no longer in its installation). */
+    @Query(
+        """UPDATE GithubRepository r SET r.removedAt = :removedAt
+           WHERE r.githubConnectionId = :connectionId AND r.githubInstance = :instance
+           AND r.githubRepoId = :repoId AND r.removedAt IS NULL"""
+    )
+    fun markRemovedByRepoId(connectionId: Long, instance: String, repoId: Long, removedAt: java.time.Instant): Int
+
+    /** Webhook: forgets when the owner was last resolved, so the next discovery run resolves this repository again. */
+    @Query(
+        """UPDATE GithubRepository r SET r.ownerDiscoveredAt = NULL
+           WHERE r.githubConnectionId = :connectionId AND r.githubInstance = :instance AND r.githubRepoId = :repoId"""
+    )
+    fun clearOwnerDiscovery(connectionId: Long, instance: String, repoId: Long): Int
 }

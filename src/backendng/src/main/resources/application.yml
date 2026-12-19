@@ -197,6 +197,13 @@ micronaut:
       - pattern: /api/public/account-onboarding/**
         access:
           - isAnonymous()
+      # GitHub App webhooks (GithubWebhookController): GitHub cannot present a SecMan credential, the
+      # HMAC-SHA256 signature of the body is the control. Same reason as the token routes above: without
+      # this entry the /api/** catch-all runs JWT validation first. Off (404) unless
+      # secman.github.webhooks.enabled is true; only /api/github/webhooks (no `public`) is ADMIN-gated.
+      - pattern: /api/public/github/webhooks/**
+        access:
+          - isAnonymous()
       # Risk-assessment respondent links (ResponseController): the recipient of the assessment
       # email holds no SecMan account, and the token in the path is the sole capability — the
       # same shape as /api/public/account-onboarding above. Listed explicitly for the same
@@ -365,6 +372,16 @@ secman:
       # Suggestions not seen for this long are deleted; confirmed and rejected contacts stay.
       retention-days: 180
       max-codeowners-bytes: 131072
+    # Webhook deliveries (docs/GITHUB_REPOS.md, Webhooks). The endpoint answers 404 until enabled; the HMAC
+    # secret is stored on each connection, never here. A delivery is stored, queued and answered with 202,
+    # a scheduled worker then re-reads GitHub. Deliveries are deleted after retention-days.
+    webhooks:
+      enabled: ${SECMAN_GITHUB_WEBHOOKS_ENABLED:false}
+      max-body-bytes: ${SECMAN_GITHUB_WEBHOOKS_MAX_BODY_BYTES:1048576}
+      max-queued: 1000
+      drain-batch: 50
+      drain-interval: 10s
+      retention-days: 7
     # Manual owner notifications (CLI notify-github-repo-owners, MCP, UI); there is no schedule.
     notify:
       # Optional ceiling for recipient domains (comma-separated, exact domains, subdomains are not

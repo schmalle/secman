@@ -333,26 +333,52 @@ open class GithubAppClientService(
             }
             val batch = objectMapper.readTree(response.body).path("repositories")
             if (!batch.isArray || batch.isEmpty) break
-            batch.forEach { repo ->
-                repos.add(
-                    GithubRepoDto(
-                        repoId = repo.path("id").asLong(),
-                        name = repo.path("name").asText(""),
-                        owner = repo.path("owner").path("login").asText(""),
-                        fullName = repo.path("full_name").asText(""),
-                        htmlUrl = repo.path("html_url").asText(null),
-                        archived = repo.path("archived").asBoolean(false),
-                        visibility = text(repo.path("visibility"))
-                            ?: if (repo.path("private").asBoolean(false)) "private" else "public",
-                        defaultBranch = text(repo.path("default_branch")),
-                        pushedAt = parseInstant(repo.path("pushed_at"))
-                    )
-                )
-            }
+            batch.forEach { repo -> repos.add(repoDtoOf(repo)) }
             if (batch.size() < 100) break
             page++
         }
         return repos
+    }
+
+    private fun repoDtoOf(repo: JsonNode): GithubRepoDto = GithubRepoDto(
+        repoId = repo.path("id").asLong(),
+        name = repo.path("name").asText(""),
+        owner = repo.path("owner").path("login").asText(""),
+        fullName = repo.path("full_name").asText(""),
+        htmlUrl = repo.path("html_url").asText(null),
+        archived = repo.path("archived").asBoolean(false),
+        visibility = text(repo.path("visibility"))
+            ?: if (repo.path("private").asBoolean(false)) "private" else "public",
+        defaultBranch = text(repo.path("default_branch")),
+        pushedAt = parseInstant(repo.path("pushed_at"))
+    )
+
+    /**
+     * One repository by its numeric id (`GET /repositories/{id}`), as the installation token sees it.
+     * Null on 404, which is also what GitHub answers for a repository the installation can no longer
+     * reach, so "gone" and "no longer ours" look alike on purpose. Rate limits throw
+     * [GithubRateLimitedException]; any other failure throws [GithubApiException].
+     */
+    open fun getRepositoryById(token: String, repoId: Long, apiBaseUrl: String = this.apiBaseUrl): GithubRepoDto? {
+        require(repoId > 0) { "Repository id must be positive" }
+        val response = send(request("GET", "/repositories/$repoId", token, apiBaseUrl), retryOnRateLimit = true, retryOnServerError = true)
+        if (response.status == 404) return null
+        when (classify(response)) {
+            GithubResponseClass.OK -> Unit
+            GithubResponseClass.RATE_LIMITED -> throw GithubRateLimitedException(
+                "GitHub API rate limit reached while reading repository $repoId (HTTP ${response.status})", response.status
+            )
+            else -> throw GithubApiException("Failed to read repository $repoId (HTTP ${response.status})", response.status)
+        }
+        val node = try {
+            objectMapper.readTree(response.body)
+        } catch (e: Exception) {
+            throw GithubApiException("Malformed repository response for $repoId", response.status, e)
+        }
+        if (!node.isObject || node.path("id").asLong() != repoId) {
+            throw GithubApiException("Unexpected repository response for $repoId", response.status)
+        }
+        return repoDtoOf(node)
     }
 
     /**

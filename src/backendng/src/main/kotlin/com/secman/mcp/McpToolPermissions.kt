@@ -70,6 +70,8 @@ object McpToolPermissions {
             "list_web_exposures", "list_web_components",
             // GitHub App connections (ADMIN checked in execute()); the secret-free reads.
             "list_github_connections", "get_github_connection", "test_github_connection",
+            // GitHub webhook queue reads (ADMIN checked in execute()); never a secret or a payload.
+            "list_github_webhook_deliveries", "get_github_webhook_status",
         ),
         setOf(INTEGRATIONS_WRITE) to GITHUB_CONNECTION_WRITE_TOOLS,
         // GitHub owner resolution writes; ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
@@ -219,6 +221,7 @@ object McpToolPermissions {
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
             "list_github_connections", "get_github_connection", "test_github_connection",
+            "list_github_webhook_deliveries", "get_github_webhook_status",
         ).associateWith { setOf(INTEGRATIONS_READ) })
         putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
         putAll(listOf(
