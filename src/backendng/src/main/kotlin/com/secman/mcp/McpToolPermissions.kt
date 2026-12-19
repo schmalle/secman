@@ -44,6 +44,11 @@ object McpToolPermissions {
     /** The one approval tool, behind its own permission. */
     val ISMS_APPROVE_TOOLS = listOf("approve_isms_scope_document")
 
+    /** GitHub connection tools that change data; they need INTEGRATIONS_WRITE and ADMIN. */
+    val GITHUB_CONNECTION_WRITE_TOOLS = listOf(
+        "update_github_connection", "delete_github_connection", "set_github_connection_enabled",
+    )
+
     private fun table(vararg groups: Pair<Set<McpPermission>, List<String>>): Map<String, Set<McpPermission>> =
         groups.flatMap { (permissions, tools) -> tools.map { it to permissions } }.toMap()
 
@@ -57,12 +62,27 @@ object McpToolPermissions {
      * `application_register` is intentionally absent — it has never been mapped.
      */
     val LISTING: Map<String, Set<McpPermission>> = table(
-        setOf(INTEGRATIONS_WRITE) to listOf("submit_integration_run"),
+        setOf(INTEGRATIONS_WRITE) to listOf("submit_integration_run", "submit_github_dependabot_snapshot"),
         setOf(INTEGRATIONS_READ, ASSETS_READ, INTEGRATIONS_WRITE) to listOf("list_integration_subjects"),
         setOf(INTEGRATIONS_READ) to listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
+            // GitHub App connections (ADMIN checked in execute()); the secret-free reads.
+            "list_github_connections", "get_github_connection", "test_github_connection",
+            // GitHub webhook queue reads (ADMIN checked in execute()); never a secret or a payload.
+            "list_github_webhook_deliveries", "get_github_webhook_status",
+            // Dependabot edge collectors (ADMIN checked in execute()).
+            "list_github_collectors",
+        ),
+        setOf(INTEGRATIONS_WRITE) to GITHUB_CONNECTION_WRITE_TOOLS,
+        // GitHub owner resolution writes; ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
+        setOf(INTEGRATIONS_WRITE) to listOf(
+            "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
+            "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
+            "import_github_identity_links",
+            "update_github_owner_email_mapping", "import_github_owner_email_mappings",
+            "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
         ),
         setOf(REQUIREMENTS_READ) to listOf(
             "get_requirements", "list_use_cases", "export_requirements",
@@ -122,11 +142,20 @@ object McpToolPermissions {
             "get_top_accounts_by_finding_age",
             "get_crowdstrike_last_import",
             "deduplicate_vulnerabilities",
-            "import_github_repos",
             "list_github_owner_email_mappings",
             "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
             "discover_github_owner_email_mappings",
+            // GitHub repository reads; ADMIN/VULN/SECCHAMPION checked in execute().
+            "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
+            "list_github_import_runs", "get_github_import_run",
+            // Owner resolution reads: ADMIN/VULN/SECCHAMPION (ADMIN for identity links) checked in execute().
+            "list_github_repo_contacts", "list_github_identity_links",
+            // Manual notifications: preview and the log are reads, ADMIN/VULN/SECCHAMPION checked in execute().
+            "preview_github_repo_notifications", "list_github_repo_notifications", "list_github_repo_alert_exceptions",
         ),
+        // The import starts a background run. It keeps its old permission and also accepts
+        // INTEGRATIONS_WRITE; the old one is dropped one release after the announcement in docs/MCP.md.
+        setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE) to listOf("import_github_repos"),
         setOf(VULNERABILITIES_READ, ASSETS_READ) to listOf(
             "get_asset_most_vulnerabilities", "get_overdue_assets",
         ),
@@ -148,7 +177,7 @@ object McpToolPermissions {
             "notify_new_accounts", "send_exception_expiry_reminders",
             "send_outdated_notifications", "send_vulnerability_notifications",
             "send_application_register_reminders",
-            "send_github_repo_alerts",
+            "send_github_repo_alerts", "send_github_repo_notifications",
             "notify_risk_assessment_respondent",
         ),
         setOf(SYSTEM_INFO) to listOf("get_secman_statistics"),
@@ -189,12 +218,24 @@ object McpToolPermissions {
      */
     val CALLING: Map<String, Set<McpPermission>> = buildMap {
         put("submit_integration_run", setOf(INTEGRATIONS_WRITE))
+        put("submit_github_dependabot_snapshot", setOf(INTEGRATIONS_WRITE))
         put("list_integration_subjects", setOf(INTEGRATIONS_READ, ASSETS_READ, INTEGRATIONS_WRITE))
         putAll(listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components",
+            "list_github_connections", "get_github_connection", "test_github_connection",
+            "list_github_webhook_deliveries", "get_github_webhook_status", "list_github_collectors",
         ).associateWith { setOf(INTEGRATIONS_READ) })
+        putAll(GITHUB_CONNECTION_WRITE_TOOLS.associateWith { setOf(INTEGRATIONS_WRITE) })
+        putAll(listOf(
+            "run_github_owner_discovery", "confirm_github_repo_contact", "reject_github_repo_contact",
+            "set_github_repo_owner_email", "create_github_identity_link", "delete_github_identity_link",
+            "import_github_identity_links",
+            "update_github_owner_email_mapping", "import_github_owner_email_mappings",
+            "create_github_repo_alert_exception", "delete_github_repo_alert_exception",
+        ).associateWith { setOf(INTEGRATIONS_WRITE) })
+        put("import_github_repos", setOf(VULNERABILITIES_READ, INTEGRATIONS_WRITE))
         putAll(table(
             setOf(ASSETS_READ) to listOf(
                 "get_assets", "get_asset_profile", "search_assets",
@@ -247,10 +288,13 @@ object McpToolPermissions {
                 "get_top_accounts_by_finding_age",
                 "get_crowdstrike_last_import",
                 "deduplicate_vulnerabilities",
-                "import_github_repos",
                 "list_github_owner_email_mappings",
                 "create_github_owner_email_mapping", "delete_github_owner_email_mapping",
                 "discover_github_owner_email_mappings",
+                "list_github_repositories", "get_github_repository", "list_github_repo_alerts", "get_github_summary",
+                "list_github_import_runs", "get_github_import_run",
+                "list_github_repo_contacts", "list_github_identity_links",
+                "preview_github_repo_notifications", "list_github_repo_notifications", "list_github_repo_alert_exceptions",
                 // Also LISTING-only until now. refresh_ re-checks context.isAdmin;
                 // get_ scopes every row through context.getFilterableAssetIds().
                 "get_vulnerability_heatmap", "refresh_vulnerability_heatmap",
@@ -297,7 +341,7 @@ object McpToolPermissions {
                 "link_workgroup_aws_accounts",
             ),
             setOf(NOTIFICATIONS_SEND) to listOf(
-                "send_github_repo_alerts",
+                "send_github_repo_alerts", "send_github_repo_notifications",
                 // Same fail-closed gap: listed but never added to CALLING.
                 "notify_new_accounts", "send_application_register_reminders",
                 "send_exception_expiry_reminders", "send_outdated_notifications",

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.Optional
 
+/** Public-email discovery per enabled connection with mocked GitHub. */
 class GithubOwnerEmailDiscoveryServiceTest {
 
     private lateinit var configRepository: GithubAppConfigRepository
@@ -22,6 +23,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
     private lateinit var mappingRepository: GithubOwnerEmailMappingRepository
     private lateinit var mappingService: GithubOwnerEmailMappingService
     private lateinit var client: GithubAppClientService
+    private val hostPolicy = mockk<GithubApiHostPolicy>(relaxed = true)
     private lateinit var service: GithubOwnerEmailDiscoveryService
 
     private val config = GithubAppConfig(id = 1, appId = "12345", privateKeyPem = "pem")
@@ -36,25 +38,25 @@ class GithubOwnerEmailDiscoveryServiceTest {
         mappingRepository = mockk()
         mappingService = mockk()
         client = mockk()
-        service = GithubOwnerEmailDiscoveryService(configRepository, repoRepository, mappingRepository, mappingService, client)
+        service = GithubOwnerEmailDiscoveryService(configRepository, repoRepository, mappingRepository, mappingService, client, hostPolicy)
 
-        every { configRepository.findActiveConfig() } returns Optional.of(config)
+        every { configRepository.findByIsActive(true) } returns listOf(config)
         every { client.getInstallationToken(config) } returns "token"
         every { mappingRepository.findByOwnerIgnoreCase(any()) } returns Optional.empty()
     }
 
     @Test
-    fun `fails without active configuration`() {
-        every { configRepository.findActiveConfig() } returns Optional.empty()
+    fun `fails without an enabled connection`() {
+        every { configRepository.findByIsActive(true) } returns emptyList()
 
         assertThatThrownBy { service.discover(dryRun = false, actor = "admin") }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("No active GitHub App configuration")
+            .hasMessageContaining("No enabled GitHub App connection")
     }
 
     @Test
     fun `creates a mapping when the owner has a public email`() {
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("acme-corp", 1), repo("acme-corp", 2))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("acme-corp", 1), repo("acme-corp", 2))
         every { client.fetchPublicEmail("token", "acme-corp", "https://api.github.com") } returns "security@acme-corp.example.com"
         every { mappingService.create("acme-corp", "security@acme-corp.example.com", "admin") } returns
             GithubOwnerEmailMapping(id = 9, owner = "acme-corp", email = "security@acme-corp.example.com", createdBy = "admin")
@@ -74,7 +76,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
 
     @Test
     fun `dry run previews a discovery without creating a mapping`() {
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("acme-corp", 1))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("acme-corp", 1))
         every { client.fetchPublicEmail("token", "acme-corp", "https://api.github.com") } returns "security@acme-corp.example.com"
 
         val result = service.discover(dryRun = true, actor = "admin")
@@ -86,7 +88,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
 
     @Test
     fun `owner with no public email is reported as skipped, not an error`() {
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("some-user", 1))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("some-user", 1))
         every { client.fetchPublicEmail("token", "some-user", "https://api.github.com") } returns null
 
         val result = service.discover(dryRun = false, actor = "admin")
@@ -100,7 +102,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
 
     @Test
     fun `owner that already has a mapping despite a blank repo ownerEmail is not queried`() {
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("acme-corp", 1))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("acme-corp", 1))
         every { mappingRepository.findByOwnerIgnoreCase("acme-corp") } returns
             Optional.of(GithubOwnerEmailMapping(id = 1, owner = "acme-corp", email = "x@example.com", createdBy = "admin"))
 
@@ -113,7 +115,7 @@ class GithubOwnerEmailDiscoveryServiceTest {
 
     @Test
     fun `per-owner API failure is reported without aborting the run`() {
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("bad-owner", 1), repo("good-owner", 2))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("bad-owner", 1), repo("good-owner", 2))
         every { client.fetchPublicEmail("token", "bad-owner", "https://api.github.com") } throws
             GithubAppClientService.GithubApiException("boom", 500)
         every { client.fetchPublicEmail("token", "good-owner", "https://api.github.com") } returns "good@example.com"
@@ -131,9 +133,9 @@ class GithubOwnerEmailDiscoveryServiceTest {
     @Test
     fun `uses the configured GitHub Enterprise base URL`() {
         val gheConfig = config.copy(apiBaseUrl = "https://ghe.corp.example.com/api/v3")
-        every { configRepository.findActiveConfig() } returns Optional.of(gheConfig)
+        every { configRepository.findByIsActive(true) } returns listOf(gheConfig)
         every { client.getInstallationToken(gheConfig) } returns "token"
-        every { repoRepository.findByOwnerEmailIsNull() } returns listOf(repo("acme-corp", 1))
+        every { repoRepository.findByOwnerEmailIsNullAndGithubConnectionId(1L) } returns listOf(repo("acme-corp", 1))
         every { client.fetchPublicEmail("token", "acme-corp", "https://ghe.corp.example.com/api/v3") } returns null
 
         service.discover(dryRun = false, actor = "admin")

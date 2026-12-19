@@ -1,41 +1,46 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { formatServerDateTime } from '../utils/dateUtils';
-
-interface GithubAppConfig {
-    id: number;
-    appId: string;
-    privateKeyPem: string;
-    installationId?: string | null;
-    organization?: string | null;
-    apiBaseUrl?: string | null;
-    isActive: boolean;
-    createdAt: string;
-    updatedAt: string;
-}
-
-const HIDDEN = '***HIDDEN***';
-
-const emptyForm = { appId: '', privateKeyPem: '', installationId: '', organization: '', apiBaseUrl: '' };
+import { endpointSummary, secretIndicator, webhookUrl, type GithubWebhookStatusReport } from '../utils/githubWebhooks';
+import {
+    SECRET_MASK,
+    buildCreatePayload,
+    buildUpdatePayload,
+    connectionLabel,
+    deriveInstanceHost,
+    emptyConnectionForm,
+    formFromConnection,
+    installationStatus,
+    parseOrganizations,
+    permissionLabel,
+    type ConnectionForm,
+    type ConnectionTestResult,
+    type GithubConnection,
+} from '../utils/githubConnections';
 
 /**
- * Admin → GitHub App: manage the GitHub App credentials used to import
- * repositories and their Dependabot alert counts. The private key is
- * encrypted at rest and always masked in responses; App ID, installation
- * ID and organization are non-secret identifiers.
+ * Admin → GitHub App: manage GitHub App **connections**. Each connection is one App on one GitHub
+ * instance (github.com, a GHE.com tenant or a GitHub Enterprise Server host); any number can be enabled
+ * at once and the import reads every installation of every enabled connection. The private key and the
+ * webhook secret are encrypted at rest and always masked in responses; the connection list, test and
+ * edit forms keep that mask semantic (a masked value is never sent back).
+ *
+ * ADMIN only. The controller is the security boundary; this check is UX.
  */
 const GithubConfigManagement = () => {
-    const [configs, setConfigs] = useState<GithubAppConfig[]>([]);
+    const [configs, setConfigs] = useState<GithubConnection[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const [isAdmin, setIsAdmin] = useState(false);
     const [testingId, setTestingId] = useState<number | null>(null);
+    const [webhooks, setWebhooks] = useState<GithubWebhookStatusReport | null>(null);
+    const [testResults, setTestResults] = useState<Record<number, ConnectionTestResult>>({});
 
     // Form state
     const [showCreateForm, setShowCreateForm] = useState(false);
-    const [editingConfig, setEditingConfig] = useState<GithubAppConfig | null>(null);
-    const [formData, setFormData] = useState(emptyForm);
+    const [editingConfig, setEditingConfig] = useState<GithubConnection | null>(null);
+    const [formData, setFormData] = useState<ConnectionForm>(emptyConnectionForm);
 
     useEffect(() => {
         let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -83,84 +88,88 @@ const GithubConfigManagement = () => {
             setError(null);
             const response = await axios.get('/api/github-config');
             setConfigs(response.data);
+            // The webhook card is informational: a failure here must not hide the connections.
+            axios.get('/api/github/webhooks/status').then((r) => setWebhooks(r.data)).catch(() => setWebhooks(null));
         } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to load GitHub App configurations');
+            setError(err.response?.data?.error || 'Failed to load GitHub App connections');
         } finally {
             setLoading(false);
         }
     };
 
+    /** Client-side check of what the backend validates again; returns an error text or null. */
+    const validateForm = (): string | null => {
+        const orgs = parseOrganizations(formData.allowedOrganizations);
+        if (orgs.invalid.length > 0) return `Invalid organization login: ${orgs.invalid.join(', ')}`;
+        if (deriveInstanceHost(formData.apiBaseUrl) === null) return 'API Base URL must be an https URL';
+        return null;
+    };
+
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
+        const problem = validateForm();
+        if (problem) {
+            setError(problem);
+            return;
+        }
         try {
             setError(null);
             setSuccess(null);
-            await axios.post('/api/github-config', {
-                appId: formData.appId,
-                privateKeyPem: formData.privateKeyPem,
-                installationId: formData.installationId || null,
-                organization: formData.organization || null,
-                apiBaseUrl: formData.apiBaseUrl || null
-            });
-            setSuccess('GitHub App configuration created successfully');
+            await axios.post('/api/github-config', buildCreatePayload(formData));
+            setSuccess('GitHub App connection created successfully');
             setShowCreateForm(false);
-            setFormData(emptyForm);
+            setFormData(emptyConnectionForm);
             await loadConfigs();
         } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to create GitHub App configuration');
+            setError(err.response?.data?.error || 'Failed to create GitHub App connection');
         }
     };
 
     const handleUpdate = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!editingConfig) return;
-        try {
-            setError(null);
-            setSuccess(null);
-            const updateData: any = {
-                appId: formData.appId,
-                installationId: formData.installationId,
-                organization: formData.organization,
-                apiBaseUrl: formData.apiBaseUrl
-            };
-            // Only send the key when the admin actually entered a new one
-            if (formData.privateKeyPem && formData.privateKeyPem !== HIDDEN) {
-                updateData.privateKeyPem = formData.privateKeyPem;
-            }
-            await axios.put(`/api/github-config/${editingConfig.id}`, updateData);
-            setSuccess('GitHub App configuration updated successfully');
-            setEditingConfig(null);
-            setFormData(emptyForm);
-            await loadConfigs();
-        } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to update GitHub App configuration');
-        }
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!confirm('Are you sure you want to delete this GitHub App configuration?')) {
+        const problem = validateForm();
+        if (problem) {
+            setError(problem);
             return;
         }
         try {
             setError(null);
             setSuccess(null);
-            await axios.delete(`/api/github-config/${id}`);
-            setSuccess('GitHub App configuration deleted successfully');
+            await axios.put(`/api/github-config/${editingConfig.id}`, buildUpdatePayload(formData));
+            setSuccess('GitHub App connection updated successfully');
+            setEditingConfig(null);
+            setFormData(emptyConnectionForm);
             await loadConfigs();
         } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to delete GitHub App configuration');
+            setError(err.response?.data?.error || 'Failed to update GitHub App connection');
         }
     };
 
-    const handleActivate = async (id: number) => {
+    const handleDelete = async (config: GithubConnection) => {
+        if (!confirm(`Delete the connection "${connectionLabel(config)}"? Its imported repositories stay but lose the link.`)) {
+            return;
+        }
         try {
             setError(null);
             setSuccess(null);
-            await axios.post(`/api/github-config/${id}/activate`, {});
-            setSuccess('GitHub App configuration activated successfully');
+            await axios.delete(`/api/github-config/${config.id}`);
+            setSuccess('GitHub App connection deleted successfully');
             await loadConfigs();
         } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to activate GitHub App configuration');
+            setError(err.response?.data?.error || 'Failed to delete GitHub App connection');
+        }
+    };
+
+    const handleToggle = async (config: GithubConnection) => {
+        try {
+            setError(null);
+            setSuccess(null);
+            await axios.post(`/api/github-config/${config.id}/${config.isActive ? 'disable' : 'enable'}`, {});
+            setSuccess(`Connection "${connectionLabel(config)}" ${config.isActive ? 'disabled' : 'enabled'}`);
+            await loadConfigs();
+        } catch (err: any) {
+            setError(err.response?.data?.error || 'Failed to change the connection');
         }
     };
 
@@ -169,41 +178,36 @@ const GithubConfigManagement = () => {
             setError(null);
             setSuccess(null);
             setTestingId(id);
-            const response = await axios.post(`/api/github-config/${id}/test`, {});
-            if (response.data.success) {
-                setSuccess(`Connection test succeeded: ${response.data.message}`);
-            } else {
+            const response = await axios.post<ConnectionTestResult>(`/api/github-config/${id}/test`, {});
+            setTestResults((prev) => ({ ...prev, [id]: response.data }));
+            if (!response.data.success) {
                 setError(`Connection test failed: ${response.data.message}`);
             }
         } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to test GitHub App configuration');
+            setError(err.response?.data?.error || 'Failed to test GitHub App connection');
         } finally {
             setTestingId(null);
         }
     };
 
-    const startEdit = (config: GithubAppConfig) => {
+    const startEdit = (config: GithubConnection) => {
         setEditingConfig(config);
-        setFormData({
-            appId: config.appId,
-            privateKeyPem: config.privateKeyPem,
-            installationId: config.installationId ?? '',
-            organization: config.organization ?? '',
-            apiBaseUrl: config.apiBaseUrl ?? ''
-        });
+        setFormData(formFromConnection(config));
         setShowCreateForm(false);
     };
 
     const cancelEdit = () => {
         setEditingConfig(null);
-        setFormData(emptyForm);
+        setFormData(emptyConnectionForm);
     };
 
     const startCreate = () => {
         setShowCreateForm(true);
         setEditingConfig(null);
-        setFormData(emptyForm);
+        setFormData(emptyConnectionForm);
     };
+
+    const set = (patch: Partial<ConnectionForm>) => setFormData({ ...formData, ...patch });
 
     if (loading) {
         return (
@@ -228,17 +232,19 @@ const GithubConfigManagement = () => {
         );
     }
 
+    const instancePreview = deriveInstanceHost(formData.apiBaseUrl);
+
     return (
         <div className="container-fluid mt-4">
             <div className="d-flex justify-content-between align-items-center mb-4">
                 <h2>
                     <i className="bi bi-github me-2"></i>
-                    GitHub App Configuration
+                    GitHub App Connections
                 </h2>
                 {!showCreateForm && !editingConfig && (
                     <button className="btn btn-primary" onClick={startCreate}>
                         <i className="bi bi-plus-circle me-2"></i>
-                        Add Configuration
+                        Add Connection
                     </button>
                 )}
             </div>
@@ -263,11 +269,25 @@ const GithubConfigManagement = () => {
                 <div className="card mb-4">
                     <div className="card-header">
                         <h5 className="mb-0">
-                            {editingConfig ? 'Edit Configuration' : 'Create New Configuration'}
+                            {editingConfig ? 'Edit Connection' : 'Create New Connection'}
                         </h5>
                     </div>
                     <div className="card-body">
                         <form onSubmit={editingConfig ? handleUpdate : handleCreate}>
+                            <div className="mb-3">
+                                <label htmlFor="displayName" className="form-label">Display name</label>
+                                <input
+                                    type="text"
+                                    className="form-control"
+                                    id="displayName"
+                                    value={formData.displayName}
+                                    onChange={(e) => set({ displayName: e.target.value })}
+                                    placeholder="e.g. Corp GitHub Enterprise Server"
+                                    maxLength={255}
+                                />
+                                <small className="form-text text-muted">Label shown in lists and mails.</small>
+                            </div>
+
                             <div className="mb-3">
                                 <label htmlFor="appId" className="form-label">
                                     App ID <span className="text-danger">*</span>
@@ -277,12 +297,12 @@ const GithubConfigManagement = () => {
                                     className="form-control"
                                     id="appId"
                                     value={formData.appId}
-                                    onChange={(e) => setFormData({ ...formData, appId: e.target.value })}
+                                    onChange={(e) => set({ appId: e.target.value })}
                                     placeholder="e.g. 123456"
                                     required
                                 />
                                 <small className="form-text text-muted">
-                                    The numeric App ID from your GitHub App's settings page.
+                                    The numeric App ID from your GitHub App's settings page. One App can be added once per instance.
                                 </small>
                             </div>
 
@@ -295,7 +315,7 @@ const GithubConfigManagement = () => {
                                     id="privateKeyPem"
                                     rows={6}
                                     value={formData.privateKeyPem}
-                                    onChange={(e) => setFormData({ ...formData, privateKeyPem: e.target.value })}
+                                    onChange={(e) => set({ privateKeyPem: e.target.value })}
                                     placeholder={editingConfig
                                         ? 'Leave unchanged or paste a new key'
                                         : '-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----'}
@@ -313,48 +333,89 @@ const GithubConfigManagement = () => {
                             </div>
 
                             <div className="mb-3">
-                                <label htmlFor="installationId" className="form-label">Installation ID</label>
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    id="installationId"
-                                    value={formData.installationId}
-                                    onChange={(e) => setFormData({ ...formData, installationId: e.target.value })}
-                                    placeholder="Optional — resolved via organization when empty"
-                                />
-                                <small className="form-text text-muted">
-                                    Optional. The numeric installation ID; leave empty to resolve it from the organization.
-                                </small>
-                            </div>
-
-                            <div className="mb-3">
-                                <label htmlFor="organization" className="form-label">Organization</label>
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    id="organization"
-                                    value={formData.organization}
-                                    onChange={(e) => setFormData({ ...formData, organization: e.target.value })}
-                                    placeholder="Optional — org login the App is installed on"
-                                />
-                                <small className="form-text text-muted">
-                                    Optional. Used to pick the right installation when the App is installed on multiple accounts.
-                                </small>
-                            </div>
-
-                            <div className="mb-3">
                                 <label htmlFor="apiBaseUrl" className="form-label">API Base URL</label>
                                 <input
                                     type="text"
                                     className="form-control"
                                     id="apiBaseUrl"
                                     value={formData.apiBaseUrl}
-                                    onChange={(e) => setFormData({ ...formData, apiBaseUrl: e.target.value })}
+                                    onChange={(e) => set({ apiBaseUrl: e.target.value })}
                                     placeholder="Optional — e.g. https://ghe.corp.example.com/api/v3"
                                 />
                                 <small className="form-text text-muted">
-                                    Optional. Only needed for GitHub Enterprise Server (a corporate tenant) — leave empty for public github.com.
+                                    Leave empty for public github.com. GHE.com tenants: <code>https://api.&lt;tenant&gt;.ghe.com</code>;
+                                    GitHub Enterprise Server: <code>https://&lt;host&gt;/api/v3</code>. The host must be allowed by the operator.
+                                    {' '}Instance: <strong>{instancePreview ?? 'invalid URL'}</strong>
                                 </small>
+                            </div>
+
+                            <div className="mb-3">
+                                <label htmlFor="allowedOrganizations" className="form-label">Allowed organizations</label>
+                                <input
+                                    type="text"
+                                    className="form-control"
+                                    id="allowedOrganizations"
+                                    value={formData.allowedOrganizations}
+                                    onChange={(e) => set({ allowedOrganizations: e.target.value })}
+                                    placeholder="Optional — comma-separated, e.g. acme, platform-tools"
+                                />
+                                <small className="form-text text-muted">
+                                    Optional. Import only installations on these accounts; empty imports every installation of the App.
+                                </small>
+                            </div>
+
+                            <div className="row">
+                                <div className="col-md-6 mb-3">
+                                    <label htmlFor="installationId" className="form-label">Installation ID</label>
+                                    <input
+                                        type="text"
+                                        className="form-control"
+                                        id="installationId"
+                                        value={formData.installationId}
+                                        onChange={(e) => set({ installationId: e.target.value })}
+                                        placeholder="Optional — pins one installation"
+                                    />
+                                </div>
+                                <div className="col-md-6 mb-3">
+                                    <label htmlFor="organization" className="form-label">Organization</label>
+                                    <input
+                                        type="text"
+                                        className="form-control"
+                                        id="organization"
+                                        value={formData.organization}
+                                        onChange={(e) => set({ organization: e.target.value })}
+                                        placeholder="Optional — pins the installation of one account"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="mb-3">
+                                <label htmlFor="webhookSecret" className="form-label">Webhook secret</label>
+                                <input
+                                    type="password"
+                                    className="form-control"
+                                    id="webhookSecret"
+                                    autoComplete="new-password"
+                                    value={formData.webhookSecret}
+                                    onChange={(e) => set({ webhookSecret: e.target.value })}
+                                    placeholder={editingConfig && formData.webhookSecret === SECRET_MASK ? 'Stored — type a new value to replace it' : 'Optional'}
+                                />
+                                <small className="form-text text-muted">
+                                    Stored encrypted and never shown again. GitHub signs every webhook delivery with it; the same value goes into the GitHub App's webhook secret. Without one, deliveries are refused.
+                                </small>
+                            </div>
+
+                            <div className="form-check mb-3">
+                                <input
+                                    type="checkbox"
+                                    className="form-check-input"
+                                    id="ownerDiscoveryEnabled"
+                                    checked={formData.ownerDiscoveryEnabled}
+                                    onChange={(e) => set({ ownerDiscoveryEnabled: e.target.checked })}
+                                />
+                                <label htmlFor="ownerDiscoveryEnabled" className="form-check-label">
+                                    Owner discovery enabled for this connection
+                                </label>
                             </div>
 
                             <div className="d-flex gap-2">
@@ -381,84 +442,142 @@ const GithubConfigManagement = () => {
             {configs.length === 0 ? (
                 <div className="alert alert-info">
                     <i className="bi bi-info-circle me-2"></i>
-                    No GitHub App configurations found. Create one to get started.
+                    No GitHub App connections found. Create one to get started.
                 </div>
             ) : (
                 <div className="card">
                     <div className="card-header">
-                        <h5 className="mb-0">Existing Configurations</h5>
+                        <h5 className="mb-0">Connections</h5>
                     </div>
                     <div className="card-body">
                         <div className="table-responsive">
-                            <table className="table table-hover">
+                            <table className="table table-hover align-middle">
                                 <thead>
                                     <tr>
-                                        <th>Status</th>
+                                        <th>Enabled</th>
+                                        <th>Name</th>
+                                        <th>Instance</th>
                                         <th>App ID</th>
-                                        <th>Installation</th>
-                                        <th>Organization</th>
-                                        <th>API Base URL</th>
-                                        <th>Created</th>
+                                        <th>Scope</th>
                                         <th>Updated</th>
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {configs.map(config => (
-                                        <tr key={config.id}>
-                                            <td>
-                                                {config.isActive ? (
-                                                    <span className="badge bg-success">Active</span>
-                                                ) : (
-                                                    <span className="badge bg-secondary">Inactive</span>
-                                                )}
-                                            </td>
-                                            <td><code>{config.appId}</code></td>
-                                            <td>{config.installationId || <span className="text-muted">auto</span>}</td>
-                                            <td>{config.organization || <span className="text-muted">—</span>}</td>
-                                            <td>{config.apiBaseUrl || <span className="text-muted">github.com</span>}</td>
-                                            <td><small>{formatServerDateTime(config.createdAt)}</small></td>
-                                            <td><small>{formatServerDateTime(config.updatedAt)}</small></td>
-                                            <td>
-                                                <div className="btn-group btn-group-sm" role="group">
-                                                    <button
-                                                        className="btn btn-outline-info"
-                                                        onClick={() => handleTest(config.id)}
-                                                        disabled={testingId === config.id}
-                                                        title="Test connection to GitHub"
-                                                    >
-                                                        {testingId === config.id ? (
-                                                            <span className="spinner-border spinner-border-sm"></span>
-                                                        ) : (
-                                                            <i className="bi bi-plug"></i>
-                                                        )}
-                                                    </button>
-                                                    {!config.isActive && (
-                                                        <button
-                                                            className="btn btn-outline-success"
-                                                            onClick={() => handleActivate(config.id)}
-                                                            title="Activate this configuration"
-                                                        >
-                                                            <i className="bi bi-check-circle"></i>
-                                                        </button>
+                                        <React.Fragment key={config.id}>
+                                            <tr>
+                                                <td>
+                                                    <div className="form-check form-switch">
+                                                        <input
+                                                            className="form-check-input"
+                                                            type="checkbox"
+                                                            role="switch"
+                                                            aria-label={`${config.isActive ? 'Disable' : 'Enable'} ${connectionLabel(config)}`}
+                                                            checked={config.isActive}
+                                                            onChange={() => handleToggle(config)}
+                                                        />
+                                                    </div>
+                                                </td>
+                                                <td className="fw-semibold">{connectionLabel(config)}</td>
+                                                <td><code>{config.instanceHost}</code></td>
+                                                <td><code>{config.appId}</code></td>
+                                                <td className="small">
+                                                    {config.installationId
+                                                        ? <>installation <code>{config.installationId}</code></>
+                                                        : config.organization
+                                                            ? <>organization <code>{config.organization}</code></>
+                                                            : <span className="text-muted">all installations</span>}
+                                                    {config.allowedOrganizations && (
+                                                        <div className="text-muted">only: {config.allowedOrganizations}</div>
                                                     )}
-                                                    <button
-                                                        className="btn btn-outline-primary"
-                                                        onClick={() => startEdit(config)}
-                                                        title="Edit configuration"
-                                                    >
-                                                        <i className="bi bi-pencil"></i>
-                                                    </button>
-                                                    <button
-                                                        className="btn btn-outline-danger"
-                                                        onClick={() => handleDelete(config.id)}
-                                                        title="Delete configuration"
-                                                    >
-                                                        <i className="bi bi-trash"></i>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
+                                                </td>
+                                                <td><small>{formatServerDateTime(config.updatedAt)}</small></td>
+                                                <td>
+                                                    <div className="btn-group btn-group-sm" role="group">
+                                                        <button
+                                                            className="btn btn-outline-info"
+                                                            onClick={() => handleTest(config.id)}
+                                                            disabled={testingId === config.id}
+                                                            title="Test connection: installations and permissions"
+                                                        >
+                                                            {testingId === config.id ? (
+                                                                <span className="spinner-border spinner-border-sm"></span>
+                                                            ) : (
+                                                                <i className="bi bi-plug"></i>
+                                                            )}
+                                                        </button>
+                                                        <button
+                                                            className="btn btn-outline-primary"
+                                                            onClick={() => startEdit(config)}
+                                                            title="Edit connection"
+                                                        >
+                                                            <i className="bi bi-pencil"></i>
+                                                        </button>
+                                                        <button
+                                                            className="btn btn-outline-danger"
+                                                            onClick={() => handleDelete(config)}
+                                                            title="Delete connection"
+                                                        >
+                                                            <i className="bi bi-trash"></i>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            {webhooks?.connections.find((w) => w.connectionId === config.id) && (() => {
+                                                const hook = webhooks.connections.find((w) => w.connectionId === config.id)!;
+                                                const indicator = secretIndicator(hook);
+                                                return (
+                                                    <tr>
+                                                        <td></td>
+                                                        <td colSpan={6} className="small text-muted">
+                                                            Webhook URL: <code>{webhookUrl(window.location.origin, hook.endpointPath)}</code>{' '}
+                                                            <span className={`badge ${indicator.className}`} title={indicator.hint}>{indicator.label}</span>
+                                                            <div>{endpointSummary(webhooks)}</div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })()}
+                                            {testResults[config.id] && (
+                                                <tr>
+                                                    <td></td>
+                                                    <td colSpan={6} className="bg-light">
+                                                        <div className={testResults[config.id].success ? 'text-success' : 'text-danger'}>
+                                                            {testResults[config.id].message}
+                                                        </div>
+                                                        {(testResults[config.id].installations ?? []).length > 0 && (
+                                                            <table className="table table-sm table-borderless mb-0 mt-2">
+                                                                <thead>
+                                                                    <tr className="text-muted small">
+                                                                        <th>Account</th>
+                                                                        <th>Type</th>
+                                                                        <th>Status</th>
+                                                                        <th>Granted</th>
+                                                                        <th>Missing (required)</th>
+                                                                        <th>Missing (optional)</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {(testResults[config.id].installations ?? []).map((i) => {
+                                                                        const status = installationStatus(i);
+                                                                        return (
+                                                                            <tr key={i.installationId}>
+                                                                                <td><code>{i.accountLogin}</code></td>
+                                                                                <td>{i.accountType}</td>
+                                                                                <td><span className={`badge ${status.className}`}>{status.label}</span></td>
+                                                                                <td className="small">{i.permissionsGranted.map(permissionLabel).join(', ') || '—'}</td>
+                                                                                <td className="small text-danger">{i.permissionsMissing.map(permissionLabel).join(', ') || '—'}</td>
+                                                                                <td className="small text-muted">{i.optionalMissing.map(permissionLabel).join(', ') || '—'}</td>
+                                                                            </tr>
+                                                                        );
+                                                                    })}
+                                                                </tbody>
+                                                            </table>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </React.Fragment>
                                     ))}
                                 </tbody>
                             </table>
@@ -476,19 +595,25 @@ const GithubConfigManagement = () => {
                 </div>
                 <div className="card-body">
                     <p>
-                        These credentials let secman list the repositories your GitHub App can access and
-                        count their open Dependabot alerts (Vulnerability Management → GitHub Repos).
-                        Only one configuration can be active at a time.
+                        A connection lets secman list the repositories of one GitHub App and count their open
+                        Dependabot alerts (Vulnerability Management → GitHub Repos). Add one connection per GitHub
+                        instance (github.com, a GHE.com tenant, a GitHub Enterprise Server host); all enabled
+                        connections and all their installations are imported together.
                     </p>
                     <h6>Required GitHub App permissions:</h6>
                     <ul>
                         <li><strong>Metadata</strong> — Read-only (list repositories)</li>
                         <li><strong>Dependabot alerts</strong> — Read-only (count open alerts)</li>
                     </ul>
+                    <h6>Optional (reported by Test, not needed for counts):</h6>
+                    <ul>
+                        <li><strong>Contents</strong>, <strong>Administration</strong> — Read-only (owner resolution, alerts-enabled check)</li>
+                        <li><strong>Members</strong> (organization) — Read-only (team maintainers)</li>
+                    </ul>
                     <div className="alert alert-warning mb-0">
                         <i className="bi bi-shield-exclamation me-2"></i>
-                        <strong>Security Note:</strong> The private key is encrypted at rest in the database
-                        and never returned by the API.
+                        <strong>Security Note:</strong> The private key and the webhook secret are encrypted at rest
+                        in the database and never returned by the API.
                     </div>
                 </div>
             </div>

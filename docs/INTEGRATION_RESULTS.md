@@ -344,6 +344,57 @@ limit, mail content, example command) in a collapsible panel whenever the source
 *Source code review* (`SourcePrivacyHelp.tsx`). The tab is ADMIN-only, like scanner
 configuration. On the checker side, `secman --help` ends with the same examples.
 
+## Dependabot edge collector
+
+`secman_source collect --submit` (the edge collector) reads Dependabot alerts and owner evidence from GitHub itself and
+sends them to SecMan, so a GitHub instance SecMan cannot reach (a company tenant behind a firewall) still appears in the
+GitHub inventory and notifications. Design: `docs/GITHUB_DEPENDABOT_SECMAN_SOURCE_DESIGN.md` section 6 and
+`docs/GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md` section 10. Canonical payload: `docs/contracts/dependabot-snapshot-v1.json`.
+
+**Scanner kind.** Register a scanner of kind `DEPENDABOT_COLLECTOR` (Integrations page, or `POST /api/integrations/v1/scanners`
+with `source`, `serviceUserId` and `githubInstance`, the web host such as `github.com` or `ghe.corp.example.com`). It is bound
+to exactly one instance; the instance and the kind cannot be changed afterwards and a collector has no subjects.
+
+**Endpoint.** `POST /api/integrations/v1/dependabot-snapshots`. Authorization is the one of `POST /runs`: the scanner must be
+enabled and of kind `DEPENDABOT_COLLECTOR`, and the caller must be its assigned service user. ADMIN without the assignment is
+refused (403), as is any other user or kind; an unknown scanner is 404. The MCP twin `submit_github_dependabot_snapshot` needs
+the delegated user to be ADMIN **and** the assigned service user.
+
+| Rule | Answer |
+|---|---|
+| body over 5 MiB | 413 before parsing |
+| unreadable JSON, `schemaVersion` not 1, missing/invalid field, more than 500 repositories, duplicate repository id in a page, `instance` not the scanner's, `collectedAt` more than 5 minutes ahead, alert counts below the alert list | 422 naming the field path (never the value) |
+| alert link not https on the scanner's instance | link dropped, alert kept |
+| evidence over its bound or invalid (CODEOWNERS over 128 KiB or at an unknown path, bad login, bad address, more than 20 properties / 20 teams / 100 admins / 200 committers) | entry dropped, page accepted |
+| alerts per repository over 5000 | list truncated, counts stay authoritative |
+
+Names go through `GithubNames`; severities are `critical|high|medium|low` (case-insensitive, stored lower-case); a status other
+than `OK` stores the status only and never replaces counts or alerts.
+
+**Response** (2xx JSON object): `{scannerId, collectedAt, accepted, duplicates, removed, runId, failed}`. `failed` counts
+repositories that could not be written (details on the run).
+
+**Paging and run.** A run is cut into pages of at most 500 repositories and 5 MiB that share `collectedAt`; only the last page may
+carry `complete=true`, and only for a full, uninterrupted run. The first page creates one `github_import_run` (trigger `COLLECTOR`)
+keyed by (scanner, `collectedAt`); later pages and replays reuse it and add their totals.
+
+**Idempotency.** `github_collector_report` has a unique key (scanner, instance, `collectedAt`, repository). A replayed page writes
+nothing (`duplicates`). A repository whose stored `lastSeenAt` is newer than `collectedAt` is left untouched and also counts as a
+duplicate, so an old snapshot never overwrites newer data. Report rows older than 14 days are purged.
+
+**Removal.** On a `complete=true` page SecMan marks repositories removed only when all hold: last written by this collector
+(`source=COLLECTOR` and `collector_scanner_id`), on this instance, owner login among the owner logins the run reported (an
+`--org-filtered` run is complete for its orgs only), and not reported at this `collectedAt`. Repositories written by the App import
+or webhooks never match. Removal is skipped when any repository of the run could not be written.
+
+**Owners.** The raw `ownerEvidence` goes through the same pure resolver as server-side discovery with SecMan's own rules, identity
+links, application register and organisation mappings; a resolved recipient from the client is never read. Signed committers become
+verified commits (at most 100 per committer, dated at their last commit) and create `SIGNED_COMMIT` identity links only for
+addresses in `trusted-email-domains`. Teams with admin permission are not in v1.
+
+**Listing.** `GET /api/integrations/v1/dependabot-collectors` (ADMIN) and MCP `list_github_collectors` show each collector, its
+instance, last submission, last run status and active repositories.
+
 ## Security properties
 
 - All reads are scoped through `IntegrationAccessService` and

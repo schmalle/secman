@@ -105,6 +105,30 @@ Source of the EOL lifecycle data. Operator configuration only — no request val
 | `SECMAN_EOL_MAX_PRODUCTS` | `2000` | bound on the upstream-controlled product index, so one admin action cannot become an unbounded crawl |
 | `SECMAN_EOL_SCAN_PAGE_SIZE` | `500` | page size for the inventory sweep (coerced to 50..5000) |
 
+### GitHub App API hosts (see `docs/GITHUB_REPOS.md`)
+Operator allowlist for the REST API host of a GitHub App configuration (A10). The API base URL must be `https`, default port, no credentials, and its host must be listed; the check runs on create/update, on **Test connection** and before every import and owner discovery.
+
+| Var | Default | Effect |
+|---|---|---|
+| `SECMAN_GITHUB_ALLOWED_API_HOSTS` | `api.github.com` | comma-separated exact hosts; add `api.<tenant>.ghe.com` for a GHE.com tenant and the appliance host for GHES (`https://<host>/api/v3`); resolved addresses must be public unless the host is also in the next variable |
+| `SECMAN_GITHUB_PRIVATE_API_HOSTS` | *(empty)* | subset of the allowlist that may resolve to private or loopback addresses (GHES on an internal network); link-local (cloud metadata), unspecified and multicast addresses stay refused |
+| `SECMAN_GITHUB_IMPORT_STATUS_REFRESH_DAYS` | `7` | `secman.github.import.status-refresh-days`: with the Administration permission the importer checks whether Dependabot alerts are on for repos missing from an organisation alert stream, at most this often per repo |
+
+| `SECMAN_GITHUB_IMPORT_ENABLED` | `false` | `secman.github.import.enabled`: turns on the scheduled import of all enabled connections. Manual triggers (UI, CLI, MCP) work regardless |
+| `SECMAN_GITHUB_IMPORT_CRON` | `0 40 5 * * ?` | `secman.github.import.cron`: Quartz-style cron of the scheduled import (server time, daily 05:40) |
+| `SECMAN_GITHUB_IMPORT_RATE_LIMIT_RESERVE` | `500` | `secman.github.import.rate-limit-reserve`: stop reading an installation when GitHub reports fewer calls than this left; the run ends `PARTIAL` with `rate_limited` |
+| `SECMAN_GITHUB_IMPORT_LEASE_TTL` | `2h` | `secman.github.import.lease-ttl`: how long a crashed instance keeps the import lease before another may take it; the running import renews it |
+| `SECMAN_GITHUB_WEBHOOKS_ENABLED` | `false` | `secman.github.webhooks.enabled`: switches on the public `POST /api/public/github/webhooks/{connectionId}` endpoint (HMAC-verified) and the queue worker; off, the endpoint answers 404. The secret lives on each connection, not here |
+| `SECMAN_GITHUB_WEBHOOKS_MAX_BODY_BYTES` | `1048576` | `secman.github.webhooks.max-body-bytes`: larger bodies are refused with 413 before verification (bounded 1 KiB to 8 MiB). Further keys without an env name: `max-queued` (1000), `drain-batch` (50), `drain-interval` (10s), `retention-days` (7) |
+| `SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED` | `false` | `secman.github.owner-discovery.enabled`: run the owner discovery after every import (needs `owner_discovery_enabled` on the connection). On-demand runs (UI, CLI, MCP) work regardless |
+| `SECMAN_GITHUB_OWNER_PROPERTIES` | `owner-email,security-contact` | `secman.github.owner-discovery.custom-property-names`: organisation custom properties that hold the owner address(es), first valid one wins (optional: nothing breaks when they do not exist) |
+| `SECMAN_GITHUB_TRUSTED_EMAIL_DOMAINS` | *(empty = any)* | `secman.github.owner-discovery.trusted-email-domains`: identity e-mails (GitHub sign-in, SCIM, signed commits, manual and CSV) must be in these exact domains; other addresses are ignored (manual entries rejected) |
+| `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` | *(empty = no ceiling)* | `secman.github.notify.allowed-recipient-domains`: optional server ceiling for manual GitHub notifications (digest, non-decrease, new-critical, oversight and `--retry-failed`); exact domains, subdomains are not implied; intersected with the per-call `--allowed-domains` / `allowedDomains` |
+| *(application.yml only)* | | `secman.github.notify.min-severity` (`HIGH`: default digest severity), `non-decrease-days` (30), `escalate-after-days` (60: repositories not improving that long go to the oversight mail), `max-repos-per-mail` (100: lines per oversight section, the rest is summarised). There is no notification schedule |
+| *(application.yml only)* | | `secman.github.owner-discovery.commit-lookback-days` (180), `max-commit-pages` (3, 100 commits each), `bot-logins` (`dependabot,renovate,github-actions`), `refresh-days` (7), `retention-days` (180: suggestions not seen that long are deleted), `max-codeowners-bytes` (131072). The API budget guard is `secman.github.import.rate-limit-reserve` |
+
+The host check applies to **every** enabled connection (several GitHub instances can be imported side by side); each connection's host must be on the list.
+
 ### CrowdStrike stale-asset cleanup
 
 Set `CROWDSTRIKE_CLEANUP_AFTER_IMPORT=true` on the backend to enable cleanup after an ADMIN runs a complete streaming `query servers --save` import (including `scripts/import.sh`). Deploy the matching CLI and backend. The switch defaults to false and operates independently of the 02:30 job. Look in the cleanup history on `/admin/falcon-config` for `import:<run ID>:<device type>`, candidate and deletion counts, and any abort reason.

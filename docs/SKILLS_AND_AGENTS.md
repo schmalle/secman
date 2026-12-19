@@ -10,7 +10,7 @@ ways**: an edit to either tree must be ported to the other in the same commit
 
 ## Skills — which one to use
 
-**See `docs/SKILLS.md`** for the authoritative routing guide to all twenty-two
+**See `docs/SKILLS.md`** for the authoritative routing guide to all twenty-five
 skills — what each one does, which write data, and the pairs that get confused.
 This file does not duplicate that content.
 

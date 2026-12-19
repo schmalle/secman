@@ -1,0 +1,17 @@
+Dependabot alerts for ${repository}
+Instance: ${instance}
+
+Open alerts at or above ${minimum_severity}: ${total}
+  Critical: ${critical}
+  High:     ${high}
+  Medium:   ${medium}
+Change since the last digest: ${change}
+Oldest open critical alert: ${oldest_critical}
+${stagnation}
+Top alerts:
+${alert_rows}
+
+Open the repository's Dependabot page: ${repository_url}
+
+You receive this message because you are named as an owner of this repository (${owner_reason}).
+If this is wrong, tell ${oversight_contact}.

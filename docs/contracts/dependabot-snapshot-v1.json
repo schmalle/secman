@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "scannerId": 12,
+  "instance": "ghe.corp.example.com",
+  "collectedAt": "2026-12-19T05:40:00Z",
+  "complete": true,
+  "repositories": [
+    {
+      "githubRepoId": 4711,
+      "fullName": "platform/payments",
+      "archived": false,
+      "visibility": "internal",
+      "defaultBranch": "main",
+      "pushedAt": "2026-12-18T16:02:11Z",
+      "alertsStatus": "OK",
+      "counts": {"critical": 1, "high": 2, "medium": 1, "low": 1},
+      "alerts": [
+        {
+          "number": 31, "severity": "critical", "package": "lodash", "ecosystem": "npm",
+          "ghsaId": "GHSA-xxxx-xxxx-xxxx", "cveId": "CVE-2026-0001", "manifestPath": "package-lock.json",
+          "vulnerableVersionRange": "< 4.17.22", "firstPatchedVersion": "4.17.22",
+          "htmlUrl": "https://ghe.corp.example.com/platform/payments/security/dependabot/31",
+          "createdAt": "2026-11-02T10:00:00Z"
+        },
+        {
+          "number": 32, "severity": "high", "package": "requests", "ecosystem": "pip",
+          "ghsaId": "GHSA-yyyy-yyyy-yyyy", "cveId": "CVE-2026-0002", "manifestPath": "requirements.txt",
+          "vulnerableVersionRange": "< 2.32.0", "firstPatchedVersion": "2.32.0",
+          "htmlUrl": "https://ghe.corp.example.com/platform/payments/security/dependabot/32",
+          "createdAt": "2026-11-20T08:30:00Z"
+        },
+        {
+          "number": 33, "severity": "high", "package": "jackson-databind", "ecosystem": "maven",
+          "ghsaId": "GHSA-zzzz-zzzz-zzzz", "cveId": null, "manifestPath": "pom.xml",
+          "vulnerableVersionRange": ">= 2.15.0, < 2.15.4", "firstPatchedVersion": "2.15.4",
+          "htmlUrl": "https://ghe.corp.example.com/platform/payments/security/dependabot/33",
+          "createdAt": "2026-12-01T12:15:00Z"
+        },
+        {
+          "number": 34, "severity": "medium", "package": "minimist", "ecosystem": "npm",
+          "ghsaId": "GHSA-aaaa-aaaa-aaaa", "cveId": "CVE-2026-0004", "manifestPath": "package-lock.json",
+          "vulnerableVersionRange": "< 1.2.8", "firstPatchedVersion": "1.2.8",
+          "htmlUrl": "https://ghe.corp.example.com/platform/payments/security/dependabot/34",
+          "createdAt": "2026-12-05T09:00:00Z"
+        },
+        {
+          "number": 35, "severity": "low", "package": "tmp", "ecosystem": "npm",
+          "ghsaId": "GHSA-bbbb-bbbb-bbbb", "cveId": null, "manifestPath": "package-lock.json",
+          "vulnerableVersionRange": "< 0.2.4", "firstPatchedVersion": "0.2.4",
+          "htmlUrl": "https://ghe.corp.example.com/platform/payments/security/dependabot/35",
+          "createdAt": "2026-12-10T14:45:00Z"
+        }
+      ],
+      "ownerEvidence": {
+        "customProperties": {"owner-email": "payments-team@corp.example"},
+        "codeowners": {"path": ".github/CODEOWNERS", "text": "* @platform/payments-maintainers\n"},
+        "teamMaintainers": {"platform/payments-maintainers": [{"login": "alice", "id": 1001}]},
+        "admins": [{"login": "bob", "id": 1002}],
+        "signedCommitters": [
+          {"login": "alice", "id": 1001, "email": "alice@corp.example", "commits": 30, "lastAt": "2026-12-17T09:00:00Z"}
+        ]
+      }
+    },
+    {
+      "githubRepoId": 4712,
+      "fullName": "platform/legacy-batch",
+      "archived": false,
+      "visibility": "private",
+      "defaultBranch": "master",
+      "pushedAt": "2025-03-04T11:20:00Z",
+      "alertsStatus": "DISABLED",
+      "counts": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+      "alerts": [],
+      "ownerEvidence": {
+        "customProperties": {},
+        "codeowners": null,
+        "teamMaintainers": {},
+        "admins": [{"login": "bob", "id": 1002}],
+        "signedCommitters": []
+      }
+    }
+  ]
+}

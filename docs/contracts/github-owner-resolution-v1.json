@@ -1,0 +1,6408 @@
+{
+ "schemaVersion": 1,
+ "description": "Executable specification of GitHub repository owner resolution, Dependabot response classification and link safety. Normative text: docs/GITHUB_DEPENDABOT_OWNER_NOTIFICATION_DESIGN.md sections 4.2, 4.4 and 5; the rules array resolves details the prose leaves open. Run by the SecMan backend tests and by secman_source; both must produce identical output. All data is synthetic.",
+ "defaults": {
+  "customPropertyNames": [
+   "owner-email",
+   "security-contact"
+  ],
+  "trustedEmailDomains": [],
+  "commitLookbackDays": 180,
+  "maxRecipients": 3,
+  "minCommits": 3,
+  "topCommitters": 2,
+  "halfLifeDays": 90,
+  "botLogins": [
+   "dependabot",
+   "renovate",
+   "github-actions"
+  ]
+ },
+ "sourceOrder": [
+  "MANUAL",
+  "CUSTOM_PROPERTY",
+  "APP_REGISTER",
+  "CODEOWNERS",
+  "REPO_ADMIN",
+  "COMMIT_ACTIVITY",
+  "ORG_MAPPING"
+ ],
+ "confidenceOrder": [
+  "AUTHORITATIVE",
+  "HIGH",
+  "MEDIUM"
+ ],
+ "rules": [
+  "R1 Emails are trimmed and lower-cased; valid means the whole string matches ^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$. Logins are lower-cased everywhere (contacts, identity lookup, team keys, orgMappings keys, the repository owner).",
+  "R2 Contacts are listed by confidence descending (AUTHORITATIVE, HIGH, MEDIUM), then source order MANUAL, CUSTOM_PROPERTY, APP_REGISTER, CODEOWNERS, REPO_ADMIN, COMMIT_ACTIVITY, ORG_MAPPING, then email ascending, then login ascending. Confirmed contacts keep their own source, are AUTHORITATIVE and use evidenceKey 'confirmed'.",
+  "R3 contacts is the complete list of non-rejected candidates, before the domain filter and without the recipient cap, except that CUSTOM_PROPERTY keeps only its first maxRecipients valid addresses in written order (the cap is applied before sorting). Duplicates by (source, email, login) collapse; the first evidenceKey produced (direct before team) is kept.",
+  "R4 A property counts as defined when its key exists in the response with a non-null value. propertyInvalid is true only when at least one configured name is defined and no configured name yielded a valid address. null (404) and FORBIDDEN never set propertyInvalid. The first configured name with a valid address wins.",
+  "R5 A rejected contact is matched on (source, lower-cased email, lower-cased login) and removed from the candidate list of every source before selection; a property whose addresses are all removed is unusable and inference decides.",
+  "R6 Recipient selection: contacts with evidenceKey manual or confirmed; else the CUSTOM_PROPERTY contacts; else all contacts at the highest present level of HIGH then MEDIUM. Then dedupe by email in contact order, keep the first maxRecipients, and only then apply the domain filters (design 5.5 order). rejectedByDomain lists the distinct domains removed by the filters, ascending. unowned is true exactly when recipients is empty. An invalid manualOwnerEmail is ignored.",
+  "R7 Domain filters compare the exact lower-cased domain after '@'. A null list means no restriction, an empty list allows nothing, and when both lists are set an address must be in both.",
+  "R8 Identity (design 5.4) is looked up by lower-cased login. Among identityLinks and the links derived from signed commits the first source in the order OAUTH, MANUAL, SCIM, SIGNED_COMMIT wins; if its email fails a non-empty trustedEmailDomains the login stays unresolved (no fall-through to a later source). trustedEmailDomains applies to identity emails only. SCIM rows arrive as identityLinks with source SCIM.",
+  "R9 A SIGNED_COMMIT link needs verified == true, verificationReason == 'valid', a committer login, and a committer email that is a valid address and not a GitHub noreply address; it links the committer login to the email of its most recent such commit. A commit by a bot or with a noreply committer email yields no link.",
+  "R10 A commit is credited to its committer login only; its author is never credited unless the author is the committer. A commit counts only when its date is at or after now - commitLookbackDays and the committer login has a resolved identity (any source). A commit is excluded when the committer login ends in [bot], the login without a [bot] suffix is in botLogins, authorType is Bot, the committer login is web-flow, or the committer email is noreply@github.com or ends with @users.noreply.github.com. Configuring botLogins replaces the default list.",
+  "R11 Score = sum over counted commits of 0.5^(age_days / halfLifeDays) with age_days = (now - date) in days. Only logins with at least minCommits counted commits qualify. The top topCommitters are chosen by score descending, ties broken by commit count descending, then login ascending.",
+  "R12 CODEOWNERS file choice: use inputs.codeowners when set, else the first present of .github/CODEOWNERS, CODEOWNERS, docs/CODEOWNERS from inputs.codeownersFiles. Parse line by line: a '#' at line start or preceded by whitespace starts a comment; blank lines are skipped; the first token is the pattern (a backslash-escaped space stays inside it), remaining tokens are owners. Owner tokens are an email, @login or @org/team; anything else is ignored. A rule is a catch-all when its pattern is one of *, /*, /**, **.",
+  "R13 CODEOWNERS owners: the last catch-all rule decides, even when it has no owners or all its owners are dropped (then CODEOWNERS yields nothing, no fallback). Without any catch-all the two owner tokens that appear on the most rules (distinct owners per rule, counted on raw lower-cased tokens before identity resolution, ties by token ascending) are used. An email entry is HIGH, evidenceKey codeowners.catch_all or codeowners.most_frequent. An @login with a resolved identity is HIGH with the same key; without one it is dropped. An @org/team expands through inputs.teams (key lower-cased org/team) to its listed maintainers, each with a resolved identity, as MEDIUM with evidenceKey codeowners.team_maintainer; maintainers without identity are dropped.",
+  "R14 REPO_ADMIN: collaboratorsAdmin (evidenceKey repo_admin.direct) and the maintainers in inputs.teams of every team in teamsWithPermission whose permission is admin or maintain (repo_admin.team); each needs a resolved identity; MEDIUM.",
+  "R15 APP_REGISTER: a row matches when the lower-cased htmlUrl and githubRepositoryUrl are equal after removing the scheme, a trailing slash and a trailing .git. businessOwner and applicationManager are used as an email when valid, otherwise resolved through secmanUsers by case-insensitive username, otherwise ignored. HIGH.",
+  "R16 ORG_MAPPING: orgMappings[lower-cased repository owner] when it is a valid email; MEDIUM; login is empty.",
+  "R17 HTTP classification precedence: RATE_LIMITED (429; 403 with x-ratelimit-remaining 0 or a retry-after header) first, then DISABLED (404; 403 whose message contains 'dependabot alerts are disabled', case-insensitive), then FORBIDDEN (any other 403), OK for 2xx with a well-formed body, ERROR for everything else (5xx, timeout, malformed body, 1xx, 3xx and other 4xx such as 401). Header names are case-insensitive. retry is 'honour' when a retry-after header is an integer 0..30, otherwise 'stop' for RATE_LIMITED and 'none' for every other class.",
+  "R18 Link safety: a next URL is followed only when it is absolute, has no userinfo, and its scheme, lower-cased host and port (default 443 for https) equal those of apiBase; the path is not compared. Owner names must match ^[A-Za-z0-9][A-Za-z0-9_-]*$ (underscore allowed for Enterprise Managed Users logins such as jdoe_corp) and repository names ^[A-Za-z0-9_.-]+$ and not be . or .., always against the whole string (a trailing newline is invalid)."
+ ],
+ "evidenceKeys": {
+  "manual": "manualOwnerEmail set by an admin (AUTHORITATIVE)",
+  "confirmed": "A contact an admin confirmed (AUTHORITATIVE, keeps its original source)",
+  "custom_property:<name>": "Address from the custom property <name> (AUTHORITATIVE)",
+  "app_register.business_owner": "application_register business owner (HIGH)",
+  "app_register.application_manager": "application_register application manager (HIGH)",
+  "codeowners.catch_all": "Owner of the last CODEOWNERS catch-all rule (HIGH for email or verified login)",
+  "codeowners.most_frequent": "Owner among the two most frequent CODEOWNERS owners when no catch-all exists (HIGH for email or verified login)",
+  "codeowners.team_maintainer": "Maintainer of a CODEOWNERS team with a verified identity (MEDIUM)",
+  "repo_admin.direct": "Direct admin collaborator with a verified identity (MEDIUM)",
+  "repo_admin.team": "Maintainer of a team with admin or maintain permission on the repo (MEDIUM)",
+  "commit_activity.signed": "Recent committer with a verified identity (from signed commits or any other identity source) (MEDIUM)",
+  "org_mapping": "github_owner_email_mapping for the repository owner (MEDIUM)"
+ },
+ "cases": [
+  {
+   "id": "property-single",
+   "description": "One valid address in the first configured property is decisive.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "team@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     }
+    ],
+    "recipients": [
+     "team@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-multiple-comma-semicolon",
+   "description": "Comma and semicolon separate addresses; contacts are listed by email ascending.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "b@corp.example; a@corp.example, c@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "c@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     }
+    ],
+    "recipients": [
+     "a@corp.example",
+     "b@corp.example",
+     "c@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-more-than-three-capped",
+   "description": "Only the first three valid addresses in written order are kept (cap happens before sorting).",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "e@corp.example, d@corp.example, c@corp.example, b@corp.example, a@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "c@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "d@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "e@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     }
+    ],
+    "recipients": [
+     "c@corp.example",
+     "d@corp.example",
+     "e@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-mixed-valid-invalid",
+   "description": "Invalid fragments are dropped, addresses are trimmed and lower-cased.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "not-an-email; Bob@Corp.Example , x@y, ,carol@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "bob@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "carol@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     }
+    ],
+    "recipients": [
+     "bob@corp.example",
+     "carol@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-second-name-used",
+   "description": "The first configured name without a valid address is skipped; the next name is used.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "",
+     "security-contact": "sec@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "sec@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:security-contact"
+     }
+    ],
+    "recipients": [
+     "sec@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-empty-invalid-then-inference",
+   "description": "Defined but empty property: flagged propertyInvalid, inference decides.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "   "
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": true,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-all-invalid-no-inference",
+   "description": "Only invalid values and nothing to infer: propertyInvalid and unowned.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "nobody"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": true,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-null-value-absent",
+   "description": "A null value means the property is not set on this repository: absent, not invalid.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": null
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-endpoint-404-inference",
+   "description": "Property endpoint returned 404 (null): no error, inference decides.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": null,
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {
+     "acme": "acme-owners@corp.example"
+    }
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "ORG_MAPPING",
+      "confidence": "MEDIUM",
+      "email": "acme-owners@corp.example",
+      "login": "",
+      "evidenceKey": "org_mapping"
+     }
+    ],
+    "recipients": [
+     "acme-owners@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-endpoint-forbidden-inference",
+   "description": "Property endpoint returned 403: inference decides, propertyInvalid stays false.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": "FORBIDDEN",
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [
+     {
+      "githubRepositoryUrl": "https://github.com/acme/payments",
+      "businessOwner": "biz@corp.example",
+      "applicationManager": ""
+     }
+    ],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "APP_REGISTER",
+      "confidence": "HIGH",
+      "email": "biz@corp.example",
+      "login": "",
+      "evidenceKey": "app_register.business_owner"
+     }
+    ],
+    "recipients": [
+     "biz@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-decisive-inference-for-display",
+   "description": "Property wins for recipients; the inference chain still lists candidates in contacts.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "team@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "team@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "manual-owner-beats-property",
+   "description": "A manual owner address wins over the property.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@corp.example"
+    },
+    "manualOwnerEmail": "Boss@Corp.Example",
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "MANUAL",
+      "confidence": "AUTHORITATIVE",
+      "email": "boss@corp.example",
+      "login": "",
+      "evidenceKey": "manual"
+     },
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "team@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     }
+    ],
+    "recipients": [
+     "boss@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "confirmed-contact-beats-property",
+   "description": "A confirmed contact wins over the property; it keeps its original source.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [
+     {
+      "source": "CODEOWNERS",
+      "email": "conf@corp.example",
+      "login": ""
+     }
+    ],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "team@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "AUTHORITATIVE",
+      "email": "conf@corp.example",
+      "login": "",
+      "evidenceKey": "confirmed"
+     }
+    ],
+    "recipients": [
+     "conf@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "property-rejected-by-domain-unowned",
+   "description": "Property addresses removed by allowedDomains leave the repo unowned; no fallback to inferred contacts.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@other.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": "CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": [
+     "corp.example"
+    ],
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "team@other.example",
+      "login": "",
+      "evidenceKey": "custom_property:owner-email"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "other.example"
+    ]
+   }
+  },
+  {
+   "id": "property-all-rejected-contact-falls-back",
+   "description": "If every property address is a rejected contact, the property is unusable and inference decides.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "team@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "email": "team@corp.example",
+      "login": ""
+     }
+    ],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": "CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "dev@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "config-custom-property-names-override",
+   "description": "customPropertyNames is configurable.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "customPropertyNames": [
+     "team-mail"
+    ]
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {
+     "owner-email": "x@corp.example",
+     "team-mail": "t@corp.example"
+    },
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CUSTOM_PROPERTY",
+      "confidence": "AUTHORITATIVE",
+      "email": "t@corp.example",
+      "login": "",
+      "evidenceKey": "custom_property:team-mail"
+     }
+    ],
+    "recipients": [
+     "t@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "manual-owner-invalid-ignored",
+   "description": "An invalid manual owner address is ignored.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": "not-an-email",
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": "CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "dev@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "manual-owner-with-inference-contacts",
+   "description": "Manual owner is the only recipient; inferred contacts stay listed.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": "boss@corp.example",
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": "CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "MANUAL",
+      "confidence": "AUTHORITATIVE",
+      "email": "boss@corp.example",
+      "login": "",
+      "evidenceKey": "manual"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "boss@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "app-register-email-url-normalised",
+   "description": "Register URL matches after lower-casing, scheme, .git and trailing slash normalisation; email values used as is.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [
+     {
+      "githubRepositoryUrl": "HTTPS://GitHub.com/Acme/Payments.git/",
+      "businessOwner": "Biz@Corp.Example",
+      "applicationManager": "mgr@corp.example"
+     }
+    ],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "APP_REGISTER",
+      "confidence": "HIGH",
+      "email": "biz@corp.example",
+      "login": "",
+      "evidenceKey": "app_register.business_owner"
+     },
+     {
+      "source": "APP_REGISTER",
+      "confidence": "HIGH",
+      "email": "mgr@corp.example",
+      "login": "",
+      "evidenceKey": "app_register.application_manager"
+     }
+    ],
+    "recipients": [
+     "biz@corp.example",
+     "mgr@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "app-register-username-resolved",
+   "description": "Names resolve through SecMan users by username (case-insensitive); unresolvable names are ignored.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [
+     {
+      "githubRepositoryUrl": "https://github.com/acme/payments",
+      "businessOwner": "JDoe",
+      "applicationManager": "John Smith"
+     }
+    ],
+    "secmanUsers": [
+     {
+      "username": "jdoe",
+      "email": "jane.doe@corp.example"
+     }
+    ],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "APP_REGISTER",
+      "confidence": "HIGH",
+      "email": "jane.doe@corp.example",
+      "login": "",
+      "evidenceKey": "app_register.business_owner"
+     }
+    ],
+    "recipients": [
+     "jane.doe@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "app-register-other-repo-ignored",
+   "description": "A register row for another repository is not used.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [
+     {
+      "githubRepositoryUrl": "https://github.com/acme/other",
+      "businessOwner": "biz@corp.example",
+      "applicationManager": "mgr@corp.example"
+     }
+    ],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-last-catch-all-wins",
+   "description": "The last catch-all rule decides, not the first or the most specific.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example\n/src/ s@corp.example\n* b@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "b@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-pattern-slash-star",
+   "description": "`/*` is a catch-all pattern.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/* a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-pattern-slash-double-star",
+   "description": "`/**` is a catch-all pattern.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/** a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-pattern-double-star",
+   "description": "`**` is a catch-all pattern.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "** a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-comments",
+   "description": "Whole-line and trailing comments are stripped; a commented-out rule is ignored.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "# * old@corp.example\n   # indented comment\n* a@corp.example # trailing comment b@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-escaped-space-path",
+   "description": "An escaped space stays inside the path token; no catch-all so the two most frequent owners are used.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/My\\ Dir/ a@corp.example\n/other/ a@corp.example b@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     }
+    ],
+    "recipients": [
+     "a@corp.example",
+     "b@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-verified-login-high",
+   "description": "An @login with a verified identity is HIGH and carries the lower-cased login.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* @Alice\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-unverified-login-dropped",
+   "description": "An @login without a verified identity is dropped (no LOW); the catch-all still blocks the most-frequent fallback.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* @mallory\n/src/ x@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-team-maintainers-medium",
+   "description": "Team owners expand to maintainers with verified identities (MEDIUM); the highest present level (HIGH) is mailed.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example @acme/Payments-Team\n"
+    },
+    "teams": {
+     "acme/payments-team": [
+      {
+       "login": "alice",
+       "id": 1001
+      },
+      {
+       "login": "bob",
+       "id": 1002
+      },
+      {
+       "login": "carol",
+       "id": 1003
+      }
+     ]
+    },
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "bob",
+      "id": 1002,
+      "email": "bob@corp.example",
+      "source": "MANUAL"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "codeowners.team_maintainer"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "MEDIUM",
+      "email": "bob@corp.example",
+      "login": "bob",
+      "evidenceKey": "codeowners.team_maintainer"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-team-only-medium-mailed",
+   "description": "With only MEDIUM contacts, MEDIUM is mailed; maintainers without identity are dropped.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* @acme/payments-team\n"
+    },
+    "teams": {
+     "acme/payments-team": [
+      {
+       "login": "alice",
+       "id": 1001
+      },
+      {
+       "login": "carol",
+       "id": 1003
+      }
+     ]
+    },
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "codeowners.team_maintainer"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-most-frequent-two",
+   "description": "Without a catch-all, the two owners on most rules (x on 3, y on 2, z on 1).",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/a/ x@corp.example y@corp.example\n/b/ x@corp.example\n/c/ x@corp.example z@corp.example\n/d/ y@corp.example\n*.js y@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "x@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "y@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     }
+    ],
+    "recipients": [
+     "x@corp.example",
+     "y@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-most-frequent-tie-by-owner",
+   "description": "Equal counts are broken by owner token ascending.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/a/ c@corp.example\n/b/ b@corp.example\n/c/ a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.most_frequent"
+     }
+    ],
+    "recipients": [
+     "a@corp.example",
+     "b@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-catch-all-without-owners-no-fallback",
+   "description": "A final catch-all without owners removes ownership; no fallback.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "/src/ a@corp.example\n*\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-location-github-first",
+   "description": "Precedence .github/CODEOWNERS, then CODEOWNERS, then docs/CODEOWNERS.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {},
+    "codeownersFiles": [
+     {
+      "path": "docs/CODEOWNERS",
+      "text": "* d@corp.example\n"
+     },
+     {
+      "path": "CODEOWNERS",
+      "text": "* r@corp.example\n"
+     },
+     {
+      "path": ".github/CODEOWNERS",
+      "text": "* g@corp.example\n"
+     }
+    ]
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "g@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "g@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-location-root-over-docs",
+   "description": "Root CODEOWNERS beats docs/CODEOWNERS.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {},
+    "codeownersFiles": [
+     {
+      "path": "docs/CODEOWNERS",
+      "text": "* d@corp.example\n"
+     },
+     {
+      "path": "CODEOWNERS",
+      "text": "* r@corp.example\n"
+     }
+    ]
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "r@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "r@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "codeowners-location-docs-only",
+   "description": "Only docs/CODEOWNERS exists.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {},
+    "codeownersFiles": [
+     {
+      "path": "docs/CODEOWNERS",
+      "text": "* d@corp.example\n"
+     }
+    ]
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "d@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "d@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "repo-admin-direct",
+   "description": "Direct admin collaborators with a verified identity are MEDIUM; unverified ones are dropped.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     },
+     {
+      "login": "bob",
+      "id": 1002
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "repo-admin-via-teams",
+   "description": "Teams with admin or maintain permission contribute their maintainers; other permissions are ignored.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {
+     "acme/admins": [
+      {
+       "login": "alice",
+       "id": 1001
+      }
+     ],
+     "acme/maint": [
+      {
+       "login": "bob",
+       "id": 1002
+      }
+     ],
+     "acme/readers": [
+      {
+       "login": "carol",
+       "id": 1003
+      }
+     ]
+    },
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [
+     {
+      "slug": "acme/admins",
+      "permission": "admin"
+     },
+     {
+      "slug": "acme/maint",
+      "permission": "maintain"
+     },
+     {
+      "slug": "acme/readers",
+      "permission": "push"
+     }
+    ],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "bob",
+      "id": 1002,
+      "email": "bob@corp.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "carol",
+      "id": 1003,
+      "email": "carol@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.team"
+     },
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "bob@corp.example",
+      "login": "bob",
+      "evidenceKey": "repo_admin.team"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example",
+     "bob@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "repo-admin-direct-and-team-dedupe",
+   "description": "The same person as direct admin and team maintainer yields one contact; the direct key wins.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {
+     "acme/admins": [
+      {
+       "login": "alice",
+       "id": 1001
+      }
+     ]
+    },
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     }
+    ],
+    "teamsWithPermission": [
+     {
+      "slug": "acme/admins",
+      "permission": "admin"
+     }
+    ],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "repo-admin-unverified-unowned",
+   "description": "Admins without any verified identity leave the repo unowned.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "bob",
+      "id": 1002
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-signed-committer",
+   "description": "Signature-verified commits create a SIGNED_COMMIT identity and count for the committer.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-04T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-11-29T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-unsigned-ignored",
+   "description": "Unsigned commits give no verified identity and are ignored.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-10T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-07T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000005",
+      "date": "2026-12-04T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-reason-not-valid",
+   "description": "verified=true with a reason other than valid proves nothing.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "unknown_key"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "expired_key"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-12T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "bad_email"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-11T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "unverified_email"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-oauth-identity-counts-unsigned",
+   "description": "A person verified by another source (OAUTH) is credited for unsigned commits too.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-12T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": false,
+      "verificationReason": "unsigned"
+     }
+    ],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-credit-goes-to-committer",
+   "description": "A commit is credited to its committer only; the author of a commit signed by someone else gets nothing.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-11T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "bob@corp.example",
+      "login": "bob",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "bob@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-bots-excluded",
+   "description": "Bot accounts never count: [bot] suffix, authorType Bot, configured bot logins.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "dependabot[bot]",
+      "authorId": 49699333,
+      "authorType": "User",
+      "authorEmail": "dependabot[bot]@corp.example",
+      "committerLogin": "dependabot[bot]",
+      "committerId": 49699333,
+      "committerEmail": "bot1@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "dependabot[bot]",
+      "authorId": 49699333,
+      "authorType": "User",
+      "authorEmail": "dependabot[bot]@corp.example",
+      "committerLogin": "dependabot[bot]",
+      "committerId": 49699333,
+      "committerEmail": "bot1@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "dependabot[bot]",
+      "authorId": 49699333,
+      "authorType": "User",
+      "authorEmail": "dependabot[bot]@corp.example",
+      "committerLogin": "dependabot[bot]",
+      "committerId": 49699333,
+      "committerEmail": "bot1@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "dependabot[bot]",
+      "authorId": 49699333,
+      "authorType": "User",
+      "authorEmail": "dependabot[bot]@corp.example",
+      "committerLogin": "dependabot[bot]",
+      "committerId": 49699333,
+      "committerEmail": "bot1@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000005",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "dependabot[bot]",
+      "authorId": 49699333,
+      "authorType": "User",
+      "authorEmail": "dependabot[bot]@corp.example",
+      "committerLogin": "dependabot[bot]",
+      "committerId": 49699333,
+      "committerEmail": "bot1@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "github-actions[bot]",
+      "authorId": 41898282,
+      "authorType": "User",
+      "authorEmail": "github-actions[bot]@corp.example",
+      "committerLogin": "github-actions[bot]",
+      "committerId": 41898282,
+      "committerEmail": "bot2@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "github-actions[bot]",
+      "authorId": 41898282,
+      "authorType": "User",
+      "authorEmail": "github-actions[bot]@corp.example",
+      "committerLogin": "github-actions[bot]",
+      "committerId": 41898282,
+      "committerEmail": "bot2@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000d",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "github-actions[bot]",
+      "authorId": 41898282,
+      "authorType": "User",
+      "authorEmail": "github-actions[bot]@corp.example",
+      "committerLogin": "github-actions[bot]",
+      "committerId": 41898282,
+      "committerEmail": "bot2@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000e",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "github-actions[bot]",
+      "authorId": 41898282,
+      "authorType": "User",
+      "authorEmail": "github-actions[bot]@corp.example",
+      "committerLogin": "github-actions[bot]",
+      "committerId": 41898282,
+      "committerEmail": "bot2@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000f",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "github-actions[bot]",
+      "authorId": 41898282,
+      "authorType": "User",
+      "authorEmail": "github-actions[bot]@corp.example",
+      "committerLogin": "github-actions[bot]",
+      "committerId": 41898282,
+      "committerEmail": "bot2@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000015",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "bot3@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000016",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "bot3@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000017",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "bot3@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000018",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "bot3@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000019",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "bot3@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001f",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "ci-robot",
+      "authorId": 2003,
+      "authorType": "Bot",
+      "authorEmail": "ci-robot@corp.example",
+      "committerLogin": "ci-robot",
+      "committerId": 2003,
+      "committerEmail": "bot4@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000020",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "ci-robot",
+      "authorId": 2003,
+      "authorType": "Bot",
+      "authorEmail": "ci-robot@corp.example",
+      "committerLogin": "ci-robot",
+      "committerId": 2003,
+      "committerEmail": "bot4@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000021",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "ci-robot",
+      "authorId": 2003,
+      "authorType": "Bot",
+      "authorEmail": "ci-robot@corp.example",
+      "committerLogin": "ci-robot",
+      "committerId": 2003,
+      "committerEmail": "bot4@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000022",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "ci-robot",
+      "authorId": 2003,
+      "authorType": "Bot",
+      "authorEmail": "ci-robot@corp.example",
+      "committerLogin": "ci-robot",
+      "committerId": 2003,
+      "committerEmail": "bot4@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000023",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "ci-robot",
+      "authorId": 2003,
+      "authorType": "Bot",
+      "authorEmail": "ci-robot@corp.example",
+      "committerLogin": "ci-robot",
+      "committerId": 2003,
+      "committerEmail": "bot4@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000029",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000002a",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000002b",
+      "date": "2026-12-10T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-noreply-and-web-flow-excluded",
+   "description": "Commits with a GitHub noreply committer email or by web-flow never count.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000005",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "web-flow",
+      "authorId": 19864447,
+      "authorType": "User",
+      "authorEmail": "web-flow@corp.example",
+      "committerLogin": "web-flow",
+      "committerId": 19864447,
+      "committerEmail": "noreply@github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "web-flow",
+      "authorId": 19864447,
+      "authorType": "User",
+      "authorEmail": "web-flow@corp.example",
+      "committerLogin": "web-flow",
+      "committerId": 19864447,
+      "committerEmail": "noreply@github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000d",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "web-flow",
+      "authorId": 19864447,
+      "authorType": "User",
+      "authorEmail": "web-flow@corp.example",
+      "committerLogin": "web-flow",
+      "committerId": 19864447,
+      "committerEmail": "noreply@github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000e",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "web-flow",
+      "authorId": 19864447,
+      "authorType": "User",
+      "authorEmail": "web-flow@corp.example",
+      "committerLogin": "web-flow",
+      "committerId": 19864447,
+      "committerEmail": "noreply@github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000f",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "web-flow",
+      "authorId": 19864447,
+      "authorType": "User",
+      "authorEmail": "web-flow@corp.example",
+      "committerLogin": "web-flow",
+      "committerId": 19864447,
+      "committerEmail": "noreply@github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000015",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "12345+bob@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000016",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "12345+bob@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000017",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "12345+bob@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000018",
+      "date": "2026-12-15T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "12345+bob@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000019",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "12345+bob@users.noreply.github.com",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001f",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000020",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000021",
+      "date": "2026-12-10T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "carol@corp.example",
+      "login": "carol",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "carol@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-min-commits",
+   "description": "Two commits are not enough, exactly three are.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "erin",
+      "authorId": 1005,
+      "authorType": "User",
+      "authorEmail": "erin@corp.example",
+      "committerLogin": "erin",
+      "committerId": 1005,
+      "committerEmail": "erin@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "erin",
+      "authorId": 1005,
+      "authorType": "User",
+      "authorEmail": "erin@corp.example",
+      "committerLogin": "erin",
+      "committerId": 1005,
+      "committerEmail": "erin@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000005",
+      "date": "2026-12-12T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-top2-decayed-score",
+   "description": "Top two by decayed score: carol 4x10d=3.70, alice 3x1d=2.98, bob 5x120d=1.98; dave is older than the lookback.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000a",
+      "date": "2026-08-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-08-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-08-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000d",
+      "date": "2026-08-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000e",
+      "date": "2026-08-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000014",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000015",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000016",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000017",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001e",
+      "date": "2026-02-22T06:00:00Z",
+      "authorLogin": "dave",
+      "authorId": 1004,
+      "authorType": "User",
+      "authorEmail": "dave@corp.example",
+      "committerLogin": "dave",
+      "committerId": 1004,
+      "committerEmail": "dave@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001f",
+      "date": "2026-02-22T06:00:00Z",
+      "authorLogin": "dave",
+      "authorId": 1004,
+      "authorType": "User",
+      "authorEmail": "dave@corp.example",
+      "committerLogin": "dave",
+      "committerId": 1004,
+      "committerEmail": "dave@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000020",
+      "date": "2026-02-22T06:00:00Z",
+      "authorLogin": "dave",
+      "authorId": 1004,
+      "authorType": "User",
+      "authorEmail": "dave@corp.example",
+      "committerLogin": "dave",
+      "committerId": 1004,
+      "committerEmail": "dave@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     },
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "carol@corp.example",
+      "login": "carol",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example",
+     "carol@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-tie-break-login",
+   "description": "Equal scores: the lower login wins (alice, bob; carol is out).",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "000000000000000000000000000000000000000a",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-11-29T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-11-19T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000014",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000015",
+      "date": "2026-11-29T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000016",
+      "date": "2026-11-19T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001e",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000001f",
+      "date": "2026-11-29T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000020",
+      "date": "2026-11-19T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     },
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "bob@corp.example",
+      "login": "bob",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example",
+     "bob@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-lookback-boundary",
+   "description": "A commit exactly 180 days old counts, 181 days does not.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000000",
+      "date": "2026-06-23T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-06-23T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-06-23T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000a",
+      "date": "2026-06-22T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-06-22T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-06-22T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000014",
+      "date": "2026-06-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000015",
+      "date": "2026-06-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000016",
+      "date": "2026-06-21T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     },
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "carol@corp.example",
+      "login": "carol",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example",
+     "carol@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-config-overrides",
+   "description": "topCommitters 1, minCommits 1, halfLifeDays 30, lookback 30: alice 2x10d=1.59 beats bob 1x1d=0.98; carol is outside the lookback.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "topCommitters": 1,
+    "minCommits": 1,
+    "halfLifeDays": 30,
+    "commitLookbackDays": 30
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-09T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000004",
+      "date": "2026-11-09T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000005",
+      "date": "2026-11-08T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000006",
+      "date": "2026-11-07T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "commit-activity-bot-logins-config",
+   "description": "botLogins is configurable (the default list is replaced).",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "botLogins": [
+     "ci-robot"
+    ]
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "renovate@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "renovate@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "renovate",
+      "authorId": 2002,
+      "authorType": "User",
+      "authorEmail": "renovate@corp.example",
+      "committerLogin": "renovate",
+      "committerId": 2002,
+      "committerEmail": "renovate@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000b",
+      "date": "2026-12-18T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000c",
+      "date": "2026-12-17T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "000000000000000000000000000000000000000d",
+      "date": "2026-12-16T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "alice@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     },
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "renovate@corp.example",
+      "login": "renovate",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example",
+     "renovate@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-oauth-over-manual-over-scim",
+   "description": "Source order OAUTH, MANUAL, SCIM, SIGNED_COMMIT; first hit wins.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     },
+     {
+      "login": "bob",
+      "id": 1002
+     },
+     {
+      "login": "carol",
+      "id": 1003
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice.manual@corp.example",
+      "source": "MANUAL"
+     },
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice.oauth@corp.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice.scim@corp.example",
+      "source": "SCIM"
+     },
+     {
+      "login": "bob",
+      "id": 1002,
+      "email": "bob.scim@corp.example",
+      "source": "SCIM"
+     },
+     {
+      "login": "carol",
+      "id": 1003,
+      "email": "carol.manual@corp.example",
+      "source": "MANUAL"
+     },
+     {
+      "login": "carol",
+      "id": 1003,
+      "email": "carol.scim@corp.example",
+      "source": "SCIM"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice.oauth@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     },
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "bob.scim@corp.example",
+      "login": "bob",
+      "evidenceKey": "repo_admin.direct"
+     },
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "carol.manual@corp.example",
+      "login": "carol",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice.oauth@corp.example",
+     "bob.scim@corp.example",
+     "carol.manual@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-scim-over-signed-commit",
+   "description": "SCIM beats SIGNED_COMMIT; signed commit is used when nothing else exists.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "bob",
+      "id": 1002
+     },
+     {
+      "login": "carol",
+      "id": 1003
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "bob",
+      "authorId": 1002,
+      "authorType": "User",
+      "authorEmail": "bob@corp.example",
+      "committerLogin": "bob",
+      "committerId": 1002,
+      "committerEmail": "bob.signed@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-12-13T06:00:00Z",
+      "authorLogin": "carol",
+      "authorId": 1003,
+      "authorType": "User",
+      "authorEmail": "carol@corp.example",
+      "committerLogin": "carol",
+      "committerId": 1003,
+      "committerEmail": "carol.signed@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [
+     {
+      "login": "bob",
+      "id": 1002,
+      "email": "bob.scim@corp.example",
+      "source": "SCIM"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "bob.scim@corp.example",
+      "login": "bob",
+      "evidenceKey": "repo_admin.direct"
+     },
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "carol.signed@corp.example",
+      "login": "carol",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "bob.scim@corp.example",
+     "carol.signed@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-signed-commit-most-recent-email",
+   "description": "With several signed committer emails the most recent signed commit decides.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-09-10T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "old@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000002",
+      "date": "2026-10-30T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "old@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     },
+     {
+      "sha": "0000000000000000000000000000000000000003",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "alice",
+      "authorId": 1001,
+      "authorType": "User",
+      "authorEmail": "alice@corp.example",
+      "committerLogin": "alice",
+      "committerId": 1001,
+      "committerEmail": "new@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "COMMIT_ACTIVITY",
+      "confidence": "MEDIUM",
+      "email": "new@corp.example",
+      "login": "alice",
+      "evidenceKey": "commit_activity.signed"
+     }
+    ],
+    "recipients": [
+     "new@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-trusted-domains-filter",
+   "description": "trustedEmailDomains drops identities whose email is outside the list.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "trustedEmailDomains": [
+     "corp.example"
+    ]
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     },
+     {
+      "login": "bob",
+      "id": 1002
+     },
+     {
+      "login": "carol",
+      "id": 1003
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "bob",
+      "id": 1002,
+      "email": "bob@gmail.example",
+      "source": "OAUTH"
+     },
+     {
+      "login": "carol",
+      "id": 1003,
+      "email": "carol@partner.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-first-hit-fails-filter-no-fallthrough",
+   "description": "If the winning identity source fails the domain filter the login stays unresolved.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "trustedEmailDomains": [
+     "corp.example"
+    ]
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "dave",
+      "id": 1004
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [
+     {
+      "sha": "0000000000000000000000000000000000000001",
+      "date": "2026-12-14T06:00:00Z",
+      "authorLogin": "dave",
+      "authorId": 1004,
+      "authorType": "User",
+      "authorEmail": "dave@corp.example",
+      "committerLogin": "dave",
+      "committerId": 1004,
+      "committerEmail": "dave@corp.example",
+      "verified": true,
+      "verificationReason": "valid"
+     }
+    ],
+    "identityLinks": [
+     {
+      "login": "dave",
+      "id": 1004,
+      "email": "dave@partner.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "identity-login-case-insensitive",
+   "description": "Identity lookup is by lower-cased login.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "Alice",
+      "id": 1001
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "ALICE",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "level-high-present-medium-not-mailed",
+   "description": "HIGH present: MEDIUM contacts are listed but not mailed.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* dev@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [
+     {
+      "login": "alice",
+      "id": 1001
+     }
+    ],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "alice@corp.example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "dev@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "REPO_ADMIN",
+      "confidence": "MEDIUM",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "repo_admin.direct"
+     }
+    ],
+    "recipients": [
+     "dev@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "level-medium-only-org-mapping",
+   "description": "Org mapping is MEDIUM and mailed when it is the highest level; mapping key is the lower-cased owner login.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "Acme-Corp",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {
+     "acme-corp": "owners@corp.example"
+    }
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "ORG_MAPPING",
+      "confidence": "MEDIUM",
+      "email": "owners@corp.example",
+      "login": "",
+      "evidenceKey": "org_mapping"
+     }
+    ],
+    "recipients": [
+     "owners@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "rejected-contacts-never-return",
+   "description": "A rejected (source, email, login) is removed on every rediscovery.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [
+     {
+      "source": "CODEOWNERS",
+      "email": "a@corp.example",
+      "login": ""
+     }
+    ],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example b@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "b@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "recipients-deduped-case-insensitive",
+   "description": "Contacts stay distinct per (source, email, login) but recipients are deduplicated by lower-cased email.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* ALICE@Corp.Example @alice\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [
+     {
+      "login": "alice",
+      "id": 1001,
+      "email": "Alice@Corp.Example",
+      "source": "OAUTH"
+     }
+    ],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "alice@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "alice@corp.example",
+      "login": "alice",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "alice@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "recipients-capped-at-three",
+   "description": "All candidates stay in contacts; recipients are the first three in contact order.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* e@corp.example d@corp.example c@corp.example b@corp.example a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "c@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "d@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "e@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example",
+     "b@corp.example",
+     "c@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "config-max-recipients-override",
+   "description": "maxRecipients is configurable.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {
+    "maxRecipients": 1
+   },
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example b@corp.example c@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "c@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "unowned-nothing-found",
+   "description": "No evidence at all: unowned.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": null,
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": []
+   }
+  },
+  {
+   "id": "allowed-domains-exact-subdomain-not-included",
+   "description": "allowedDomains matches the exact domain; a subdomain must be listed itself.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example b@eu.corp.example C@CORP.EXAMPLE\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": [
+     "corp.example"
+    ],
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@eu.corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "c@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example",
+     "c@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "eu.corp.example"
+    ]
+   }
+  },
+  {
+   "id": "allowed-domains-ceiling-intersection",
+   "description": "A recipient must pass both the per-call list and the server ceiling.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example b@partner.example c@other.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": [
+     "corp.example",
+     "partner.example"
+    ],
+    "serverCeilingDomains": [
+     "corp.example",
+     "other.example"
+    ]
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@partner.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "c@other.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "other.example",
+     "partner.example"
+    ]
+   }
+  },
+  {
+   "id": "allowed-domains-ceiling-only",
+   "description": "With allowedDomains null only the server ceiling applies.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example b@partner.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": null,
+    "serverCeilingDomains": [
+     "corp.example"
+    ]
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@partner.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [
+     "a@corp.example"
+    ],
+    "unowned": false,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "partner.example"
+    ]
+   }
+  },
+  {
+   "id": "allowed-domains-empty-list-rejects-all",
+   "description": "An empty list is a restriction that allows nothing.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": [],
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "corp.example"
+    ]
+   }
+  },
+  {
+   "id": "allowed-domains-applied-after-cap",
+   "description": "The cap of three is applied before the domain filter (design 5.5 order): the fourth, allowed address is never reached.",
+   "now": "2026-12-19T06:00:00Z",
+   "config": {},
+   "repository": {
+    "instance": "github.com",
+    "owner": "acme",
+    "name": "payments",
+    "defaultBranch": "main",
+    "htmlUrl": "https://github.com/acme/payments"
+   },
+   "inputs": {
+    "customProperties": {},
+    "manualOwnerEmail": null,
+    "confirmedContacts": [],
+    "rejectedContacts": [],
+    "appRegister": [],
+    "secmanUsers": [],
+    "codeowners": {
+     "path": ".github/CODEOWNERS",
+     "text": "* a@other.example b@other.example c@other.example d@corp.example\n"
+    },
+    "teams": {},
+    "collaboratorsAdmin": [],
+    "teamsWithPermission": [],
+    "commits": [],
+    "identityLinks": [],
+    "orgMappings": {}
+   },
+   "call": {
+    "allowedDomains": [
+     "corp.example"
+    ],
+    "serverCeilingDomains": null
+   },
+   "expected": {
+    "contacts": [
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "a@other.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "b@other.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "c@other.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     },
+     {
+      "source": "CODEOWNERS",
+      "confidence": "HIGH",
+      "email": "d@corp.example",
+      "login": "",
+      "evidenceKey": "codeowners.catch_all"
+     }
+    ],
+    "recipients": [],
+    "unowned": true,
+    "propertyInvalid": false,
+    "rejectedByDomain": [
+     "other.example"
+    ]
+   }
+  }
+ ],
+ "classificationCases": [
+  {
+   "id": "ok-200",
+   "status": 200,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "OK",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "ok-204",
+   "status": 204,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "OK",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "rate-429",
+   "status": 429,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "stop"
+   }
+  },
+  {
+   "id": "rate-429-retry-after-10",
+   "status": 429,
+   "headers": {
+    "retry-after": "10"
+   },
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "honour"
+   }
+  },
+  {
+   "id": "rate-429-retry-after-30",
+   "status": 429,
+   "headers": {
+    "retry-after": "30"
+   },
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "honour"
+   }
+  },
+  {
+   "id": "rate-429-retry-after-31",
+   "status": 429,
+   "headers": {
+    "retry-after": "31"
+   },
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "stop"
+   }
+  },
+  {
+   "id": "rate-403-remaining-zero",
+   "status": 403,
+   "headers": {
+    "X-RateLimit-Remaining": "0"
+   },
+   "message": "API rate limit exceeded",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "stop"
+   }
+  },
+  {
+   "id": "rate-403-retry-after",
+   "status": 403,
+   "headers": {
+    "Retry-After": "5"
+   },
+   "message": "You have exceeded a secondary rate limit",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "honour"
+   }
+  },
+  {
+   "id": "rate-403-remaining-beats-disabled-message",
+   "status": 403,
+   "headers": {
+    "x-ratelimit-remaining": "0"
+   },
+   "message": "Dependabot alerts are disabled for this repository.",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "RATE_LIMITED",
+    "retry": "stop"
+   }
+  },
+  {
+   "id": "rate-403-remaining-nonzero-is-not-rate-limit",
+   "status": 403,
+   "headers": {
+    "x-ratelimit-remaining": "4999"
+   },
+   "message": "Resource not accessible by integration",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "FORBIDDEN",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "disabled-404",
+   "status": 404,
+   "headers": {},
+   "message": "Not Found",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "DISABLED",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "disabled-403-message",
+   "status": 403,
+   "headers": {},
+   "message": "Dependabot alerts are disabled for this repository.",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "DISABLED",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "disabled-403-message-case-insensitive",
+   "status": 403,
+   "headers": {},
+   "message": "DEPENDABOT ALERTS ARE DISABLED FOR THIS REPOSITORY",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "DISABLED",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "forbidden-403",
+   "status": 403,
+   "headers": {},
+   "message": "Resource not accessible by integration",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "FORBIDDEN",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-500",
+   "status": 500,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-502",
+   "status": 502,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-503",
+   "status": 503,
+   "headers": {
+    "retry-after": "2"
+   },
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-timeout",
+   "status": null,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": false,
+   "error": "timeout",
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-malformed-body",
+   "status": 200,
+   "headers": {},
+   "message": "",
+   "bodyMalformed": true,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-401",
+   "status": 401,
+   "headers": {},
+   "message": "Bad credentials",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  },
+  {
+   "id": "error-redirect-301-not-followed",
+   "status": 301,
+   "headers": {
+    "location": "https://api.github.com/repositories/1"
+   },
+   "message": "",
+   "bodyMalformed": false,
+   "error": null,
+   "expected": {
+    "class": "ERROR",
+    "retry": "none"
+   }
+  }
+ ],
+ "linkCases": [
+  {
+   "id": "same-origin-github",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://api.github.com/repos/acme/payments/dependabot/alerts?page=2",
+   "follow": true
+  },
+  {
+   "id": "host-case-insensitive",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://API.GitHub.com/repos/acme/x?page=2",
+   "follow": true
+  },
+  {
+   "id": "default-port-explicit-equals",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://api.github.com:443/repos/acme/x?page=2",
+   "follow": true
+  },
+  {
+   "id": "different-port",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://api.github.com:8443/repos/acme/x?page=2",
+   "follow": false
+  },
+  {
+   "id": "scheme-downgrade",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "http://api.github.com/repos/acme/x?page=2",
+   "follow": false
+  },
+  {
+   "id": "different-host",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://evil.example/repos/acme/x?page=2",
+   "follow": false
+  },
+  {
+   "id": "host-suffix-attack",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://api.github.com.evil.example/repos/acme/x",
+   "follow": false
+  },
+  {
+   "id": "userinfo-attack",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://api.github.com@evil.example/repos/acme/x",
+   "follow": false
+  },
+  {
+   "id": "userinfo-same-host-rejected",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "https://user:pw@api.github.com/repos/acme/x",
+   "follow": false
+  },
+  {
+   "id": "relative-url",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "/repos/acme/x?page=2",
+   "follow": false
+  },
+  {
+   "id": "empty",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "",
+   "follow": false
+  },
+  {
+   "id": "ghes-same-origin",
+   "apiBase": "https://ghe.corp.example/api/v3",
+   "nextUrl": "https://ghe.corp.example/api/v3/repos/acme/x/dependabot/alerts?page=2",
+   "follow": true
+  },
+  {
+   "id": "ghes-same-origin-other-path",
+   "apiBase": "https://ghe.corp.example/api/v3",
+   "nextUrl": "https://ghe.corp.example/other/path",
+   "follow": true
+  },
+  {
+   "id": "ghes-other-host",
+   "apiBase": "https://ghe.corp.example/api/v3",
+   "nextUrl": "https://api.github.com/repos/acme/x",
+   "follow": false
+  },
+  {
+   "id": "ghec-data-residency",
+   "apiBase": "https://api.corp.ghe.com",
+   "nextUrl": "https://api.corp.ghe.com/repos/acme/x?page=3",
+   "follow": true
+  },
+  {
+   "id": "ghec-data-residency-other-tenant",
+   "apiBase": "https://api.corp.ghe.com",
+   "nextUrl": "https://api.other.ghe.com/repos/acme/x?page=3",
+   "follow": false
+  },
+  {
+   "id": "non-http-scheme",
+   "apiBase": "https://api.github.com",
+   "nextUrl": "ftp://api.github.com/repos/acme/x",
+   "follow": false
+  }
+ ],
+ "nameCases": [
+  {
+   "id": "plain",
+   "owner": "acme",
+   "name": "payments",
+   "valid": true
+  },
+  {
+   "id": "repo-dots-underscores-hyphens",
+   "owner": "acme",
+   "name": "pay.ments_v-2",
+   "valid": true
+  },
+  {
+   "id": "owner-hyphen-inside",
+   "owner": "acme-corp",
+   "name": "x",
+   "valid": true
+  },
+  {
+   "id": "owner-digit-first",
+   "owner": "3m",
+   "name": "x",
+   "valid": true
+  },
+  {
+   "id": "repo-double-dot-inside",
+   "owner": "acme",
+   "name": "a..b",
+   "valid": true
+  },
+  {
+   "id": "repo-leading-dot",
+   "owner": "acme",
+   "name": ".github",
+   "valid": true
+  },
+  {
+   "id": "owner-leading-hyphen",
+   "owner": "-acme",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "owner-underscore-emu",
+   "owner": "jdoe_corp",
+   "name": "x",
+   "valid": true
+  },
+  {
+   "id": "owner-leading-underscore",
+   "owner": "_acme",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "owner-empty",
+   "owner": "",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "owner-slash",
+   "owner": "ac/me",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "owner-unicode",
+   "owner": "ácme",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "owner-space",
+   "owner": "ac me",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "repo-single-dot",
+   "owner": "acme",
+   "name": ".",
+   "valid": false
+  },
+  {
+   "id": "repo-double-dot",
+   "owner": "acme",
+   "name": "..",
+   "valid": false
+  },
+  {
+   "id": "repo-empty",
+   "owner": "acme",
+   "name": "",
+   "valid": false
+  },
+  {
+   "id": "repo-space",
+   "owner": "acme",
+   "name": "a b",
+   "valid": false
+  },
+  {
+   "id": "repo-slash",
+   "owner": "acme",
+   "name": "a/b",
+   "valid": false
+  },
+  {
+   "id": "repo-trailing-newline",
+   "owner": "acme",
+   "name": "payments\n",
+   "valid": false
+  },
+  {
+   "id": "owner-trailing-newline",
+   "owner": "acme\n",
+   "name": "x",
+   "valid": false
+  },
+  {
+   "id": "repo-percent-encoded",
+   "owner": "acme",
+   "name": "%2e%2e",
+   "valid": false
+  },
+  {
+   "id": "repo-query",
+   "owner": "acme",
+   "name": "x?y=1",
+   "valid": false
+  }
+ ]
+}

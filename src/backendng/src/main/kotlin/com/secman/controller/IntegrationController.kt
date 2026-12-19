@@ -20,7 +20,9 @@ open class IntegrationController(
     private val scans: IntegrationScanService,
     private val health: IntegrationHealthNotifier,
     private val direct: IntegrationDirectRunService,
-    private val privacy: IntegrationPrivacyNotificationService
+    private val privacy: IntegrationPrivacyNotificationService,
+    private val collector: GithubCollectorService,
+    private val access: IntegrationAccessService
 ) {
     @Get("/scanners")
     open fun scanners(authentication: Authentication) = reads.scanners(authentication)
@@ -62,6 +64,23 @@ open class IntegrationController(
     @Post("/runs")
     open fun submit(@Body request: IntegrationRunRequest, authentication: Authentication) =
         scans.submit(request, authentication).also(health::completed)
+
+    /**
+     * One page of a Dependabot edge-collector run. Authenticated like `POST /runs`: only the scanner's assigned service
+     * user is accepted (checked in the service). The body is bound as bytes so the 5 MiB limit answers 413 before any
+     * parsing, and is then read into explicit DTOs.
+     */
+    @Post("/dependabot-snapshots")
+    open fun submitSnapshot(@Nullable @Body body: ByteArray?, authentication: Authentication) =
+        collector.submit(collector.parse(body ?: ByteArray(0)), authentication)
+
+    /** R32: registered Dependabot collectors with their last submission (ADMIN). */
+    @Get("/dependabot-collectors")
+    @Secured("ADMIN")
+    open fun collectors(authentication: Authentication): List<DependabotCollectorDto> {
+        access.requireAdmin(authentication)
+        return collector.collectors()
+    }
 
     /** Personal-data inventory mail to DPMANAGER users; scanner service user and asset access checked in the service. */
     @Post("/privacy-notifications")

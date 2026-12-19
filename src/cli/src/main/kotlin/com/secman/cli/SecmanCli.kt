@@ -11,7 +11,14 @@ import com.secman.cli.commands.DeleteAssetNotSeenCommand
 import com.secman.cli.commands.DeleteAllRequirementsCommand
 import com.secman.cli.commands.EolSyncCommand
 import com.secman.cli.commands.ExportRequirementsCommand
+import com.secman.cli.commands.GithubImportRunsCommand
+import com.secman.cli.commands.GithubExceptionsCommand
+import com.secman.cli.commands.GithubOwnerDiscoveryCommand
+import com.secman.cli.commands.NotifyGithubRepoOwnersCommand
+import com.secman.cli.commands.GithubRepoContactsCommand
+import com.secman.cli.commands.ManageGithubIdentitiesCommand
 import com.secman.cli.commands.ImportGithubReposCommand
+import com.secman.cli.commands.ListGithubReposCommand
 import com.secman.cli.commands.InstalledProductsCommand
 import com.secman.cli.commands.ManageGithubOwnerMappingsCommand
 import com.secman.cli.commands.ManageUserMappingsCommand
@@ -338,6 +345,21 @@ class SecmanCli {
             args[0] == "import-github-repos" -> {
                 runPicocli(ImportGithubReposCommand::class.java, args)
             }
+            args[0] == "github-import-runs" -> {
+                runPicocli(GithubImportRunsCommand::class.java, args)
+            }
+            args[0] == "list-github-repos" -> {
+                runPicocli(ListGithubReposCommand::class.java, args)
+            }
+            args[0] == "github-owner-discovery" -> {
+                runPicocli(GithubOwnerDiscoveryCommand::class.java, args)
+            }
+            args[0] == "github-repo-contacts" -> {
+                runPicocli(GithubRepoContactsCommand::class.java, args)
+            }
+            args[0] == "manage-github-identities" -> {
+                runPicocli(ManageGithubIdentitiesCommand::class.java, args)
+            }
             args[0] == "manage-github-owner-mappings" -> {
                 runPicocli(ManageGithubOwnerMappingsCommand::class.java, args)
             }
@@ -355,6 +377,12 @@ class SecmanCli {
             }
             args[0] == "alert-github-repo-owners" -> {
                 runPicocli(AlertGithubRepoOwnersCommand::class.java, args)
+            }
+            args[0] == "notify-github-repo-owners" -> {
+                runPicocli(NotifyGithubRepoOwnersCommand::class.java, args)
+            }
+            args[0] == "github-exceptions" -> {
+                runPicocli(GithubExceptionsCommand::class.java, args)
             }
             else -> {
                 System.err.println("ERROR: Unknown command: '${args[0]}'")
@@ -428,9 +456,16 @@ class SecmanCli {
                 manage-workgroups      Manage workgroup asset assignments (list, assign, remove)
 
               GitHub:
-                import-github-repos    Import GitHub repositories via the configured GitHub App (ADMIN)
+                import-github-repos    Import GitHub repositories via the configured GitHub App(s) (ADMIN)
+                github-import-runs     Show GitHub import runs (status, trigger, counts, errors)
+                list-github-repos      List imported GitHub repositories with alert counts per severity
                 alert-github-repo-owners  Alert repo owners whose high/critical vuln count has not decreased (ADMIN)
+                notify-github-repo-owners Mail repo owners (digest, non-decrease, new-critical) plus the oversight mail (ADMIN/SECCHAMPION)
+                github-exceptions      Manage GitHub repository alert exceptions (add, list, remove)
                 manage-github-owner-mappings  Manage GitHub owner (org/user login) to default email mappings
+                github-owner-discovery Resolve who owns GitHub repositories (ADMIN/VULN, --dry-run to preview)
+                github-repo-contacts   Review the candidate owners of a repository (list, confirm, reject)
+                manage-github-identities  Manage GitHub login to e-mail identity links (ADMIN)
 
               Scanning:
                 port-scan              Port-scan internet-facing assets using nmap
@@ -767,35 +802,112 @@ class SecmanCli {
                   secman send-patch-notifications s --days 14 --dry-run
             """.trimIndent(),
 
+            "list-github-repos" to """
+                secman list-github-repos - List imported GitHub repositories with open Dependabot alerts
+
+                Usage: secman list-github-repos [options]
+
+                Options:
+                  --instance <host>        Only one GitHub instance (github.com, ghe.corp.example)
+                  --unowned                Only repositories without a notification email
+                  --min-severity <level>   critical | high | medium | low: only repositories with an
+                                           open alert of at least that severity
+                  --format <table|json>    Output format (default table)
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            Print stack traces on failure
+
+                Description:
+                  Reads the repository inventory (all enabled GitHub connections, so github.com and
+                  enterprise tenants side by side) with the open alert counts of all four severities
+                  and the alerts status (OK, DISABLED, FORBIDDEN, ERROR, UNKNOWN). Repositories that a
+                  complete GitHub listing no longer contains are not shown. Read-only.
+
+                Exit codes:
+                  0  success
+                  1  authentication or request failed
+                  2  invalid option value
+
+                Examples:
+                  secman list-github-repos
+                  secman list-github-repos --instance ghe.corp.example --min-severity high
+                  secman list-github-repos --unowned --format json
+            """.trimIndent(),
+
             "import-github-repos" to """
-                secman import-github-repos - Import GitHub repositories via the configured GitHub App
+                secman import-github-repos - Import GitHub repositories via the configured GitHub App(s)
 
                 Usage: secman import-github-repos [options]
 
                 Options:
+                  --wait / --no-wait       Wait for the import and report it (default), or only start it
+                                           and print the run id
+                  --timeout <duration>     Longest wait, e.g. 90s, 30m, 2h (default 30m); the import
+                                           keeps running in the backend after a timeout
                   --verbose, -v            Detailed logging (list per-repo errors and disabled repos)
                   --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
                   --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
                   --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
 
                 Description:
-                  Triggers the backend to import every repository accessible to the GitHub App
-                  configured under Admin -> GitHub App. For each repository the backend fetches
-                  the open Dependabot alerts, stores the high/critical counts on the repository
+                  Triggers the backend to import every repository accessible to every enabled GitHub App
+                  connection configured under Admin -> GitHub App (github.com and enterprise tenants
+                  side by side, all installations of each App). For each repository the backend reads
+                  the open Dependabot alerts, stores the critical/high/medium/low counts on the repository
                   record and writes one finding snapshot per run. Those snapshots are the
                   history that alert-github-repo-owners compares against.
 
                   The GitHub credentials live in the backend (encrypted); this command needs
-                  only secman ADMIN credentials. Requires an active GitHub App configuration.
+                  only secman ADMIN credentials. Requires at least one enabled GitHub App connection.
                   Re-runs upsert by the stable GitHub repository id (rename-safe).
+
+                  The import runs as a background job under a lease shared with the scheduled import
+                  (SECMAN_GITHUB_IMPORT_ENABLED), so only one import runs at a time; the command polls
+                  the run, which avoids proxy idle timeouts. Against an older backend it falls back to
+                  the synchronous call.
 
                 Exit codes:
                   0  import completed without errors
-                  1  import failed or completed with per-repo errors
+                  1  import failed, partial (per-repo errors or API rate limit reached), timed out
+                     or another import is already running
+                  2  invalid option value
 
                 Examples:
                   secman import-github-repos
                   secman import-github-repos --verbose
+                  secman import-github-repos --no-wait
+                  secman import-github-repos --timeout 2h
+            """.trimIndent(),
+
+            "github-import-runs" to """
+                secman github-import-runs - Show GitHub import runs
+
+                Usage: secman github-import-runs [options]
+
+                Options:
+                  --id <run>               Show one run in full (counts, rate-limit flag, errors)
+                  --limit <1-100>          Runs to list (default 20, newest first)
+                  --format <table|json>    Output format (default table)
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            Show every error of a run and stack traces on failure
+
+                Description:
+                  Reads the import history written by every trigger: the scheduler, the UI, the CLI
+                  and MCP. Statuses: RUNNING, SUCCESS, PARTIAL (per-repo errors or rate limit),
+                  FAILURE. Read-only.
+
+                Exit codes:
+                  0  success (with --id: the run ended SUCCESS)
+                  1  request failed, run not found, or (with --id) the run did not end SUCCESS
+                  2  invalid option value
+
+                Examples:
+                  secman github-import-runs
+                  secman github-import-runs --id 42 --verbose
+                  secman github-import-runs --format json
             """.trimIndent(),
 
             "manage-github-owner-mappings" to """
@@ -818,6 +930,79 @@ class SecmanCli {
                 Run 'secman manage-github-owner-mappings <subcommand> --help' for details.
             """.trimIndent(),
 
+            "github-owner-discovery" to """
+                secman github-owner-discovery - Resolve who owns GitHub repositories
+
+                Usage: secman github-owner-discovery [options]
+
+                Options:
+                  --dry-run                Resolve and report without writing anything
+                  --repo <owner/name>      Only this repository (--instance when the name exists on several)
+                  --limit <1-1000>         Repositories per call (default 200); run again for the rest
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL env var)
+                  --verbose, -v            List every repository and stack traces on failure
+
+                Description:
+                  Reads the owner custom property, CODEOWNERS, repository admins, verified recent
+                  committers and owner mappings of repositories that are new, were pushed since the last
+                  run or are older than the refresh window, and stores the candidate owners and the
+                  effective recipients. Manual, confirmed and rejected contacts are never changed.
+                  Requires ADMIN or VULN.
+
+                Exit codes:
+                  0  success or dry run
+                  1  failure, partial run (rate limit, unreadable repositories) or another run is active
+                  2  invalid option value
+
+                Examples:
+                  secman github-owner-discovery --dry-run
+                  secman github-owner-discovery --repo acme/payments --verbose
+            """.trimIndent(),
+
+            "github-repo-contacts" to """
+                secman github-repo-contacts - Review the candidate owners of a GitHub repository
+
+                Usage: secman github-repo-contacts --repo <owner/name> [confirm|reject --contact <id>]
+
+                Without a subcommand the candidates are listed with source, confidence and status.
+
+                Subcommands:
+                  confirm --contact <id>   The candidate becomes authoritative and is kept
+                  reject  --contact <id>   The candidate is never suggested again
+
+                Options:
+                  --repo <owner/name>      Repository (required); --instance when the name exists on several
+                  --username, --password, --backend-url, --verbose   As for the other GitHub commands
+
+                Requires ADMIN, VULN or SECCHAMPION. Exit codes: 0 success, 1 failure or not found.
+
+                Examples:
+                  secman github-repo-contacts --repo acme/payments
+                  secman github-repo-contacts --repo acme/payments confirm --contact 17
+            """.trimIndent(),
+
+            "manage-github-identities" to """
+                secman manage-github-identities - Manage GitHub login to e-mail identity links
+
+                Usage: secman manage-github-identities <subcommand> [options]
+
+                Subcommands:
+                  add --login <login> --email <address> [--instance <host>]   Add or update a manual link
+                  list [--search <text>]                                       List links
+                  remove --id <id>                                             Remove a link
+                  import --file <links.csv>                                    Import instance,login,email rows
+
+                Common options:
+                  --username <user>         Backend username (or SECMAN_ADMIN_NAME)
+                  --password <pass>         Backend password (or SECMAN_ADMIN_PASS)
+                  --backend-url <url>       Backend URL (or SECMAN_HOST / SECMAN_BACKEND_URL)
+
+                Requires ADMIN. Addresses must be in the trusted domains when the backend sets them.
+                Run 'secman manage-github-identities <subcommand> --help' for details.
+            """.trimIndent(),
+
             "alert-github-repo-owners" to """
                 secman alert-github-repo-owners - Alert repo owners about non-decreasing vulnerabilities
 
@@ -826,6 +1011,7 @@ class SecmanCli {
                 Options:
                   --days <number>          Comparison window in days (default: 30)
                   --dry-run                Preview planned alerts without sending emails
+                  --allowed-domains <a,b>  Only mail addresses in these exact domains (subdomains not implied)
                   --verbose, -v            Detailed logging (show per-recipient status)
                   --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
                   --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
@@ -851,6 +1037,60 @@ class SecmanCli {
                   secman alert-github-repo-owners --dry-run
                   secman alert-github-repo-owners
                   secman alert-github-repo-owners --days 60 --verbose
+            """.trimIndent(),
+
+            "notify-github-repo-owners" to """
+                secman notify-github-repo-owners - Mail GitHub repository owners about Dependabot alerts
+
+                Usage: secman notify-github-repo-owners --policy digest|non-decrease|new-critical [options]
+
+                Options:
+                  --policy <name>          digest (open alerts), non-decrease (30-day rule) or new-critical
+                  --dry-run                Preview the owner and oversight mails; nothing is written or sent
+                  --allowed-domains <a,b>  Only mail addresses in these exact domains (subdomains not implied);
+                                           an empty value allows nothing; also limited by the server ceiling
+                  --min-severity <level>   Digest only: critical, high (default) or medium; low is never notified
+                  --retry-failed           Resend the failed mails of the current period (at most 5 attempts)
+                  --repo <owner/name>      Only this repository (--instance when the name is on several)
+                  --force                  non-decrease only: ignore the trend and the missing history
+                  --format table|json      Output format (default table)
+                  --verbose, -v            Show every mail and stack traces
+                  --username, --password, --backend-url   As for the other GitHub commands
+
+                Description:
+                  There is no schedule: nothing is mailed unless this command (or the MCP tool or the UI
+                  button) runs. Repositories that are archived, removed, excepted or whose alerts could not
+                  be read are skipped. The same run mails every enabled ADMIN and SECCHAMPION an oversight
+                  message: unowned repositories, rejected domains, invalid owner property, alerts not
+                  improving for 60 days and repositories whose alerts cannot be read. An identical second
+                  send in the same ISO week (NEW_CRITICAL: per send) mails nobody again.
+
+                Exit codes:
+                  0  sent (or dry run) without failures
+                  1  failure, some mails failed, or no ADMIN/SECCHAMPION address can receive the oversight mail
+                  2  usage error
+
+                Examples:
+                  secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example
+                  secman notify-github-repo-owners --policy new-critical --allowed-domains corp.example
+                  secman notify-github-repo-owners --policy digest --retry-failed
+            """.trimIndent(),
+
+            "github-exceptions" to """
+                secman github-exceptions - Manage GitHub repository alert exceptions
+
+                Usage: secman github-exceptions <add|list|remove> [options]
+
+                  add --repo <owner/name> --reason <text> [--until <ISO-8601>] [--instance <host>]
+                  list
+                  remove --id <n>
+
+                A repository with an active exception receives no digest, non-decrease or new-critical mail.
+
+                Examples:
+                  secman github-exceptions add --repo acme/legacy --reason "retired in Q2" --until 2027-06-30T00:00:00Z
+                  secman github-exceptions list
+                  secman github-exceptions remove --id 3
             """.trimIndent(),
 
             "eol-sync" to """

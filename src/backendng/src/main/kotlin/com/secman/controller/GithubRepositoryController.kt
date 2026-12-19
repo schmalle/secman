@@ -2,15 +2,16 @@ package com.secman.controller
 
 import com.secman.domain.GithubRepoAlertException
 import com.secman.repository.GithubRepoAlertExceptionRepository
-import com.secman.repository.GithubRepoDependabotAlertRepository
 import com.secman.repository.GithubRepositoryRepository
 import com.secman.service.CSVGithubOwnerEmailMappingParser
 import com.secman.service.GithubOwnerEmailDiscoveryService
 import com.secman.service.GithubOwnerEmailMappingService
-import com.secman.service.GithubRepoImportService
+import com.secman.service.GithubRepoRecipientService
+import com.secman.service.GithubRepositoryFilter
+import com.secman.service.GithubRepositoryQueryService
+import com.secman.service.GithubSummaryDto
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.data.model.Pageable
-import io.micronaut.data.model.Sort
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.HttpStatus
 import io.micronaut.http.MediaType
@@ -43,12 +44,13 @@ import java.time.Instant
  *   ADMIN/VULN/SECCHAMPION.
  * - `PUT /api/github/repositories/{id}/owner-email` — maintain the alert
  *   recipient. ADMIN/VULN.
- * - `POST /api/github/import` — run the GitHub App import. ADMIN/VULN.
+ * - Import triggers and run history live in [GithubImportController].
  * - `GET|POST|DELETE /api/github/repo-alert-exceptions` — exceptions from the
  *   30-day non-decrease alerting. Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
  * - `GET|POST|PUT|DELETE /api/github/owner-email-mappings` — default owner
- *   (org/user login) -> email mappings, auto-filling `ownerEmail` for repos
- *   that don't have one set. Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
+ *   (org/user login) -> email mappings, the ORG_MAPPING source of the owner resolution (they no
+ *   longer fill `ownerEmail`). Read: ADMIN/VULN/SECCHAMPION; write: ADMIN/VULN.
+ * - Owner discovery, contacts and identity links: [GithubOwnerDiscoveryController].
  * - `POST /api/github/owner-email-mappings/upload-csv` — bulk-create the
  *   above from a CSV of `owner,email` rows. ADMIN/VULN.
  */
@@ -58,11 +60,11 @@ import java.time.Instant
 open class GithubRepositoryController(
     private val githubRepositoryRepository: GithubRepositoryRepository,
     private val exceptionRepository: GithubRepoAlertExceptionRepository,
-    private val importService: GithubRepoImportService,
-    private val alertRepository: GithubRepoDependabotAlertRepository,
+    private val queryService: GithubRepositoryQueryService,
     private val ownerEmailMappingService: GithubOwnerEmailMappingService,
     private val ownerEmailMappingCsvParser: CSVGithubOwnerEmailMappingParser,
-    private val ownerEmailDiscoveryService: GithubOwnerEmailDiscoveryService
+    private val ownerEmailDiscoveryService: GithubOwnerEmailDiscoveryService,
+    private val recipientService: GithubRepoRecipientService
 ) {
     private val log = LoggerFactory.getLogger(GithubRepositoryController::class.java)
 
@@ -71,53 +73,10 @@ open class GithubRepositoryController(
     }
 
     @Serdeable
-    data class ActiveExceptionDto(
-        val id: Long,
-        val reason: String,
-        val expirationDate: Instant?,
-        val createdBy: String,
-        val createdAt: Instant
-    )
-
-    @Serdeable
-    data class GithubRepositoryDto(
-        val id: Long,
-        val githubRepoId: Long,
-        val name: String,
-        val owner: String,
-        val fullName: String,
-        val htmlUrl: String?,
-        val ownerEmail: String?,
-        val criticalCount: Int,
-        val highCount: Int,
-        val lastImportAt: Instant?,
-        val lastHighCriticalFindingAt: Instant?,
-        val archived: Boolean,
-        val activeException: ActiveExceptionDto?
-    )
-
-    @Serdeable
     data class GithubRepositorySummaryDto(
         val criticalTotal: Long,
         val highTotal: Long,
         val totalCount: Long
-    )
-
-    @Serdeable
-    data class GithubRepoAlertDto(
-        val id: Long,
-        val alertNumber: Int,
-        val packageName: String,
-        val ecosystem: String,
-        val manifestPath: String?,
-        val severity: String,
-        val ghsaId: String?,
-        val cveId: String?,
-        val summary: String?,
-        val vulnerableVersionRange: String?,
-        val firstPatchedVersion: String?,
-        val htmlUrl: String?,
-        val alertUpdatedAt: Instant?
     )
 
     @Serdeable
@@ -153,70 +112,37 @@ open class GithubRepositoryController(
     @Serdeable
     data class ErrorResponse(val error: String)
 
-    private val emailRegex = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
+    /**
+     * Paged inventory. Filters (all optional): `instance` (web host), `status` (OK, DISABLED, FORBIDDEN,
+     * ERROR, UNKNOWN), `unowned` (no notification email yet), `minSeverity` (critical|high|medium|low),
+     * `q` / `search` (full name, owner, owner email), `includeRemoved`. Existing callers that send only
+     * `search`, `page`, `size` and `sort` keep working.
+     */
     @Get("/repositories")
     @Secured("ADMIN", "VULN", "SECCHAMPION")
-    @Transactional(readOnly = true)
     open fun listRepositories(
         @Nullable @QueryValue search: String?,
+        @Nullable @QueryValue q: String?,
+        @Nullable @QueryValue instance: String?,
+        @Nullable @QueryValue status: String?,
+        @Nullable @QueryValue unowned: Boolean?,
+        @Nullable @QueryValue minSeverity: String?,
+        @Nullable @QueryValue includeRemoved: Boolean?,
         pageable: Pageable
-    ): HttpResponse<Map<String, Any>> {
-        val now = Instant.now()
-        val term = search?.trim()?.takeIf { it.isNotBlank() }
-
-        val size = pageable.size.let { if (it <= 0) 50 else it.coerceAtMost(200) }
-        val sort = if (pageable.sort.isSorted) pageable.sort else Sort.of(
-            Sort.Order.desc("criticalCount"),
-            Sort.Order.desc("highCount"),
-            Sort.Order.asc("fullName")
+    ): HttpResponse<*> {
+        val filter = GithubRepositoryFilter(
+            instance = instance, status = status, unowned = unowned ?: false, minSeverity = minSeverity,
+            search = q ?: search, includeRemoved = includeRemoved ?: false
         )
-        val effectivePageable = Pageable.from(pageable.number, size, sort)
-
-        val page = if (term != null) {
-            githubRepositoryRepository.findByFullNameContainingIgnoreCaseOrOwnerContainingIgnoreCaseOrOwnerEmailContainingIgnoreCase(
-                term, term, term, effectivePageable
-            )
-        } else {
-            githubRepositoryRepository.findAll(effectivePageable)
+        val page = try {
+            queryService.search(filter, pageable)
+        } catch (e: GithubRepositoryQueryService.InvalidFilterException) {
+            return HttpResponse.badRequest(ErrorResponse(e.message ?: "Invalid filter"))
         }
-
-        val exceptionsByRepo = exceptionRepository
-            .findByGithubRepositoryIdIn(page.content.map { it.id!! })
-            .groupBy { it.githubRepositoryId }
-
-        val dtos = page.content.map { repo ->
-            val activeException = exceptionsByRepo[repo.id!!]
-                ?.filter { it.isActive(now) }
-                ?.maxByOrNull { it.createdAt }
-            GithubRepositoryDto(
-                id = repo.id!!,
-                githubRepoId = repo.githubRepoId,
-                name = repo.name,
-                owner = repo.owner,
-                fullName = repo.fullName,
-                htmlUrl = repo.htmlUrl,
-                ownerEmail = repo.ownerEmail,
-                criticalCount = repo.criticalCount,
-                highCount = repo.highCount,
-                lastImportAt = repo.lastImportAt,
-                lastHighCriticalFindingAt = repo.lastHighCriticalFindingAt,
-                archived = repo.archived,
-                activeException = activeException?.let {
-                    ActiveExceptionDto(
-                        id = it.id!!,
-                        reason = it.reason,
-                        expirationDate = it.expirationDate,
-                        createdBy = it.createdBy,
-                        createdAt = it.createdAt
-                    )
-                }
-            )
-        }
-
         return HttpResponse.ok(
             mapOf(
-                "content" to dtos,
+                "content" to page.content,
                 "totalElements" to page.totalSize,
                 "totalPages" to page.totalPages,
                 "size" to page.size,
@@ -224,6 +150,16 @@ open class GithubRepositoryController(
             )
         )
     }
+
+    @Get("/repositories/{id}")
+    @Secured("ADMIN", "VULN", "SECCHAMPION")
+    open fun getRepository(id: Long): HttpResponse<*> =
+        queryService.get(id)?.let { HttpResponse.ok(it) } ?: HttpResponse.notFound(ErrorResponse("Repository not found"))
+
+    /** Totals per instance and severity plus the number of unowned and not-OK repositories. */
+    @Get("/summary")
+    @Secured("ADMIN", "VULN", "SECCHAMPION")
+    open fun githubSummary(): HttpResponse<GithubSummaryDto> = HttpResponse.ok(queryService.summary())
 
     @Get("/repositories/summary")
     @Secured("ADMIN", "VULN", "SECCHAMPION")
@@ -238,65 +174,31 @@ open class GithubRepositoryController(
         )
     }
 
+    /** Open alerts of one repository (REST read for the UI; `severity` narrows to one level). */
     @Get("/repositories/{id}/alerts")
     @Secured("ADMIN", "VULN", "SECCHAMPION")
-    @Transactional(readOnly = true)
-    open fun listRepositoryAlerts(id: Long): HttpResponse<*> {
-        if (githubRepositoryRepository.findById(id).isEmpty) {
-            return HttpResponse.notFound(ErrorResponse("Repository not found"))
+    open fun listRepositoryAlerts(id: Long, @Nullable @QueryValue severity: String?): HttpResponse<*> {
+        val alerts = try {
+            queryService.alertsOf(id, severity)
+        } catch (e: GithubRepositoryQueryService.InvalidFilterException) {
+            return HttpResponse.badRequest(ErrorResponse(e.message ?: "Invalid filter"))
         }
-        val alerts = alertRepository.findByGithubRepositoryId(id).map {
-            GithubRepoAlertDto(
-                id = it.id!!,
-                alertNumber = it.alertNumber,
-                packageName = it.packageName,
-                ecosystem = it.ecosystem,
-                manifestPath = it.manifestPath,
-                severity = it.severity,
-                ghsaId = it.ghsaId,
-                cveId = it.cveId,
-                summary = it.summary,
-                vulnerableVersionRange = it.vulnerableVersionRange,
-                firstPatchedVersion = it.firstPatchedVersion,
-                htmlUrl = it.htmlUrl,
-                alertUpdatedAt = it.alertUpdatedAt
-            )
-        }
-        return HttpResponse.ok(alerts)
+        return alerts?.let { HttpResponse.ok(it) } ?: HttpResponse.notFound(ErrorResponse("Repository not found"))
     }
 
     @Put("/repositories/{id}/owner-email")
     @Secured("ADMIN", "VULN")
-    @Transactional
     open fun updateOwnerEmail(
         id: Long,
         @Body request: UpdateOwnerEmailRequest,
         authentication: Authentication
     ): HttpResponse<*> {
-        val repo = githubRepositoryRepository.findById(id).orElse(null)
-            ?: return HttpResponse.notFound(ErrorResponse("Repository not found"))
-
-        val email = request.ownerEmail?.trim()?.takeIf { it.isNotBlank() }
-        if (email != null && !emailRegex.matches(email)) {
-            return HttpResponse.badRequest(ErrorResponse("Invalid email address"))
-        }
-        repo.ownerEmail = email?.lowercase()
-        val saved = githubRepositoryRepository.update(repo)
-        log.info("Owner email for {} set to {} by {}", saved.fullName, saved.ownerEmail ?: "(none)", authentication.name)
-        return HttpResponse.ok(mapOf("id" to saved.id, "ownerEmail" to saved.ownerEmail))
-    }
-
-    @Post("/import")
-    @Secured("ADMIN", "VULN")
-    open fun importRepositories(authentication: Authentication): HttpResponse<*> {
-        log.info("GitHub repo import triggered by {}", authentication.name)
         return try {
-            HttpResponse.ok(importService.importRepositories())
-        } catch (e: IllegalStateException) {
-            HttpResponse.badRequest(ErrorResponse(e.message ?: "No active GitHub App configuration"))
-        } catch (e: Exception) {
-            log.error("GitHub repo import failed", e)
-            HttpResponse.serverError(ErrorResponse(e.message ?: "Import failed"))
+            val saved = recipientService.setManualOwner(id, request.ownerEmail, authentication.name)
+                ?: return HttpResponse.notFound(ErrorResponse("Repository not found"))
+            HttpResponse.ok(mapOf("id" to saved.id, "ownerEmail" to saved.ownerEmail, "recipients" to recipientService.storedRecipients(saved)))
+        } catch (e: IllegalArgumentException) {
+            HttpResponse.badRequest(ErrorResponse("Invalid email address"))
         }
     }
 
@@ -436,7 +338,7 @@ open class GithubRepositoryController(
         return try {
             HttpResponse.ok(ownerEmailDiscoveryService.discover(request.dryRun, authentication.name))
         } catch (e: IllegalStateException) {
-            HttpResponse.badRequest(ErrorResponse(e.message ?: "No active GitHub App configuration"))
+            HttpResponse.badRequest(ErrorResponse(e.message ?: "No enabled GitHub App connection"))
         } catch (e: Exception) {
             log.error("GitHub owner email discovery failed", e)
             HttpResponse.serverError(ErrorResponse(e.message ?: "Discovery failed"))

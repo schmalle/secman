@@ -7,6 +7,7 @@ export default function IntegrationScannerConfig({ scanner, onSaved }: { scanner
   const [name, setName] = useState(scanner?.name || '');
   const [source, setSource] = useState(scanner?.source || 'VISUAL');
   const [serviceUserId, setServiceUserId] = useState(scanner?.serviceUserId || 0);
+  const [githubInstance, setGithubInstance] = useState(scanner?.githubInstance || '');
   const [hours, setHours] = useState(scanner?.staleAfterHours || 24);
   const [enabled, setEnabled] = useState(scanner?.enabled ?? true);
   const [users, setUsers] = useState<{ id: number; username: string; email: string }[]>([]);
@@ -29,7 +30,7 @@ export default function IntegrationScannerConfig({ scanner, onSaved }: { scanner
     event.preventDefault();
     setBusy(true); setError(''); setMessage('');
     try {
-      await saveScanner({ name: name.trim(), source, serviceUserId, staleAfterHours: hours, enabled }, scanner?.id);
+      await saveScanner({ name: name.trim(), source, serviceUserId, staleAfterHours: hours, enabled, githubInstance: source === 'DEPENDABOT_COLLECTOR' ? githubInstance.trim() : null }, scanner?.id);
       setMessage('Scanner saved.');
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save scanner.'); }
@@ -63,14 +64,16 @@ export default function IntegrationScannerConfig({ scanner, onSaved }: { scanner
     {message && <div className="alert alert-success" role="status">{message}</div>}
     <form onSubmit={submit} className="row g-3">
       <div className="col-md-4"><label className="form-label">Name<input className="form-control" required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label></div>
-      <div className="col-md-3"><label className="form-label">Source<select className="form-select" value={source} disabled={!!scanner} onChange={e => setSource(e.target.value)}><option value="VISUAL">Visual scanner</option><option value="WEB_SECURITY">Web security scanner</option><option value="GITHUB_AI">GitHub AI</option><option value="SOURCE_CODE">Source code review</option></select></label></div>
+      <div className="col-md-3"><label className="form-label">Source<select className="form-select" value={source} disabled={!!scanner} onChange={e => setSource(e.target.value)}><option value="VISUAL">Visual scanner</option><option value="WEB_SECURITY">Web security scanner</option><option value="GITHUB_AI">GitHub AI</option><option value="SOURCE_CODE">Source code review</option><option value="DEPENDABOT_COLLECTOR">Dependabot collector</option></select></label></div>
       <div className="col-md-5"><label className="form-label">Service user<select className="form-select" required value={serviceUserId || ''} onChange={e => setServiceUserId(Number(e.target.value))}><option value="">Select a user</option>{users.map(user => <option key={user.id} value={user.id}>{user.username} ({user.email})</option>)}</select></label></div>
+      {source === 'DEPENDABOT_COLLECTOR' && <div className="col-md-4"><label className="form-label">GitHub instance (web host)<input className="form-control" required maxLength={255} placeholder="github.com or ghe.corp.example.com" value={githubInstance} disabled={!!scanner} onChange={e => setGithubInstance(e.target.value)} /></label></div>}
       <div className="col-md-4"><label className="form-label">Expected scan interval (hours)<input className="form-control" type="number" min={1} max={8760} required value={hours} onChange={e => setHours(Number(e.target.value))} /></label></div>
       <div className="col-md-4 align-self-center"><label className="form-check"><input className="form-check-input" type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /><span className="form-check-label">Accept scan submissions</span></label></div>
       <div className="col-md-4 align-self-center"><button className="btn btn-primary" disabled={busy}>Save scanner</button></div>
     </form>
     {source === 'SOURCE_CODE' && <SourcePrivacyHelp />}
-    {scanner && <div className="border-top mt-3 pt-3">
+    {source === 'DEPENDABOT_COLLECTOR' && <p className="small text-muted mt-3 mb-0">A collector reports repositories itself (secman-dependabot collect --submit) and has no registered targets. Scanner ID: {scanner ? <code>{scanner.id}</code> : 'shown after saving'}.</p>}
+    {scanner && source !== 'DEPENDABOT_COLLECTOR' && <div className="border-top mt-3 pt-3">
       <form onSubmit={preview}>
         <label className="form-label">Target type<select className="form-select" value={targetKind} disabled={busy} onChange={e => { setTargetKind(e.target.value as typeof targetKind); setTarget(null); }}>
           {scanner.source !== 'GITHUB_AI' && <option value="assetId">Asset inventory ID</option>}

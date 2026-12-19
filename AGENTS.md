@@ -35,7 +35,7 @@ Keep this section in `AGENTS.md` and `CLAUDE.md` synchronized. When a newer stab
 - CLI: build once `./gradlew :cli:shadowJar`, then `./scripts/secman <cmd>`.
 
 ## Skills
-Twenty-two project skills live in **`.agents/skills/`** — the Codex rendering of the
+Twenty-five project skills live in **`.agents/skills/`** — the Codex rendering of the
 same skill set Claude Code loads from `.claude/skills/` (`CLAUDE.md` §Tooling
 Conventions). They are plain Markdown: there is no slash command here, so read
 the matching `.agents/skills/<name>/SKILL.md` **in full** and follow it.
@@ -72,6 +72,7 @@ the trees (`SKILL.md`, `_shared/`, `references/`), not just `SKILL.md`.
 | `crowdstrike-vuln-match` | Compare stored rows against a fresh Falcon query | no |
 | `aws-account-risk-assessment` | New AWS account starts a correctly scoped assessment | disposable test DB only |
 | `aws-account-owner-email` | Verify owner notification reaches a loopback SMTP sink | disposable test DB; real delivery separate opt-in |
+| `github-dependabot-e2e` | GitHub Dependabot import, owner discovery, notifications, MCP tools, webhooks and collector against a fake GitHub and the loopback SMTP sink | disposable test DB only |
 | `account-onboarding` | Welcome mail, direct and guided assessments, the owner's tokenized questionnaire | disposable test DB only |
 | `mcp-risk-assessment-lifecycle` | Full MCP setup, respondent answer/submit, and assessor evaluation with a manually supplied email | disposable test DB only |
 | `cleanup-mcp-risk-assessment-lifecycle` | Audit interrupted lifecycle fixtures | removes only verified runner-owned databases |

@@ -8,11 +8,9 @@ import java.time.Instant
  * A currently-open GitHub Dependabot alert for an imported repository.
  *
  * Written by [com.secman.service.GithubRepoImportService.persistRepo]: on
- * each import, a repository's rows are deleted and reinserted from the
- * freshly fetched `state=open` alert list (current-state only, no history —
- * mirrors the CrowdStrike vulnerability import's delete-by-asset +
- * reinsert pattern). A patched or dismissed alert simply disappears on the
- * next import.
+ * each successful read of a repository its rows are upserted by alert number
+ * ([firstSeenAt] is kept) and alerts that are no longer open are deleted
+ * (current-state only, no history). A non-OK read touches nothing.
  */
 @Entity
 @Table(
@@ -79,5 +77,9 @@ data class GithubRepoDependabotAlert(
 
     /** GitHub alert last-update time. */
     @Column(name = "alert_updated_at")
-    var alertUpdatedAt: Instant? = null
+    var alertUpdatedAt: Instant? = null,
+
+    /** When secman first saw the alert open; unlike [alertCreatedAt] it survives re-imports. */
+    @Column(name = "first_seen_at")
+    var firstSeenAt: Instant? = null
 )

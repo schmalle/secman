@@ -132,6 +132,8 @@ The foreign key to the user is set to `NULL`; the record stays.
 | MCP audit log | `delegated_user_email`, `client_ip`, `user_agent` |
 | Notification logs | `owner_email` |
 | Workgroups | `owner_email`, if the deleted user was the named owner (reported, not changed) |
+| GitHub repository contacts (`github_repo_contact`) | candidate owner e-mail and GitHub login with the evidence; a **decision** (`decided_by` = username) on confirm/reject (see §6) |
+| GitHub identity links (`github_identity_link`) | GitHub login, GitHub account id and e-mail; `user_id` is a foreign key set to `NULL` on deletion, the e-mail and login stay until an admin removes the link |
 | User cleanup run items | user id, username and e-mail of each deleted user — deliberately kept **indefinitely** as the only record of who was removed |
 
 **Assessment note for data privacy:** after deletion, the username/e-mail of the
@@ -196,6 +198,8 @@ decide them.
 | Inactive MCP sessions | cleanup routine | **no** — same manual maintenance endpoint |
 | Exception requests, exceptions, exception audit log, requirement comments, notification logs | no limit | no |
 | User cleanup run records | indefinitely (by decision) | no |
+| GitHub owner candidates (`github_repo_contact`): e-mail, GitHub login, evidence text | **suggestions** not seen in a discovery for 180 days are deleted (`secman.github.owner-discovery.retention-days`); **confirmed and rejected** contacts (decision, `decided_by`) and a repository's recipients are kept until the repository is deleted (cascade) or an admin changes them | yes, at the end of each discovery run |
+| GitHub identity links (`github_identity_link`): GitHub login, account id, e-mail, source | kept until an admin removes the link; OAuth links are refreshed on each GitHub sign-in, signed-commit and SCIM links on each discovery. Only verified sources are stored — never an unverified commit or profile e-mail — and, when `secman.github.owner-discovery.trusted-email-domains` is set, only addresses in those domains | no |
 
 ---
 

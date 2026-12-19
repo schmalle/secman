@@ -1661,10 +1661,11 @@ else
     # not possible with the standard testbed — assert the no-config path instead
     # (below) and rely on the integration tests for the role matrix.
     admin_jwt=$(get_jwt "$ADMIN_USERNAME" "$ADMIN_PASSWORD")
-    active_code=$(curl -s -o /dev/null -w "%{http_code}" \
-        -H "Authorization: Bearer ${admin_jwt}" "${BASE_URL}/api/github-config/active")
-    if [[ "$active_code" == "404" ]]; then
-        # 8d.5 No active GitHub App config → import must fail with NO_GITHUB_CONFIG.
+    # Several connections may be enabled at once; the negative only applies when none is.
+    configs_json=$(curl -s -H "Authorization: Bearer ${admin_jwt}" "${BASE_URL}/api/github-config")
+    enabled_count=$(echo "$configs_json" | jq '[.[]? | select(.isActive == true)] | length' 2>/dev/null || echo "unknown")
+    if [[ "$enabled_count" == "0" ]]; then
+        # 8d.5 No enabled GitHub App connection → import must fail with NO_GITHUB_CONFIG.
         err=$(mcp_call "import_github_repos" '{}' "$ADMIN_USER_EMAIL" --allow-error)
         err_code=$(echo "$err" | jq -r '.code // empty')
         err_msg=$(echo "$err" | jq -r '.message // empty')
@@ -1672,7 +1673,7 @@ else
         echo "$err_msg" | grep -qi "github app" || warn "import_github_repos error message unexpected: $err_msg"
         ok "import_github_repos without active GitHub App config is rejected (code=$err_code)"
     else
-        record_skip "Phase 8d.5 (import_github_repos no-config negative)" "an active GitHub App config exists (HTTP $active_code)"
+        record_skip "Phase 8d.5 (import_github_repos no-config negative)" "enabled GitHub App connections: $enabled_count"
     fi
 fi
 

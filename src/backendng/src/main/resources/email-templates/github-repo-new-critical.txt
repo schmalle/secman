@@ -1,0 +1,10 @@
+New critical Dependabot alerts for ${repository}
+Instance: ${instance}
+
+${count} critical alert(s) appeared since the last notice:
+${alert_rows}
+
+Open the repository's Dependabot page: ${repository_url}
+
+You receive this message because you are named as an owner of this repository (${owner_reason}).
+If this is wrong, tell ${oversight_contact}.

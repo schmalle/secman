@@ -4,8 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import io.micronaut.serde.annotation.Serdeable
 import java.time.Instant
 
-@Serdeable data class IntegrationScannerRequest(val name: String, val source: String, val serviceUserId: Long, val staleAfterHours: Int = 24, val enabled: Boolean = true)
-@Serdeable data class IntegrationScannerDto(val id: Long, val name: String, val source: String, val serviceUserId: Long, val staleAfterHours: Int, val enabled: Boolean)
+@Serdeable data class IntegrationScannerRequest(val name: String, val source: String, val serviceUserId: Long, val staleAfterHours: Int = 24, val enabled: Boolean = true, val githubInstance: String? = null)
+@Serdeable data class IntegrationScannerDto(val id: Long, val name: String, val source: String, val serviceUserId: Long, val staleAfterHours: Int, val enabled: Boolean, val githubInstance: String? = null)
 @Serdeable data class IntegrationSubjectRequest(val assetId: Long? = null, val githubRepositoryId: Long? = null)
 @Serdeable data class IntegrationRunRequest(
     val scannerId: Long, val subjectId: Long, val runKey: String, val status: String,

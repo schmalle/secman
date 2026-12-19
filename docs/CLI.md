@@ -245,26 +245,71 @@ Backend import semantics:
 
 ### `import-github-repos` — GitHub repository import via GitHub App
 
-Triggers the backend to import every repository accessible to the **GitHub App** configured under **Admin → GitHub App** (`POST /api/github/import`). For each repository, the backend fetches the open Dependabot alerts, stores the high/critical counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. Repos surface in the UI under **Vulnerability Management → GitHub**.
+Triggers the backend to import every repository accessible to **every enabled GitHub App connection** configured under **Admin → GitHub App** (`POST /api/github/import/jobs`, then polls the run) — github.com and enterprise tenants side by side, all installations of each App. For each repository, the backend reads the open Dependabot alerts, stores the critical/high/medium/low counts on the repository record (with `lastImportAt` / `lastHighCriticalFindingAt`) and writes one finding snapshot per run — the history behind `alert-github-repo-owners`. The summary also shows the medium and low totals and how many repos a complete listing no longer contained; `--verbose` adds one line per connection. Repos surface in the UI under **Vulnerability Management → GitHub**.
 
 GitHub credentials live in the backend (encrypted GitHub App key, configured under Admin → GitHub App); this command needs only secman credentials. Re-runs upsert by the stable numeric GitHub repository id (rename-safe). Run it regularly (e.g. daily via cron) to build the 30-day comparison history. Each import also replaces every repo's per-alert detail (package, CVE/GHSA, vulnerable range, patched version) — see `docs/GITHUB_REPOS.md`.
 
 ```bash
 ./scripts/secman import-github-repos
 ./scripts/secman import-github-repos --verbose
+./scripts/secman import-github-repos --no-wait
+./scripts/secman import-github-repos --timeout 2h
+```
+
+The import runs as a background **job** under a lease that the scheduled import and every other trigger share, so only one import runs at a time (a second trigger prints the running run id and exits 1). The command polls the run every 5 seconds, so no proxy idle timeout applies. `--wait` is the **default**, which keeps the old synchronous behaviour for scripts and cron (the result is printed and the exit code tells the outcome); `--no-wait` only starts the run and prints its id. Against an older backend without the jobs endpoint the command falls back to the synchronous `POST /api/github/import`.
+
+| Option | Default | Notes |
+|---|---|---|
+| `--wait` / `--no-wait` | wait | wait for the run and report it, or only start it |
+| `--timeout` | `30m` | longest wait (`90s`, `30m`, `2h`); the import keeps running in the backend after a timeout |
+| `--verbose` | false | list every per-repo error and repos with alerts disabled |
+| `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
+| `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN (the REST endpoint also accepts VULN) |
+
+Exit codes: `0` run `SUCCESS`, `1` run `PARTIAL` (per-repo errors or the API rate-limit reserve was reached) or `FAILURE`, wait timeout, another import already running, or no enabled GitHub App connection; `2` invalid option value. Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+
+### `github-import-runs` — GitHub import history
+
+Shows the import runs recorded by every trigger (scheduler, UI, CLI, MCP): `GET /api/github/import/runs` (ADMIN/VULN/SECCHAMPION, read-only). Without `--id` it lists the newest runs; with `--id` it prints one run in full (counts, rate-limit flag, errors).
+
+```bash
+./scripts/secman github-import-runs
+./scripts/secman github-import-runs --id 42 --verbose
+./scripts/secman github-import-runs --format json
 ```
 
 | Option | Default | Notes |
 |---|---|---|
-| `--verbose` | false | list per-repo errors and repos with alerts disabled |
-| `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
-| `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN (the REST endpoint also accepts VULN) |
+| `--id <run>` | — | one run in full; exit 1 unless it ended `SUCCESS` |
+| `--limit <1-100>` | `20` | runs to list |
+| `--format table\|json` | `table` | |
+| `--backend-url`, `--username` / `--password`, `--verbose` | as `import-github-repos` | `--verbose` prints every error of a run |
 
-Exit codes: `0` clean import, `1` failed or completed with per-repo errors (fails when no active GitHub App configuration exists). Repos with Dependabot alerts disabled/inaccessible are recorded with 0/0 counts and listed in the summary — they do not fail the run. See `docs/GITHUB_REPOS.md`.
+Exit codes: `0` success, `1` request failed or run not found, `2` invalid option value.
+
+### `list-github-repos` — inventory with alert counts
+
+Lists the imported repositories (`GET /api/github/repositories`, read-only, ADMIN/VULN/SECCHAMPION): instance, repository, open **critical / high / medium / low** alerts, alerts status (`OK`, `DISABLED`, `FORBIDDEN`, `ERROR`, `UNKNOWN`) and owner email. Repos that a complete GitHub listing no longer contains are not shown.
+
+```bash
+./scripts/secman list-github-repos
+./scripts/secman list-github-repos --instance ghe.corp.example --min-severity high
+./scripts/secman list-github-repos --unowned --format json
+```
+
+| Option | Default | Notes |
+|---|---|---|
+| `--instance <host>` | all | one GitHub instance web host, e.g. `github.com` or `ghe.corp.example` |
+| `--unowned` | false | only repos without a notification email |
+| `--min-severity <level>` | all | `critical`, `high`, `medium` or `low`: repos with an open alert of at least that severity |
+| `--format <table\|json>` | `table` | `json` prints the repository rows as one array |
+| `--backend-url`, `--username` / `--password`, `--verbose` | as `import-github-repos` | |
+
+Exit codes: `0` success, `1` authentication or request failed, `2` invalid option value. Filters are sent as query parameters and validated again by the backend.
 
 ### `alert-github-repo-owners` — 30-day non-decrease alerting
 
-Alerts GitHub repo owners whose open **high+critical** Dependabot alert count has **not decreased** over the last `--days` days (`POST /api/cli/github-repo-alerts/send`). The baseline is the newest import snapshot at least that old; a repo alerts when its current count is `> 0` and `>=` the baseline. One consolidated email per owner (`ownerEmail` on the repository — editable in the UI).
+Alerts GitHub repo owners whose open **high+critical** Dependabot alert count has **not decreased** over the last `--days` days (`POST /api/cli/github-repo-alerts/send`). The baseline is the newest import snapshot at least that old; a repo alerts when its current count is `> 0` and `>=` the baseline. One consolidated email per recipient (the repository's effective recipients: manual `ownerEmail`, confirmed contacts, owner custom property or inferred contacts; see `github-owner-discovery`).
 
 ```bash
 ./scripts/secman alert-github-repo-owners --dry-run
@@ -280,15 +325,88 @@ Alerts GitHub repo owners whose open **high+critical** Dependabot alert count ha
 | `--dry-run` | false | compute + print recipients, send nothing |
 | `--force` | false | alert every eligible owner with open high/critical alerts, bypassing the non-decrease comparison (also alerts repos with no baseline snapshot yet, skipping the "skipped" bucket for them) |
 | `--only-email` | (all owners) | restrict the run to repos owned by this email address (case-insensitive) |
+| `--allowed-domains` | (no restriction) | comma-separated exact recipient domains (subdomains are not implied); an empty value allows nothing; also limited by `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` |
 | `--verbose` | false | per-recipient status |
 | `--backend-url` | `SECMAN_HOST`, `SECMAN_BACKEND_URL`, then `http://localhost:8080` | backend API URL |
 | `--username` / `--password` | `SECMAN_ADMIN_NAME` / `SECMAN_ADMIN_PASS` | ADMIN role required |
 
-The summary reports three special buckets: **excepted** repos (active `github_repo_alert_exception` — managed in the GitHub view), **unmapped** repos (non-decreasing but no `ownerEmail`), and **skipped** repos (no snapshot ≥ `--days` old yet — run the import regularly; suppressed by `--force`). Exit codes: `0` success/dry-run, `1` failure or partial failure, `2` usage error. Pure DB operation — no GitHub access needed. See `docs/GITHUB_REPOS.md`.
+The summary reports three special buckets: **excepted** repos (active `github_repo_alert_exception` — managed in the GitHub view), **unmapped** repos (non-decreasing but no effective recipient), and **skipped** repos (no snapshot ≥ `--days` old yet — run the import regularly; suppressed by `--force`). Exit codes: `0` success/dry-run, `1` failure or partial failure, `2` usage error. Pure DB operation — no GitHub access needed. See `docs/GITHUB_REPOS.md`.
+
+### `notify-github-repo-owners` — manual owner notifications
+
+Mails the owners of GitHub repositories under a policy and the oversight message to every enabled ADMIN and SECCHAMPION user (`POST /api/github/notifications/{preview,send}`). **There is no schedule**: nothing is mailed unless this command, the MCP tool `send_github_repo_notifications` or the UI button runs. Preview needs ADMIN, VULN or SECCHAMPION; sending needs ADMIN or SECCHAMPION.
+
+```bash
+./scripts/secman notify-github-repo-owners --policy digest --dry-run --allowed-domains corp.example
+./scripts/secman notify-github-repo-owners --policy digest --allowed-domains corp.example
+./scripts/secman notify-github-repo-owners --policy new-critical --allowed-domains corp.example,other.example
+./scripts/secman notify-github-repo-owners --policy non-decrease --repo acme/payments --force
+./scripts/secman notify-github-repo-owners --policy digest --retry-failed
+```
+
+| Option | Default | Notes |
+|---|---|---|
+| `--policy` | required | `digest` (open alerts), `non-decrease` (30-day rule), `new-critical` (critical alerts first seen since the last successful send) |
+| `--dry-run` | false | preview the owner and oversight mails; nothing is written or sent |
+| `--allowed-domains a,b` | no restriction | exact recipient domains; an empty value allows nothing; intersected with `SECMAN_GITHUB_NOTIFY_ALLOWED_DOMAINS` |
+| `--min-severity` | `high` | digest only: `critical`, `high` or `medium` (`low` is never notified) |
+| `--retry-failed` | false | resend the failed mails of the current period (at most 5 attempts); plans nothing new; not with `--dry-run` |
+| `--repo owner/name` (`--instance`) | all | only this repository |
+| `--force` | false | `non-decrease` only: ignore the trend and the missing history |
+| `--format table\|json` | table | `json` prints the response |
+| `--verbose` | false | every mail, full lists, stack traces |
+
+Exit codes: `0` sent or dry run without failures, `1` failure, partial failure, or an oversight mail that nobody can receive (no enabled ADMIN/SECCHAMPION address passes the domain filter), `2` usage error. An identical second send in the same period (ISO week; per send for `new-critical`) mails nobody and reports `already sent`.
+
+### `github-exceptions` — alert exceptions
+
+`github-exceptions add --repo owner/name --reason TEXT [--until 2027-06-30T00:00:00Z] [--instance HOST]`, `list`, `remove --id N` (`/api/github/repo-alert-exceptions`; add and remove need ADMIN or VULN, list also SECCHAMPION). A repository with an active exception receives no digest, non-decrease or new-critical mail.
+
+### `github-owner-discovery` — resolve who owns GitHub repositories
+
+Starts the owner discovery (`POST /api/github/owner-discovery/jobs`, ADMIN/VULN): for repositories that are new, were pushed since their last resolution or are older than the refresh window it reads the owner custom property, CODEOWNERS, repository admins, verified recent committers and owner mappings, stores the candidate owners and the effective recipients, and prints the totals and the first outcomes. Manual, confirmed and rejected contacts are never changed. Not run on a schedule by the CLI: with `SECMAN_GITHUB_OWNER_DISCOVERY_ENABLED=true` the backend runs it after each import.
+
+```bash
+./scripts/secman github-owner-discovery --dry-run
+./scripts/secman github-owner-discovery --repo acme/payments --verbose
+./scripts/secman github-owner-discovery --limit 1000
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--dry-run` | false | resolve and report, write nothing |
+| `--repo <owner/name>` | all due | only this repository (`--instance` when the name exists on several instances) |
+| `--limit <1-1000>` | 200 | repositories per call; run again for the rest |
+| `--verbose`, `-v` | false | one line per repository instead of the first 25 |
+| `--backend-url`, `--username` / `--password` | as `import-github-repos` | ADMIN or VULN |
+
+Exit codes: `0` success or dry run, `1` failure, partial run (rate limit, unreadable repositories) or another discovery already running, `2` invalid option value.
+
+### `github-repo-contacts` — review the candidate owners of a repository
+
+Lists the candidates of `--repo owner/name` with status, confidence, source and (with `--verbose`) the evidence (`GET /api/github/repositories/{id}/contacts`); `confirm --contact ID` makes a candidate authoritative, `reject --contact ID` keeps it as a rejection that rediscovery never reverses (ADMIN/VULN/SECCHAMPION, audited).
+
+```bash
+./scripts/secman github-repo-contacts --repo acme/payments
+./scripts/secman github-repo-contacts --repo acme/payments confirm --contact 17
+./scripts/secman github-repo-contacts --repo acme/payments reject --contact 18
+```
+
+Exit codes: `0` success, `1` failure or contact not found.
+
+### `manage-github-identities` — GitHub login to e-mail links
+
+Manages `/api/github/identity-links` (ADMIN): `add --login jdoe --email jane.doe@corp.example [--instance github.com]`, `list [--search text]`, `remove --id N` and `import --file links.csv` (columns `instance,login,email` in any order; comma, semicolon or tab; at most 5000 rows, sent in chunks of 1000). An address outside `secman.github.owner-discovery.trusted-email-domains` is rejected. Other sources (GitHub sign-in, SCIM, signed commits) fill the same table automatically.
+
+```bash
+./scripts/secman manage-github-identities add --login jdoe --email jane.doe@corp.example
+./scripts/secman manage-github-identities import --file links.csv
+./scripts/secman manage-github-identities list --search corp.example
+```
 
 ### `manage-github-owner-mappings` — GitHub owner → default email mappings
 
-Maps a GitHub owner (org/user login) to a default notification email, so every repository under that owner picks up an `ownerEmail` without editing each repo individually. Creating or updating a mapping immediately backfills existing repos under that owner whose `ownerEmail` is currently blank; a manually-set or previously auto-filled value is never overwritten. See `docs/GITHUB_REPOS.md`.
+Maps a GitHub owner (org/user login) to a default notification email, as the organisation-wide candidate for every repository under that owner (the ORG_MAPPING source of the owner resolution). A mapping does **not** write `ownerEmail` any more and changes the recipients only at the next `github-owner-discovery`. See `docs/GITHUB_REPOS.md`.
 
 ```bash
 ./scripts/secman manage-github-owner-mappings add --owner acme-corp --email security@acme-corp.example.com

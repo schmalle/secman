@@ -16,5 +16,7 @@ class IntegrationScanner(
     @Column(nullable = false) var enabled: Boolean = true,
     @Column(name = "last_stale_notified_at") var lastStaleNotifiedAt: Instant? = null,
     /** Set only for internal scanners provisioned by the direct-run endpoint; null for registered scanners. */
-    @Column(name = "system_key", length = 64) var systemKey: String? = null
+    @Column(name = "system_key", length = 64) var systemKey: String? = null,
+    /** Web host of the one GitHub instance a DEPENDABOT_COLLECTOR scanner may report for; null for every other kind. */
+    @Column(name = "github_instance", length = 255) var githubInstance: String? = null
 )

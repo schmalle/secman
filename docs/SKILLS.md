@@ -1,6 +1,6 @@
 # Which secman skill to use when
 
-Twenty-two skills live in `.claude/skills/` (Claude Code) and again in
+Twenty-five skills live in `.claude/skills/` (Claude Code) and again in
 `.agents/skills/` (Codex). The two trees are one skill set: an edit to either
 side must be ported to the other in the same commit — see `CLAUDE.md`
 §"Tooling Conventions" and verify with `./scripts/check-skill-sync.sh`.
@@ -38,6 +38,7 @@ writes.
 | Compare SecMan against Falcon without changing anything | `/crowdstrike-vuln-match` | No |
 | Check a new AWS account starts a correctly scoped assessment | `/aws-account-risk-assessment` | Disposable test DB only |
 | Check AWS owner notification reaches the test SMTP sink | `/aws-account-owner-email` | Disposable testbed, loopback mail sink; real inbox delivery requires a separate opt-in check |
+| Test the GitHub Dependabot owner notification, its MCP tools, webhooks and collector against a fake GitHub | `/github-dependabot-e2e` | Disposable test DB only; fake GitHub, loopback mail sink |
 | Import AWS display names and link matching workgroups | `/aws-account-workgroup-import` | Disposable test DB only |
 | Test welcome mail + the guided questionnaire that scopes an assessment | `/account-onboarding` | Disposable test DB only |
 | Test the full MCP assessment lifecycle with a manually supplied respondent email | `/mcp-risk-assessment-lifecycle` | Disposable test DB only |
@@ -325,6 +326,20 @@ recipient address** (usually a real account; the mail is sent with or without
 one), and **activate a release when one is already ACTIVE** (that would archive
 yours, terminally). Cleanup is scoped to `e2e-awsmail-` and the `884…`/`885…`
 accounts it generates.
+
+### `/github-dependabot-e2e` — Dependabot owner notification against a fake GitHub
+Runs four drivers through the isolated runner: the full flow
+(`test-e2e-github-dependabot.sh`: connection, import job, owner discovery, preview, send into the
+loopback SMTP sink, `--allowed-domains` rejection, `alreadySent`, rate-limit and forbidden scenarios),
+every GitHub MCP tool as an allowed and a forbidden user (`test-e2e-mcp-github-dependabot.sh`), the
+webhook receiver (`test-e2e-github-webhooks.sh`) and the edge-collector endpoint
+(`test-e2e-github-collector.sh`).
+
+GitHub is `scripts/test/github-api-stub.py`, never the real thing; mail only reaches the runner's
+sink. The first two drivers need a one-time `--prepare` (certificate, trust store copy) and a runner
+command that carries `SECMAN_GITHUB_ALLOWED_API_HOSTS`, `SECMAN_GITHUB_PRIVATE_API_HOSTS` and
+`JAVA_TOOL_OPTIONS`; the stub listens on port 443, which must be bindable by the user. The skill never
+relaxes the host or SSRF policy to reach the stub. It does not replace `/e2ejs` or `/e2evulnexception`.
 
 ### `/account-onboarding` — welcome mail, direct and guided assessments
 Covers the three modes an import can run for the owner of a brand-new AWS account:

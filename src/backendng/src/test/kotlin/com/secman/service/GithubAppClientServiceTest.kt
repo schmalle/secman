@@ -3,10 +3,12 @@ package com.secman.service
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 
+/** Parsing, pagination, response classification, rate limits, link pinning and name checks of the GitHub client. */
 class GithubAppClientServiceTest {
 
     private val mapper = ObjectMapper()
@@ -185,6 +187,156 @@ class GithubAppClientServiceTest {
             assertThat(email).isNull()
         } finally {
             server.stop(0)
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Response classification, rate limits, link pinning, names (Phase 0)
+    // ------------------------------------------------------------------
+
+    private class StubReply(val status: Int, val body: String = "[]", val headers: Map<String, String> = emptyMap())
+
+    /** Serves [replies] in order for the alerts endpoint of owner/repo; counts requests. */
+    private fun <T> withAlertsServer(replies: List<StubReply>, block: (GithubAppClientService, AtomicInteger, Int) -> T): T {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val hits = AtomicInteger(0)
+        server.createContext("/repos/owner/repo/dependabot/alerts") { exchange ->
+            val reply = replies[minOf(hits.getAndIncrement(), replies.size - 1)]
+            reply.headers.forEach { (k, v) -> exchange.responseHeaders.add(k, v) }
+            val bytes = reply.body.toByteArray()
+            exchange.sendResponseHeaders(reply.status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val testClient = object : GithubAppClientService(mapper) {
+                override val apiBaseUrl: String = "http://127.0.0.1:${server.address.port}"
+                val pauses = mutableListOf<Long>()
+                override fun pause(millis: Long) { pauses.add(millis) }
+            }
+            return block(testClient, hits, server.address.port)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private val oneHigh = """[{"number":1,"security_advisory":{"severity":"high"},"security_vulnerability":{},"dependency":{"package":{"name":"a","ecosystem":"npm"}}}]"""
+
+    @Test
+    fun `primary rate limit 403 stops with a rate limited exception and is not retried`() {
+        val reply = StubReply(403, """{"message":"API rate limit exceeded"}""", mapOf("x-ratelimit-remaining" to "0"))
+        withAlertsServer(listOf(reply)) { githubClient, hits, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubRateLimitedException::class.java)
+            assertThat(hits.get()).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `retry-after within 30 seconds is honoured once and then succeeds`() {
+        val limited = StubReply(403, """{"message":"secondary rate limit"}""", mapOf("retry-after" to "2"))
+        withAlertsServer(listOf(limited, StubReply(200, oneHigh))) { githubClient, hits, _ ->
+            val counts = githubClient.countOpenDependabotAlerts("t", "owner", "repo")
+            assertThat(counts.outcome).isEqualTo(GithubResponseClass.OK)
+            assertThat(counts.high).isEqualTo(1)
+            assertThat(hits.get()).isEqualTo(2)
+        }
+    }
+
+    @Test
+    fun `retry-after beyond 30 seconds or a second limit stops the run without sleeping long`() {
+        val tooLong = StubReply(429, "{}", mapOf("retry-after" to "120"))
+        withAlertsServer(listOf(tooLong)) { githubClient, hits, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubRateLimitedException::class.java)
+            assertThat(hits.get()).isEqualTo(1)
+        }
+        val short = StubReply(429, "{}", mapOf("retry-after" to "1"))
+        withAlertsServer(listOf(short)) { githubClient, hits, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubRateLimitedException::class.java)
+            assertThat(hits.get()).isEqualTo(2)
+        }
+    }
+
+    @Test
+    fun `404 and the disabled 403 message are DISABLED, other 403 is FORBIDDEN`() {
+        withAlertsServer(listOf(StubReply(404, """{"message":"Not Found"}"""))) { githubClient, _, _ ->
+            val counts = githubClient.countOpenDependabotAlerts("t", "owner", "repo")
+            assertThat(counts.effectiveOutcome).isEqualTo(GithubResponseClass.DISABLED)
+            assertThat(counts.disabled).isTrue()
+        }
+        val disabled = StubReply(403, """{"message":"Dependabot alerts are disabled for this repository."}""")
+        withAlertsServer(listOf(disabled)) { githubClient, _, _ ->
+            assertThat(githubClient.countOpenDependabotAlerts("t", "owner", "repo").effectiveOutcome)
+                .isEqualTo(GithubResponseClass.DISABLED)
+        }
+        withAlertsServer(listOf(StubReply(403, """{"message":"Resource not accessible by integration"}"""))) { githubClient, _, _ ->
+            val counts = githubClient.countOpenDependabotAlerts("t", "owner", "repo")
+            assertThat(counts.effectiveOutcome).isEqualTo(GithubResponseClass.FORBIDDEN)
+            assertThat(counts.alerts).isEmpty()
+        }
+    }
+
+    @Test
+    fun `server error is retried once and then reported as an error`() {
+        withAlertsServer(listOf(StubReply(502), StubReply(200, oneHigh))) { githubClient, hits, _ ->
+            assertThat(githubClient.countOpenDependabotAlerts("t", "owner", "repo").high).isEqualTo(1)
+            assertThat(hits.get()).isEqualTo(2)
+        }
+        withAlertsServer(listOf(StubReply(500, "boom"))) { githubClient, hits, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubApiException::class.java)
+            assertThat(hits.get()).isEqualTo(2)
+        }
+    }
+
+    @Test
+    fun `malformed or non-array body is an error`() {
+        withAlertsServer(listOf(StubReply(200, "not json"))) { githubClient, _, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubApiException::class.java)
+        }
+        withAlertsServer(listOf(StubReply(200, """{"message":"x"}"""))) { githubClient, _, _ ->
+            assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                .isInstanceOf(GithubAppClientService.GithubApiException::class.java)
+        }
+    }
+
+    @Test
+    fun `a Link next URL on a foreign host is refused and never requested`() {
+        val foreignHits = AtomicInteger(0)
+        val foreign = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        foreign.createContext("/") { exchange ->
+            foreignHits.incrementAndGet()
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        foreign.start()
+        try {
+            val link = "<http://127.0.0.1:${foreign.address.port}/repos/owner/repo/dependabot/alerts?after=X>; rel=\"next\""
+            withAlertsServer(listOf(StubReply(200, oneHigh, mapOf("Link" to link)))) { githubClient, hits, _ ->
+                assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", "owner", "repo") }
+                    .isInstanceOf(GithubAppClientService.GithubApiException::class.java)
+                    .hasMessageContaining("different host")
+                assertThat(hits.get()).isEqualTo(1)
+            }
+            assertThat(foreignHits.get()).isZero()
+        } finally {
+            foreign.stop(0)
+        }
+    }
+
+    @Test
+    fun `invalid owner or repository names are refused before any request`() {
+        withAlertsServer(listOf(StubReply(200))) { githubClient, hits, _ ->
+            listOf("a/b" to "repo", "own er" to "repo", "-lead" to "repo", "owner" to ".", "owner" to "..", "owner" to "a/../b", "owner" to "re po")
+                .forEach { (ownerName, repoName) ->
+                    assertThatThrownBy { githubClient.countOpenDependabotAlerts("t", ownerName, repoName) }
+                        .isInstanceOf(GithubAppClientService.GithubApiException::class.java)
+                }
+            assertThat(hits.get()).isZero()
+            assertThatThrownBy { githubClient.fetchPublicEmail("t", "../x") }.isInstanceOf(IllegalArgumentException::class.java)
         }
     }
 }

@@ -40,6 +40,17 @@ class IntegrationAccessService(private val assets: AssetFilterService, private v
             throw HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
         }
     }
+    /**
+     * The collector endpoint's writer check: the scanner kind is DEPENDABOT_COLLECTOR, then exactly the assigned-service-user
+     * rule of [requireWriter] (an enabled, non-system scanner whose service user is the caller; ADMIN alone is not enough).
+     */
+    fun requireCollectorWriter(scanner: IntegrationScanner, auth: Authentication) {
+        if (scanner.source != GithubCollectorStore.COLLECTOR_KIND) {
+            log.warn("Collector submission denied: actor={} scannerId={} outcome=denied reason=kind", logSafe(auth.name), scanner.id)
+            throw HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
+        }
+        requireWriter(scanner, auth)
+    }
     /** Direct runs: any ADMIN or VULN caller may write to an enabled system scanner; asset access is checked separately. */
     fun requireDirectWriter(scanner: IntegrationScanner, auth: Authentication) {
         if (scanner.systemKey == null || !scanner.enabled || ("ADMIN" !in auth.roles && "VULN" !in auth.roles)) {

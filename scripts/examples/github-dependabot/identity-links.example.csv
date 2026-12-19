@@ -1,0 +1,4 @@
+instance,login,email
+github.com,alice-fake,alice.fake@corp.example
+github.com,bob-fake,bob.fake@corp.example
+ghe.corp.example,carol-fake,carol.fake@corp.example

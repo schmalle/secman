@@ -16,3 +16,9 @@ test('source code scanners show the personal-data notification help', () => {
   assert.match(helpSource, /SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS/);
   assert.match(helpSource, /--privacy-contact/);
 });
+
+test('Dependabot collectors can be registered with a GitHub instance and have no target form', () => {
+  assert.match(configSource, /<option value="DEPENDABOT_COLLECTOR">Dependabot collector<\/option>/);
+  assert.match(configSource, /githubInstance: source === 'DEPENDABOT_COLLECTOR'/);
+  assert.match(configSource, /scanner && source !== 'DEPENDABOT_COLLECTOR'/);
+});

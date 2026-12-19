@@ -5,6 +5,7 @@ import com.secman.repository.OutdatedAssetMaterializedViewRepository
 import com.secman.repository.UserMappingRepository
 import com.secman.service.AdminSummaryService
 import com.secman.service.AwsAccountRecipientResolver
+import com.secman.service.GithubNotificationService
 import com.secman.service.GithubRepoAlertService
 import com.secman.service.NewAccountNotificationService
 import com.secman.service.NotificationAssetSeenWindow
@@ -720,7 +721,9 @@ class CliController(
         val dryRun: Boolean = false,
         val thresholdDays: Int = 30,
         val force: Boolean = false,
-        val onlyEmail: String? = null
+        val onlyEmail: String? = null,
+        /** Exact recipient domains; null = no restriction, empty = nothing allowed (design 5.5). */
+        val allowedDomains: List<String>? = null
     )
 
     /**
@@ -751,9 +754,13 @@ class CliController(
                 dryRun = request.dryRun,
                 thresholdDays = request.thresholdDays,
                 force = request.force,
-                onlyEmail = request.onlyEmail
+                onlyEmail = request.onlyEmail,
+                allowedDomains = GithubNotificationService.normalizeDomains(request.allowedDomains),
+                actor = authentication.name
             )
             HttpResponse.ok(result)
+        } catch (e: IllegalArgumentException) {
+            HttpResponse.badRequest(mapOf("error" to (e.message ?: "Invalid request")))
         } catch (e: Exception) {
             logger.error("Error sending GitHub repo alerts", e)
             HttpResponse.serverError(mapOf("error" to (e.message ?: "Alert run failed")))
