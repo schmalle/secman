@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.UserView
 import com.secman.config.MemoryOptimizationConfig
 import com.secman.util.ExcelSanitizer
 import com.secman.domain.ExportJob
@@ -214,9 +215,18 @@ open class ExportJobService(
     open fun scopeStillValid(job: ExportJob): Boolean {
         val user = job.actorUserId?.let { users.findById(it).orElse(null) } ?: return false
         if (!user.enabled || user.username != job.username || job.scopeDigest == null) return false
-        val current = Authentication.build(user.username, user.roles.map { it.name },
-            mapOf("userId" to user.id!!, "email" to user.email))
-        return job.scopeDigest == scopeDigest(current)
+        val live = user.roles.map { it.name }
+        // A SECCHAMPION's export may have been taken in user view; that scope is a subset of the live one.
+        // While in user view, only that narrower scope may be downloaded.
+        val views = when {
+            "SECCHAMPION" !in live -> listOf(live)
+            UserView.isActive() -> listOf(UserView.reduce(live))
+            else -> listOf(live, UserView.reduce(live))
+        }
+        return views.any { roles ->
+            val current = Authentication.build(user.username, roles, mapOf("userId" to user.id!!, "email" to user.email))
+            job.scopeDigest == scopeDigest(current)
+        }
     }
 
     /** Stop background work as soon as its captured authorization no longer holds. */

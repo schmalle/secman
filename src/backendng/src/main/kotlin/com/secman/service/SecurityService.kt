@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.effectiveRoles
 import com.secman.domain.User
 import com.secman.repository.RiskAssessmentRepository
 import com.secman.repository.RiskAssessmentRequirementFileRepository
@@ -78,7 +79,7 @@ open class SecurityService(
      * Check if user has access to a specific risk assessment
      */
     private fun authentication(user: User) = io.micronaut.security.authentication.Authentication.build(
-        user.username, user.roles.map { it.name }, mapOf("userId" to user.id!!, "email" to user.email))
+        user.username, user.effectiveRoles.map { it.name }, mapOf("userId" to user.id!!, "email" to user.email))
 
     /** Evidence access is limited to the visible assigned requirement. */
     fun userHasAccessToAssessmentRequirement(user: User, assessmentId: Long, requirementId: Long, write: Boolean = false): Boolean {

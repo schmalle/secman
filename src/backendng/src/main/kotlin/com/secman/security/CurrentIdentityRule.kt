@@ -24,8 +24,11 @@ class CurrentIdentityRule(private val users: UserRepository) : SecurityRule<Http
             val liveRoleRoute = request?.path?.startsWith("/api/ai-buddy/") == true
             val id = authentication.attributes["userId"]?.toString()?.toLongOrNull()
             val current = id?.let { identityOf(users.findIdentityRows(it)) }
+            // In user view, compare the roles the token was signed with, not the reduced ones.
+            val signedRoles = request?.getAttribute(UserView.REQUEST_ATTRIBUTE)?.orElse(null) as? Set<*>
+                ?: authentication.roles.toSet()
             if (current == null || !current.enabled || current.username != authentication.name ||
-                (!liveRoleRoute && current.roles != authentication.roles.toSet()) ||
+                (!liveRoleRoute && current.roles != signedRoles) ||
                 authentication.attributes["email"]?.toString()?.let { it != current.email } == true) {
                 SecurityRuleResult.REJECTED
             } else SecurityRuleResult.UNKNOWN

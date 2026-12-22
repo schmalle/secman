@@ -1,5 +1,6 @@
 package com.secman.service.aibuddy
 
+import com.secman.security.effectiveRoles
 import com.secman.config.AiBuddyConfig
 import com.secman.dto.*
 import com.secman.security.BetaFeatureAccess
@@ -46,10 +47,10 @@ open class AiBuddyJobService(
 
     fun capabilities(auth: Authentication): AiBuddyCapabilities {
         val user = beta.current(auth)
-        val eligible = user.roles.isBetaEligible()
+        val eligible = user.effectiveRoles.isBetaEligible()
         val selected = settings.current()
         val unavailable = selected.unavailableReason()
-        return AiBuddyCapabilities(eligible = eligible, roles = user.roles.map { it.name }, available = eligible && unavailable == null,
+        return AiBuddyCapabilities(eligible = eligible, roles = user.effectiveRoles.map { it.name }, available = eligible && unavailable == null,
             unavailableReason = unavailable, enabled = selected.config.enabled)
     }
 

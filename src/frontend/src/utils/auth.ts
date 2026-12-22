@@ -67,6 +67,16 @@ export function hasVulnAccess(): boolean {
 }
 
 /**
+ * Turn the SECCHAMPION "user view" on or off. The backend reads this session cookie and
+ * drops the elevated roles; it can only remove rights, so a script-set cookie is safe.
+ */
+export function setUserView(on: boolean): void {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    const value = on ? 'secman_view=user' : 'secman_view=; Max-Age=0';
+    document.cookie = `${value}; Path=/; SameSite=Lax${secure}`;
+}
+
+/**
  * Clear authentication data (logout).
  * Note: The HttpOnly cookie is cleared by the /api/auth/logout endpoint.
  * This function clears client-side data (user info and legacy token storage).
@@ -75,6 +85,7 @@ export function clearAuth(): void {
     if (typeof window === 'undefined') return;
     // Clear user data (stored in sessionStorage for XSS protection)
     sessionStorage.removeItem('user');
+    setUserView(false);
     // Clean up any legacy token storage from previous versions
     localStorage.removeItem('authToken');
     localStorage.removeItem('user'); // Clean up legacy localStorage usage

@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.effectiveRoles
 import com.secman.domain.Asset
 import com.secman.domain.User
 import com.secman.domain.Workgroup
@@ -35,7 +36,7 @@ open class AssetCreationService(
     /** Apply identical placement rules to individual creations and spreadsheet rows. */
     fun validatePlacement(asset: Asset, actor: User, groups: Collection<Workgroup>) {
         require(actor.enabled) { "Actor is disabled" }
-        val managesGrants = GrantAuthority.canManage(actor.roles.map { it.name })
+        val managesGrants = GrantAuthority.canManage(actor.effectiveRoles.map { it.name })
         require(managesGrants || groups.isNotEmpty()) { "Select an enabled workgroup you directly belong to" }
         require(managesGrants || (asset.adDomain == null && asset.cloudAccountId == null)) {
             "Account and domain associations require ADMIN or SECCHAMPION"

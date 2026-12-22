@@ -17,6 +17,10 @@ export interface User {
     hasProfilePicture?: boolean;
     /** Last-modified stamp, used as a cache-busting query parameter on the picture URL. */
     profilePictureUpdatedAt?: string | null;
+    /** True while a SECCHAMPION is in user view; `roles` is then already reduced. */
+    userView?: boolean;
+    /** True for a SECCHAMPION, who may switch views. */
+    canSwitchView?: boolean;
 }
 
 declare global {

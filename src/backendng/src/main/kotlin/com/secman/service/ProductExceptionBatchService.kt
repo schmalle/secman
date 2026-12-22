@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.effectiveRoles
 import com.secman.domain.*
 import com.secman.dto.ProductExceptionBatchDraft
 import com.secman.repository.UserRepository
@@ -42,7 +43,7 @@ open class ProductExceptionBatchService(
         return user.username
     }
 
-    private fun reviewer(user: User) = user.hasRole(User.Role.ADMIN) || user.hasRole(User.Role.SECCHAMPION)
+    private fun reviewer(user: User) = User.Role.ADMIN in user.effectiveRoles || User.Role.SECCHAMPION in user.effectiveRoles
     private fun denied() = HttpStatusException(HttpStatus.FORBIDDEN, "Batch or account unavailable")
     private fun conflict() = HttpStatusException(HttpStatus.CONFLICT, "Refresh the preview or check the current batch status")
     private fun draft(batch: ProductExceptionBatch) = checkNotNull(mapper.readValue(batch.manifest, ProductExceptionBatchDraft::class.java))
@@ -51,7 +52,7 @@ open class ProductExceptionBatchService(
         val status = if (b.status == "APPROVED" && !draft.expiresAt().isAfter(Instant.now())) "EXPIRED" else b.status
         val actions = buildList {
             if (status == "PENDING" && reviewer(user)) addAll(listOf("approve", "reject"))
-            if (status in setOf("PENDING", "APPROVED") && (user.hasRole(User.Role.ADMIN) ||
+            if (status in setOf("PENDING", "APPROVED") && (User.Role.ADMIN in user.effectiveRoles ||
                     (b.ownerId == user.id && (status == "PENDING" || b.autoApprove)))) add("cancel")
         }
         return BatchReceipt(b.id, status, draft, b.decidedBy, b.decidedAt, b.history.toList(), actions)
@@ -127,8 +128,8 @@ open class ProductExceptionBatchService(
                 } else b.status = "REJECTED"
             }
             "cancel" -> {
-                if (b.ownerId != user.id && !user.hasRole(User.Role.ADMIN)) throw denied()
-                if (b.status == "APPROVED" && !b.autoApprove && !user.hasRole(User.Role.ADMIN)) throw denied()
+                if (b.ownerId != user.id && User.Role.ADMIN !in user.effectiveRoles) throw denied()
+                if (b.status == "APPROVED" && !b.autoApprove && User.Role.ADMIN !in user.effectiveRoles) throw denied()
                 if (b.status !in setOf("PENDING", "APPROVED")) throw conflict()
                 em.createQuery("DELETE FROM VulnerabilityException e WHERE e.batchId = :id").setParameter("id", id).executeUpdate()
                 b.status = "CANCELLED"

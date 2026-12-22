@@ -239,6 +239,13 @@ const requiresRedirect = !user && !isPublicPage;
                     }
                     const user = await response.json();
                     console.log('User authenticated:', user.username, 'Roles:', user.roles);
+                    // The view may have been switched in another tab: stored roles are then
+                    // stale, so refresh them and reload once.
+                    if (!!JSON.parse(userStr).userView !== !!user.userView) {
+                        sessionStorage.setItem('user', JSON.stringify(user));
+                        window.location.reload();
+                        return;
+                    }
                     resolveAuth(user);
                 } catch (error) {
                     // Network errors during navigation are expected; don't

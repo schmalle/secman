@@ -24,11 +24,11 @@ open class BetaFeatureAccess(private val users: UserRepository) {
     }
 
     open fun requireEligible(authentication: Authentication): User = current(authentication).also {
-        if (!it.roles.isBetaEligible()) throw HttpStatusException(HttpStatus.FORBIDDEN, "BETA_REQUIRED")
+        if (!it.effectiveRoles.isBetaEligible()) throw HttpStatusException(HttpStatus.FORBIDDEN, "BETA_REQUIRED")
     }
 
     fun authentication(user: User): Authentication = Authentication.build(
-        user.username, user.roles.map { it.name },
+        user.username, user.effectiveRoles.map { it.name },
         mapOf("userId" to user.id.toString(), "email" to user.email)
     )
 }

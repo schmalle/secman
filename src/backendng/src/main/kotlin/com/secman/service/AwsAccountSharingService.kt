@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.effectiveRoles
 import com.secman.domain.AwsAccountSharing
 import com.secman.domain.AwsAccountSharingCreatedEvent
 import com.secman.domain.User
@@ -108,7 +109,7 @@ open class AwsAccountSharingService(
     @Transactional
     open fun createSharingRule(request: CreateAwsAccountSharingRequest, adminUserId: Long): AwsAccountSharingResponse {
         val actor = userRepository.findById(adminUserId).orElseThrow { IllegalArgumentException("Actor not found") }
-        if (!actor.roles.contains(User.Role.ADMIN)) {
+        if (User.Role.ADMIN !in actor.effectiveRoles) {
             listOf(request.sourceUserEmail, request.targetUserEmail).filterNotNull().forEach { email ->
                 require(userRepository.findByEmailIgnoreCase(email.trim()).isPresent) { "Only ADMIN may create user accounts" }
             }
