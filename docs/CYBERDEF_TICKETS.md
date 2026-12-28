@@ -454,17 +454,21 @@ Behaviour worth knowing before you write a test against it:
 
 | Layer | File | What it proves | Run |
 |---|---|---|---|
-| Unit | [`service/cyberdef/*Test.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/) | arguments, input, ARN parsing, routing, submission, access, workflow, mailer | `./scripts/runbackendtests.sh --tests 'com.secman.service.cyberdef.*'` |
+| Unit | [`service/cyberdef/*Test.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/) | arguments, input, ARN parsing, routing, submission, access, workflow, reads and filters, writes and outbox, settings, account picker, mail text | `./scripts/runbackendtests.sh --tests 'com.secman.service.cyberdef.*'` |
 | Service + database | [`CyberdefTicketIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/CyberdefTicketIntegrationTest.kt) | persistence, outbox, event cursor, scoped reads | same |
+| Races and reminders + database | [`CyberdefTicketConcurrencyIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/CyberdefTicketConcurrencyIntegrationTest.kt) | one winner when two callers close or submit at once, one reminder per interval | same |
+| REST unit | [`CyberdefTicketControllerTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerTest.kt) | error code to HTTP status, filter parsing, dry-run routing | `./scripts/runbackendtests.sh --tests 'com.secman.controller.CyberdefTicket*'` |
+| REST + database | [`CyberdefTicketControllerIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerIntegrationTest.kt) | 401/403/404 per role over real HTTP, create, close, reopen, error bodies | same |
 | MCP tools + database | [`CyberdefTicketMcpLifecycleIntegrationTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/tools/CyberdefTicketMcpLifecycleIntegrationTest.kt) | create, duplicate, dry run, batch, get by id/key/reference, filters, owner scope, close and reopen from both sides, comments on closed tickets, the update feed | `./scripts/runbackendtests.sh --tests 'com.secman.mcp.tools.CyberdefTicket*'` |
 | MCP authorization | [`CyberdefTicketMcpAuthorizationTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/tools/CyberdefTicketMcpAuthorizationTest.kt) | delegation required, non-defenders refused, outsiders get `NOT_FOUND`, stable error codes | same |
-| Contract | [`McpToolPermissionsTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/McpToolPermissionsTest.kt), [`CyberdefTicketControllerContractTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerContractTest.kt) | exactly ten ticket tools, none that deletes, no `@Delete` on the controller | `./scripts/runbackendtests.sh --tests '*McpToolPermissionsTest' --tests '*CyberdefTicketControllerContractTest'` |
+| Contract | [`McpToolPermissionsTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/McpToolPermissionsTest.kt), [`CyberdefTicketControllerContractTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerContractTest.kt) | exactly ten ticket tools, none that deletes, no `@Delete` on the controller, the role gate of every endpoint | `./scripts/runbackendtests.sh --tests '*McpToolPermissionsTest' --tests '*CyberdefTicketControllerContractTest'` |
 | Role mapping | [`McpDelegationTicketPermissionTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/McpDelegationTicketPermissionTest.kt) | role-to-permission mapping, the key's permission cap | `./scripts/runbackendtests.sh --tests 'com.secman.service.McpDelegationTicketPermissionTest'` |
 | End to end | [`test-e2e-mcp-cyberdef-ticket-lifecycle.sh`](../scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh) | create, query and retire over real JSON-RPC on a disposable stack, 41 assertions; skill `/mcp-cyberdef-ticket-lifecycle` | `caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh` |
 | Shell clients | [`cyberdef-scripts-test.sh`](../scripts/test/cyberdef-scripts-test.sh) | request construction, overrides, dry runs, batching, cursor, error codes, `--secrets aws`, the smoke check; loopback stub, no stack | `./scripts/test/cyberdef-scripts-test.sh` |
 | Credentials | [`mcp-credentials-test.sh`](../scripts/test/mcp-credentials-test.sh) | pass and AWS resolution, precedence, loop guard, no secret in argv or messages | `./scripts/test/mcp-credentials-test.sh` |
 | Live host | [`ticket-smoke.sh`](../scripts/cyberdef/ticket-smoke.sh) | tool list, no delete tool, list, dry-run create and status preview; read-only | `./scripts/cyberdef/ticket-smoke.sh --account 123456789012` |
 | Frontend | [`securityTicketLogic.test.ts`](../src/frontend/src/services/securityTicketLogic.test.ts) | form payloads, parsing, previews, field errors, due dates, bulk input | see below |
+| Frontend client | [`securityTicketService.test.ts`](../src/frontend/src/services/securityTicketService.test.ts) | request URLs and bodies, rejected creates as data, error bodies | see below |
 
 Samples: [`examples/ticket.json`](../scripts/cyberdef/examples/ticket.json) (one finding with an
 ARN, remediation and a reference), [`examples/tickets.json`](../scripts/cyberdef/examples/tickets.json)
@@ -481,7 +485,7 @@ for the MariaDB-backed tests.
 ./scripts/runbackendtests.sh --tests 'com.secman.service.cyberdef.*' \
   --tests 'com.secman.service.McpDelegationTicketPermissionTest'
 (cd src/frontend && node --experimental-strip-types --import ./test/register.mjs \
-  --test src/services/securityTicketLogic.test.ts)
+  --test src/services/securityTicketLogic.test.ts src/services/securityTicketService.test.ts)
 ```
 
 For a manual browser walkthrough in a test environment, sign in as Cyber Defence and open

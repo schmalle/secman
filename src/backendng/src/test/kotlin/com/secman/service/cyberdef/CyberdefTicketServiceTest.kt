@@ -9,6 +9,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 /** Unit tests for status changes, comments and resends; no database, collaborators are mocked. */
@@ -98,5 +99,160 @@ class CyberdefTicketServiceTest {
     @Test
     fun `only defenders may resend mail`() {
         assertThat(service.resendFailed(champion, 10)).isEqualTo(CyberdefTicketResult.defendersOnly)
+    }
+
+    private fun admin() = CyberdefTicketActor(9, "admin", "admin@example.test", setOf("ADMIN"))
+
+    private fun failed(result: CyberdefTicketResult<*>) = result as CyberdefTicketResult.Failed
+
+    @Test
+    fun `an unknown, blank or missing target status is a validation error and nothing is loaded`() {
+        listOf("REOPENED", "", "  ", null, "OPEN CLOSED").forEach { status ->
+            val result = failed(service.transition(owner, 10, status, "x", null))
+            assertThat(result.code).describedAs("status=%s", status).isEqualTo(CyberdefTicketResult.VALIDATION_ERROR)
+            assertThat(result.message).contains("OPEN", "CLOSED")
+            assertThat(failed(service.previewTransition(owner, 10, status, "x", null)).code).isEqualTo(CyberdefTicketResult.VALIDATION_ERROR)
+        }
+        verify(exactly = 0) { access.loadVisible(any(), any()) }
+        verify(exactly = 0) { writer.transition(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a comment over 4000 characters is refused by transition, preview and comment alike`() {
+        val tooLong = "x".repeat(CyberdefTicketInput.COMMENT_MAX + 1)
+
+        assertThat(failed(service.transition(owner, 10, "CLOSED", tooLong, null)).code).isEqualTo(CyberdefTicketResult.VALIDATION_ERROR)
+        assertThat(failed(service.previewTransition(owner, 10, "CLOSED", tooLong, null)).code).isEqualTo(CyberdefTicketResult.VALIDATION_ERROR)
+        assertThat(failed(service.comment(owner, 10, tooLong)).message).contains("4000")
+        verify(exactly = 0) { writer.comment(any(), any(), any(), any()) }
+        verify(exactly = 0) { writer.transition(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a comment of exactly 4000 characters is accepted`() {
+        val ticket = stored()
+        val limit = "x".repeat(CyberdefTicketInput.COMMENT_MAX)
+        visible(owner, ticket, CyberdefActorKind.OWNER)
+        every { writer.comment(owner, 10, CyberdefActorKind.OWNER, limit) } returns ticket
+        every { queries.detailOf(owner, ticket) } returns mockk()
+
+        assertThat(service.comment(owner, 10, limit)).isInstanceOf(CyberdefTicketResult.Ok::class.java)
+    }
+
+    @Test
+    fun `an optimistic lock failure wrapped in a runtime exception becomes a version conflict`() {
+        visible(owner, stored(), CyberdefActorKind.OWNER)
+        every { writer.transition(any(), any(), any(), any(), any(), any()) } throws
+            RuntimeException("commit failed", jakarta.persistence.OptimisticLockException("row changed"))
+        assertThat(failed(service.transition(owner, 10, "CLOSED", "fixed", null)).code).isEqualTo(CyberdefTicketResult.VERSION_CONFLICT)
+
+        every { writer.transition(any(), any(), any(), any(), any(), any()) } throws
+            RuntimeException("outer", IllegalStateException("middle", org.hibernate.StaleObjectStateException("CyberdefTicket", 10L)))
+        assertThat(failed(service.transition(owner, 10, "CLOSED", "fixed", null)).code).isEqualTo(CyberdefTicketResult.VERSION_CONFLICT)
+        verify(exactly = 0) { mailer.dispatchLater(any()) }
+    }
+
+    @Test
+    fun `an unrelated runtime exception propagates instead of being reported as a conflict`() {
+        visible(owner, stored(), CyberdefActorKind.OWNER)
+        every { writer.transition(any(), any(), any(), any(), any(), any()) } throws
+            IllegalStateException("database down", java.sql.SQLException("connection refused"))
+
+        assertThatThrownBy { service.transition(owner, 10, "CLOSED", "fixed", null) }
+            .isInstanceOf(IllegalStateException::class.java).hasMessage("database down")
+        verify(exactly = 0) { mailer.dispatchLater(any()) }
+    }
+
+    @Test
+    fun `a ticket deleted between the check and the write is not found`() {
+        visible(owner, stored(), CyberdefActorKind.OWNER)
+        every { writer.transition(any(), any(), any(), any(), any(), any()) } returns CyberdefTicketWriter.TransitionOutcome.Missing
+
+        assertThat(service.transition(owner, 10, "CLOSED", "fixed", null)).isEqualTo(CyberdefTicketResult.notFound)
+        verify(exactly = 0) { mailer.dispatchLater(any()) }
+    }
+
+    @Test
+    fun `a refused or conflicting transition sends no mail`() {
+        visible(owner, stored(), CyberdefActorKind.OWNER)
+        every { writer.transition(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
+            CyberdefTicketWriter.TransitionOutcome.Denied(CyberdefTicketWorkflow.COMMENT_REQUIRED, "comment"),
+            CyberdefTicketWriter.TransitionOutcome.Conflict(9, CyberdefTicketStatus.CLOSED)
+        )
+
+        assertThat(failed(service.transition(owner, 10, "CLOSED", null, null)).code).isEqualTo(CyberdefTicketWorkflow.COMMENT_REQUIRED)
+        val conflict = failed(service.transition(owner, 10, "CLOSED", "x", 1))
+        assertThat(conflict.code).isEqualTo(CyberdefTicketResult.VERSION_CONFLICT)
+        assertThat(conflict.message).contains("CLOSED", "version 9")
+        verify(exactly = 0) { mailer.dispatchLater(any()) }
+    }
+
+    @Test
+    fun `a caller who holds no side of the ticket gets not found for moves and comments`() {
+        visible(champion, stored())
+
+        assertThat(service.transition(champion, 10, "CLOSED", "x", null)).isEqualTo(CyberdefTicketResult.notFound)
+        assertThat(service.previewTransition(champion, 10, "CLOSED", "x", null)).isEqualTo(CyberdefTicketResult.notFound)
+        assertThat(service.comment(champion, 10, "x")).isEqualTo(CyberdefTicketResult.notFound)
+        verify(exactly = 0) { writer.comment(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `the defender tool keeps only the defender side for a caller holding both`() {
+        val admin = admin()
+        visible(admin, stored(), CyberdefActorKind.OWNER, CyberdefActorKind.DEFENDER)
+        every { writer.transition(admin, 10, setOf(CyberdefActorKind.DEFENDER), CyberdefTicketStatus.CLOSED, null, null) } returns
+            CyberdefTicketWriter.TransitionOutcome.Done(CyberdefTicketWriter.Written(stored(), emptyList()))
+        every { queries.detailOf(admin, any()) } returns mockk()
+
+        assertThat(service.transition(admin, 10, "closed", null, null, onlyAs = CyberdefActorKind.DEFENDER))
+            .isInstanceOf(CyberdefTicketResult.Ok::class.java)
+    }
+
+    @Test
+    fun `an admin's comment is recorded as the defender and an owner's as the owner`() {
+        val ticket = stored()
+        val admin = admin()
+        visible(admin, ticket, CyberdefActorKind.OWNER, CyberdefActorKind.DEFENDER)
+        every { writer.comment(admin, 10, CyberdefActorKind.DEFENDER, "note") } returns ticket
+        every { queries.detailOf(any(), ticket) } returns mockk()
+
+        assertThat(service.comment(admin, 10, " note ")).isInstanceOf(CyberdefTicketResult.Ok::class.java)
+        verify { writer.comment(admin, 10, CyberdefActorKind.DEFENDER, "note") }
+        verify(exactly = 0) { writer.comment(any(), any(), CyberdefActorKind.OWNER, any()) }
+    }
+
+    @Test
+    fun `a comment on a ticket the writer no longer finds is not found`() {
+        visible(owner, stored(), CyberdefActorKind.OWNER)
+        every { writer.comment(owner, 10, CyberdefActorKind.OWNER, "note") } returns null
+
+        assertThat(service.comment(owner, 10, "note")).isEqualTo(CyberdefTicketResult.notFound)
+    }
+
+    @Test
+    fun `a comment on an invisible ticket is not found and writes nothing`() {
+        every { access.loadVisible(owner, 10) } returns null
+
+        assertThat(service.comment(owner, 10, "note")).isEqualTo(CyberdefTicketResult.notFound)
+        verify(exactly = 0) { writer.comment(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a resend returns the mailer's tally`() {
+        every { access.loadVisible(defender, 10) } returns stored()
+        every { mailer.resendFailed(10) } returns CyberdefTicketMailer.Tally(attempted = 3, sent = 2, failed = 1)
+
+        val result = (service.resendFailed(defender, 10) as CyberdefTicketResult.Ok).value
+
+        assertThat(result).isEqualTo(com.secman.dto.CyberdefResendResultDto(3, 2, 1))
+    }
+
+    @Test
+    fun `a resend for an invisible ticket is not found and retries nothing`() {
+        every { access.loadVisible(defender, 10) } returns null
+
+        assertThat(service.resendFailed(defender, 10)).isEqualTo(CyberdefTicketResult.notFound)
+        verify(exactly = 0) { mailer.resendFailed(any()) }
     }
 }

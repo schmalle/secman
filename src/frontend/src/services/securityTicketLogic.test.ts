@@ -101,3 +101,95 @@ test('bulk runs are size-checked and get one delivery for all tickets', () => {
   assert.deepEqual(bulkDelivery('a@x.example, b@x.example', true), { dryRun: true, recipients: ['a@x.example', 'b@x.example'] });
   assert.deepEqual(bulkDelivery('  ', false), { dryRun: false });
 });
+
+test('singular day labels in SLA and due text', () => {
+  const meta = { severities: [{ name: 'LOW', slaDays: 1 }] } as unknown as TicketMeta;
+  assert.equal(slaLabel(meta, 'LOW'), 'due in 1 day (LOW SLA)');
+  assert.equal(slaLabel(meta, 'CRITICAL'), '');
+  const now = new Date('2026-11-26T12:00:00Z');
+  assert.equal(dueText('2026-11-27T18:00:00Z', 'OPEN', now), 'due in 1 day');
+  assert.equal(dueText('2026-11-25T12:00:00Z', 'OPEN', now), '1 day overdue');
+  assert.equal(dueText(null, 'OPEN', now), '');
+  assert.equal(dueText(undefined, 'OPEN', now), '');
+});
+
+test('ARN accounts: AWS-managed and malformed ARNs, surrounding whitespace', () => {
+  assert.equal(arnAccount('arn:aws:iam::aws:policy/ReadOnlyAccess'), '');
+  assert.equal(arnAccount('arn:aws:s3'), null);
+  assert.equal(arnAccount('  arn:aws:iam::123456789012:role/x  '), '123456789012');
+  assert.equal(arnAccount('ARN:aws:iam::123456789012:role/x'), null);
+});
+
+test('foreign ARNs are found behind a TYPE= prefix and ignore S3 and AWS-managed ARNs', () => {
+  const text = 'RDS_DB=arn:aws:rds:eu-west-1:210987654321:db:x\narn:aws:s3:::bucket\narn:aws:iam::aws:policy/ReadOnlyAccess\n' +
+    'arn:aws:iam::123456789012:role/own\narn:aws:iam::123456789013:role/off-by-one';
+  assert.deepEqual(foreignArns(text, '123456789012'), ['arn:aws:rds:eu-west-1:210987654321:db:x', 'arn:aws:iam::123456789013:role/off-by-one']);
+});
+
+test('CSV: CRLF line endings, blank lines and short rows', () => {
+  assert.deepEqual(parseCsv('a,b\r\n1,2\r\n\r\n   ,  \r\n3,4\r\n'), [['a', 'b'], ['1', '2'], ['3', '4']]);
+  assert.deepEqual(parseCsv('a,b\n1,'), [['a', 'b'], ['1', '']]);
+  assert.deepEqual(parseCsv(''), []);
+});
+
+test('bulk CSV with a byte order mark, CRLF and a short row still maps its columns', () => {
+  const parsed = parseBulk('\ufeffawsAccountId,title,severity,description\r\n123456789012,T\r\n');
+  assert.equal(parsed.error, undefined);
+  assert.deepEqual(parsed.tickets, [{ awsAccountId: '123456789012', title: 'T', severity: '', description: '' }]);
+});
+
+test('bulk CSV columns may come in any order and optional columns may be blank', () => {
+  const parsed = parseBulk('description,severity,title,awsAccountId,externalReference,cves\nD,LOW,T,123456789012,,\n');
+  assert.deepEqual(parsed.tickets, [{ awsAccountId: '123456789012', title: 'T', severity: 'LOW', description: 'D' }]);
+});
+
+test('bulk runs allow exactly 100 tickets by default and refuse 101', () => {
+  assert.equal(prepareBulk(JSON.stringify(Array(100).fill({}))).tickets.length, 100);
+  const over = prepareBulk(JSON.stringify(Array(101).fill({})));
+  assert.deepEqual(over.tickets, []);
+  assert.match(over.error ?? '', /At most 100 tickets per submission \(found 101\)/);
+});
+
+test('a JSON error and a CSV error never return tickets', () => {
+  assert.deepEqual(parseBulk('[oops').tickets, []);
+  assert.deepEqual(parseBulk('awsAccountId,colour\n1,red').tickets, []);
+});
+
+test('the request leaves out blank optional fields and trims the rest', () => {
+  const draft = { ...emptyDraft(), awsAccountId: '123456789012', title: ' t ', description: 'd', recommendedAction: '   ',
+    sourceSystem: ' SOC ', dueAt: '  ' };
+  const { ticket, delivery } = buildRequest(draft, 'ui-2', false);
+  assert.equal(ticket.recommendedAction, undefined);
+  assert.equal(ticket.sourceSystem, 'SOC');
+  assert.equal(ticket.dueAt, undefined);
+  assert.equal(ticket.title, ' t ');
+  assert.deepEqual(delivery, { dryRun: false });
+  assert.deepEqual(buildRequest({ ...draft, deliverTo: 'specific', recipientsText: '' }, 'ui-2', false).delivery, { dryRun: false, recipients: [] });
+});
+
+test('field errors collect per key and index-less recipient errors carry no prefix', () => {
+  const byField = errorsByField([
+    { field: 'cves[2]', code: 'INVALID', message: 'bad cve' },
+    { field: 'cves', code: 'TOO_MANY', message: 'too many' },
+    { field: 'references[0]', code: 'INVALID', message: 'bad url' },
+    { field: 'delivery.recipients', code: 'TOO_MANY', message: 'at most 20' },
+    { field: 'ticket', code: 'RATE_LIMITED', message: 'slow down' },
+    { field: 'dueAt', code: 'NOT_FUTURE', message: 'must be in the future' },
+  ]);
+  assert.deepEqual(byField.cves, ['cves[2]: bad cve', 'too many']);
+  assert.deepEqual(byField.references, ['references[0]: bad url']);
+  assert.deepEqual(byField.recipients, ['at most 20']);
+  assert.deepEqual(byField.ticket, ['slow down']);
+  assert.deepEqual(byField.dueAt, ['must be in the future']);
+  assert.deepEqual(errorsByField([]), {});
+});
+
+test('the default idempotency key is ui- plus a fresh UUID', () => {
+  const first = newReference();
+  assert.match(first, /^ui-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.notEqual(first, newReference());
+});
+
+test('lists split on tabs, CRLF and non-breaking spaces too', () => {
+  assert.deepEqual(splitList('a\tb\r\nc\u00a0d,,;e'), ['a', 'b', 'c', 'd', 'e']);
+});
