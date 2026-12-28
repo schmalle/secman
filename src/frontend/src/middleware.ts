@@ -40,7 +40,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
             const payload = JSON.parse(
                 Buffer.from(authToken.split('.')[1], 'base64').toString('utf-8')
             );
-            const roles: string[] = payload.roles || [];
+            let roles: string[] = payload.roles || [];
+            // Same reduction the backend applies in user view (security/UserView.kt).
+            if (cookies.get('secman_view')?.value === 'user' && roles.includes('SECCHAMPION')) {
+                roles = roles.filter(role => role !== 'ADMIN' && role !== 'SECCHAMPION');
+            }
 
             const allowedExtraRoles = ADMIN_ROLE_EXCEPTIONS
                 .filter(rule => url.pathname === rule.path || url.pathname.startsWith(rule.path + '/'))

@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.secman.security.effectiveRoles
 import com.secman.domain.*
 import com.secman.repository.*
 import io.micronaut.http.HttpStatus
@@ -59,7 +60,7 @@ open class AssessmentWorkflowService(
     private fun current(authentication: Authentication): Authentication {
         val id = access.actorId(authentication) ?: denied()
         val user = users.findById(id).orElse(null)?.takeIf { it.enabled } ?: denied()
-        return Authentication.build(user.username, user.roles.map { it.name }, mapOf("userId" to id, "email" to user.email))
+        return Authentication.build(user.username, user.effectiveRoles.map { it.name }, mapOf("userId" to id, "email" to user.email))
     }
 
     private fun denied(): Nothing = throw HttpStatusException(HttpStatus.FORBIDDEN, "Assessment action not permitted")
@@ -375,7 +376,7 @@ open class AssessmentWorkflowService(
     @Transactional
     open fun recordEvidenceChange(id: Long, requirementId: Long, user: User) {
         val assessment = locked(id)
-        val actor = current(Authentication.build(user.username, user.roles.map { it.name }, mapOf("userId" to user.id!!)))
+        val actor = current(Authentication.build(user.username, user.effectiveRoles.map { it.name }, mapOf("userId" to user.id!!)))
         val assigned = access.activeAssignments(assessment, actor).filter { it.role == "RESPONDENT" && !it.submitted }
         if (assessment.status != "STARTED" || assigned.none { access.permitsRequirement(it, requirementId) } ||
             requirementId !in requirementsFor(assessment).mapNotNull { it.id }) denied()

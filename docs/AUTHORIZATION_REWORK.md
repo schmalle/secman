@@ -155,3 +155,17 @@ the actual checks completed and any remaining test-environment limitations.
 ## Current asset visibility
 
 See [Current asset inventory](CURRENT_ASSETS.md) for observation sources, cache expiry, and the boundary between current and stored records.
+
+## User view
+
+A SECCHAMPION can switch to user view in the header. While the session cookie `secman_view=user`
+is present, `UserViewAuthenticationFetcher` removes ADMIN and SECCHAMPION before any security rule
+runs, and `CurrentIdentityRule` compares against the same reduced set. Other roles are kept.
+Without SECCHAMPION the cookie does nothing, so forging it cannot add rights.
+
+- Code that authorizes a web request from a database row uses `User.effectiveRoles`. Using
+  `User.roles` there ignores the view (the user's own rights, never more).
+- Outside a web request (MCP delegation, background jobs) roles are not reduced.
+- An export is valid if its scope matches the caller's live scope or their user-view scope.
+- `middleware.ts` applies the same reduction to `/admin/*` pages.
+

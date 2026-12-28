@@ -1,5 +1,6 @@
 package com.secman.controller
 
+import com.secman.security.UserView
 import com.secman.domain.User
 import com.secman.repository.AwsAccountSharingRepository
 import com.secman.repository.UserMappingRepository
@@ -155,7 +156,11 @@ open class AuthController(
         // unconditional request would 404 on every page for users without a picture.
         val hasProfilePicture: Boolean = false,
         val profilePictureUpdatedAt: java.time.Instant? = null,
-        val accountVulnsAvailable: Boolean = false
+        val accountVulnsAvailable: Boolean = false,
+        /** True while this request runs in [UserView]. */
+        val userView: Boolean = false,
+        /** True for a SECCHAMPION, who may switch views. */
+        val canSwitchView: Boolean = false
     )
 
     @Serdeable
@@ -289,7 +294,9 @@ open class AuthController(
         val userId = (row[0] as Number).toLong()
         val pictureUpdatedAt = row[7] as java.time.Instant?
 
-        val roles = userRepository.findIdentityRows(userId).mapNotNull { (it[3] as? Enum<*>)?.name }
+        val liveRoles = userRepository.findIdentityRows(userId).mapNotNull { (it[3] as? Enum<*>)?.name }
+        val userView = UserView.isActive()
+        val roles = if (userView) UserView.reduce(liveRoles) else liveRoles
         val response = StatusResponse(
             id = userId,
             username = row[1] as String,
@@ -301,7 +308,9 @@ open class AuthController(
             domainCount = (row[6] as Number).toLong(),
             accountVulnsAvailable = assetFilterService.hasAccountVulnsView(userId, row[2] as String, roles),
             hasProfilePicture = pictureUpdatedAt != null,
-            profilePictureUpdatedAt = pictureUpdatedAt
+            profilePictureUpdatedAt = pictureUpdatedAt,
+            userView = userView,
+            canSwitchView = "SECCHAMPION" in liveRoles
         )
 
         return HttpResponse.ok(response)

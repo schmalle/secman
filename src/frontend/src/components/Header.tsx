@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { setUserView } from '../utils/auth';
+import { validateToken } from '../utils/auth-init';
 import {
     WORKSPACE_LABELS,
     availableWorkspaces,
@@ -92,6 +94,12 @@ const Header = () => {
         'aria-current': workspace === id ? ('page' as const) : undefined,
     });
 
+    const toggleUserView = async () => {
+        setUserView(!user?.userView);
+        await validateToken(); // stores the roles of the new view before the page reloads
+        window.location.reload();
+    };
+
     const handleLogout = async () => {
         try {
             const response = await fetch('/api/auth/logout', {
@@ -105,6 +113,7 @@ const Header = () => {
                 // Clear client-side authentication data
                 // Note: The HttpOnly secman_auth cookie is cleared by the server response
                 sessionStorage.removeItem('user');
+                setUserView(false);
                 // Clean up legacy token storage from previous versions
                 localStorage.removeItem('authToken');
                 document.cookie = 'authToken=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
@@ -186,6 +195,21 @@ const Header = () => {
                                 >
                                     <i className="bi bi-gear-fill"></i>
                                 </a>
+                            </li>
+                        )}
+                        {user?.canSwitchView && (
+                            <li className="nav-item me-lg-2">
+                                <button
+                                    type="button"
+                                    className={'btn btn-sm ' + (user.userView ? 'btn-warning' : 'btn-outline-secondary')}
+                                    onClick={toggleUserView}
+                                    title={user.userView
+                                        ? 'You see only what is granted to you personally'
+                                        : 'See SecMan with your personal grants only'}
+                                >
+                                    <i className={'bi me-1 ' + (user.userView ? 'bi-eye-fill' : 'bi-eye')}></i>
+                                    {user.userView ? 'User view: switch back' : 'Switch to user view'}
+                                </button>
                             </li>
                         )}
                         {user ? (

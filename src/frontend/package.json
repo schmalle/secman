@@ -13,12 +13,12 @@
     "lint:fix": "eslint . --ext .ts,.tsx,.js,.jsx --fix"
   },
   "dependencies": {
-    "@astrojs/node": "11.2.0",
-    "@astrojs/react": "7.1.10",
+    "@astrojs/node": "11.2.2",
+    "@astrojs/react": "7.1.11",
     "@popperjs/core": "2.11.8",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "astro": "7.5.1",
+    "astro": "7.5.3",
     "axios": "1.22.0",
     "bootstrap": "5.3.9",
     "bootstrap-icons": "1.13.2",
