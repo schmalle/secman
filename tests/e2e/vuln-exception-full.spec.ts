@@ -438,7 +438,7 @@ test.describe.serial('Vulnerability + exception lifecycle (UI)', () => {
         ]);
 
         await setSelectToValue(subject, 'PRODUCT');
-        await expect(page.getByPlaceholder(/Apache HTTP Server/i)).toBeVisible();
+        await expect(page.getByPlaceholder('e.g. *net*,*oracle*')).toBeVisible();
         await expectSelectOptionValues(scope, ['GLOBAL', 'IP', 'ASSET', 'AWS_ACCOUNT', 'OS']);
 
         await setSelectToValue(scope, 'IP');

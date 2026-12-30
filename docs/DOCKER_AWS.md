@@ -63,7 +63,7 @@ to AWS ECS/Fargate, where the database is **always RDS**.
 
 | File | Purpose |
 |---|---|
-| `docker/aws/Dockerfile` | 3-stage build: Gradle fat JAR → Astro build → runtime (JRE 25 + Node 22 + nginx) |
+| `docker/aws/Dockerfile` | 3-stage build: Gradle fat JAR → Astro build → runtime (JRE 25 + Node 26 + nginx) |
 | `docker/aws/nginx.conf` | Internal reverse proxy / static file server |
 | `docker/aws/entrypoint.sh` | Process supervisor (backend + SSR server + nginx) |
 | `.dockerignore` | Keeps the build context lean (repo root is the context) |

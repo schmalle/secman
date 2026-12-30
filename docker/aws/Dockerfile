@@ -25,7 +25,7 @@ COPY . .
 RUN ./gradlew :backendng:shadowJar -x test --no-daemon
 
 # --- Stage 2: frontend build (Astro SSR, Node standalone adapter) ---
-FROM node:22-alpine AS frontend-builder
+FROM node:26-alpine AS frontend-builder
 
 WORKDIR /build
 
@@ -42,10 +42,10 @@ FROM eclipse-temurin:25-jre
 LABEL maintainer="secman"
 LABEL description="Secman all-in-one: Astro SSR web server + Micronaut backend behind nginx"
 
-# Node 22 (NodeSource) + nginx + curl (healthcheck)
+# Node 26 (NodeSource) + nginx + curl (healthcheck)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg nginx \
- && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+ && curl -fsSL https://deb.nodesource.com/setup_26.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*

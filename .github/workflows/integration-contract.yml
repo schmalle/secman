@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Require immutable client revisions
@@ -35,35 +35,35 @@ jobs:
           [[ "$VISUAL_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$WEB_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SOURCE_REF_INPUT" =~ ^[0-9a-f]{40}$ ]]
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: schmalle/secman_ai_github
           ref: ${{ inputs.github_extension_ref }}
           path: extensions/secman_ai_github
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: schmalle/secman_visual_check
           ref: ${{ inputs.visual_extension_ref }}
           path: extensions/secman_visual_check
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: schmalle/secman_web_check
           ref: ${{ inputs.web_extension_ref }}
           path: extensions/secman_web_check
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: schmalle/secman_source
           ref: ${{ inputs.source_extension_ref }}
           path: extensions/secman_source
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install client test dependencies

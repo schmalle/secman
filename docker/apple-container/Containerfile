@@ -22,9 +22,9 @@ FROM debian:bookworm-slim
 # Pinned where the upstream publishes stable, addressable artifacts. Node and Go
 # resolve the newest patch of a pinned major/minor at build time and verify the
 # published checksum, because neither upstream keeps a stable "latest" URL.
-ARG GRADLE_VERSION=9.7.0
-ARG NODE_MAJOR=24
-ARG GO_SERIES=1.24
+ARG GRADLE_VERSION=9.9.4
+ARG NODE_MAJOR=26
+ARG GO_SERIES=1.27
 ARG MARIADB_SERIES=11.4
 ARG TEMURIN_MAJOR=25
 

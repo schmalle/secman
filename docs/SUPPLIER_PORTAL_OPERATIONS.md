@@ -9,7 +9,7 @@ account, a cloud role, internet client access, or SMTP credentials.
 
 ## Deploy in staging
 
-1. Build the portal in the trusted build environment with Go 1.26 or
+1. Build the portal in the trusted build environment with Go 1.27 or
    later. Install the reviewed binary as `/usr/local/bin/secman-supplier-portal`,
    owned by root. Create the dedicated service user with
    `systemd-sysusers` and the supplied sysusers file.

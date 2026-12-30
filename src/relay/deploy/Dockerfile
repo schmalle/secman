@@ -2,7 +2,7 @@
 # else. No shell, no package manager, no libc: the attack surface of the
 # container is the binary, and the binary has no third-party dependencies.
 
-FROM golang:1.24-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 # go.mod has no require block, so there is nothing to download — the build
 # works with no module proxy reachable.

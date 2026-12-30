@@ -7,7 +7,7 @@ The portal has no main SecMan credentials or SMTP access.
 
 ## Build and start
 
-From this directory, build with Go 1.26 or later.
+From this directory, build with Go 1.27 or later.
 
 ```sh
 go build -o secman-supplier-portal .

@@ -37,8 +37,8 @@ dependencies {
     runtimeOnly("org.mariadb.jdbc:mariadb-java-client:4.0.0")
 
 	implementation("io.micronaut.flyway:micronaut-flyway:8.1.1")
-	runtimeOnly("org.flywaydb:flyway-core:13.14.0")
-	runtimeOnly("org.flywaydb:flyway-mysql:13.14.0")
+	runtimeOnly("org.flywaydb:flyway-core:13.15.0")
+	runtimeOnly("org.flywaydb:flyway-mysql:13.15.0")
 
     // Security
     implementation("io.micronaut.security:micronaut-security-jwt:5.5.4")
@@ -53,7 +53,7 @@ dependencies {
     implementation("jakarta.validation:jakarta.validation-api")
 
     // XSS Prevention - Feature 047
-    implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20261110.1")
+    implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20261230.1")
 
     // Email
     implementation("io.micronaut.email:micronaut-email-javamail:3.2.0")
@@ -61,10 +61,10 @@ dependencies {
 
     // Email templates (Thymeleaf) - Feature 035
     implementation("io.micronaut.views:micronaut-views-thymeleaf")
-    implementation("org.thymeleaf:thymeleaf:3.1.7.RELEASE")
+    implementation("org.thymeleaf:thymeleaf:3.1.8.RELEASE")
 
     constraints {
-        implementation("ognl:ognl:3.4.18") {
+        implementation("ognl:ognl:3.4.19") {
             because("Fix CVE-2026-113730 in Thymeleaf's transitive expression evaluator")
         }
     }
@@ -83,17 +83,17 @@ dependencies {
     // Explicit version: the Micronaut platform BOM manages the Jackson 3 coordinate
     // (tools.jackson.module), not this Jackson 2 one. It previously resolved only via a
     // transitive jackson-bom that micronaut-micrometer-bom 6.0.1 dropped.
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
     // Same story as the Kotlin module above: the dropped jackson-bom took the Java 8
     // time module with it, so every plain ObjectMapper lost Instant support. Without it
     // findAndRegisterModules() finds nothing and Instant fields fail to serialize.
-    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.0")
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("io.micronaut.reactor:micronaut-reactor")
     implementation("io.micronaut.reactor:micronaut-reactor-http-client")
     
     // Logging
-    runtimeOnly("ch.qos.logback:logback-classic:1.6.8")
+    runtimeOnly("ch.qos.logback:logback-classic:1.6.10")
     // Bridge Log4j to Logback (required for Apache POI)
     runtimeOnly("org.apache.logging.log4j:log4j-to-slf4j:2.26.1")
     // Logstash encoder for JSON logging (Feature 046)
@@ -105,13 +105,13 @@ dependencies {
     runtimeOnly("org.yaml:snakeyaml:2.7")
     
     // Password encoding
-    implementation("org.springframework.security:spring-security-crypto:7.2.0")
-    implementation("org.springframework:spring-core:7.1.0")
+    implementation("org.springframework.security:spring-security-crypto:7.2.1")
+    implementation("org.springframework:spring-core:7.1.1")
     implementation("commons-logging:commons-logging:1.4.0")
     
     // Document generation (Apache POI)
-    implementation("org.apache.poi:poi-ooxml:6.0.0")
-    implementation("org.apache.poi:poi-scratchpad:6.0.0")
+    implementation("org.apache.poi:poi-ooxml:6.0.1")
+    implementation("org.apache.poi:poi-scratchpad:6.0.1")
 
     // CSV parsing (Apache Commons CSV) - Feature 016
     implementation("org.apache.commons:commons-csv:1.14.1")
@@ -137,7 +137,7 @@ dependencies {
     testImplementation("io.mockk:mockk:1.14.13")
     // Tests assert on log output via Logback's ListAppender; main code stays
     // slf4j-only (logback-classic is runtimeOnly above).
-    testImplementation("ch.qos.logback:logback-classic:1.6.8")
+    testImplementation("ch.qos.logback:logback-classic:1.6.10")
     testImplementation("org.assertj:assertj-core:3.27.7")
 }
 

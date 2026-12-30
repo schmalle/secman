@@ -8,7 +8,7 @@
 #   dist/server/  the SSR entry point (must be run by Node — nginx alone
 #                 cannot render these pages). This runtime stage runs both,
 #                 same pattern as docker/aws/Dockerfile's entrypoint.
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /build
 
@@ -28,9 +28,9 @@ RUN npm run build \
  && npm prune --omit=dev
 
 # --- Runtime stage: Nginx + Node SSR, both supervised ---
-# node:22-alpine (not nginx:1.27-alpine) so the SSR server runs the exact
+# node:26-alpine (not nginx:1.27-alpine) so the SSR server runs the exact
 # same Node version it was built/pruned against; nginx is installed via apk.
-FROM node:22-alpine
+FROM node:26-alpine
 
 LABEL maintainer="secman"
 LABEL description="Secman frontend: Nginx (TLS + static assets) + Astro SSR Node server"

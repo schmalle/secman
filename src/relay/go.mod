@@ -4,4 +4,4 @@ module github.com/schmalle/secman/src/relay
 // dependency-free: everything below is the Go standard library, so the
 // binary's supply chain is the Go release itself and `go build` needs no
 // module proxy. See README.md "No third-party dependencies".
-go 1.24
+go 1.27.0

@@ -48,7 +48,9 @@ ticket_e2e_init() {
     : "${SECMAN_E2E_ADMIN_NAME:?not set by the isolated runner}" "${SECMAN_E2E_ADMIN_PASS:?not set by the isolated runner}"
     unset SECMAN_MCP_KEY   # the runner's key is bound to the admin; drivers mint their own
     TAG="$(openssl rand -hex 4)"
-    PASSWORD="E2eTkt!$(openssl rand -hex 8)"   # generated per run; never stored
+    local suffix
+    suffix="$(openssl rand -hex 8)"
+    PASSWORD="E2eTkt!${suffix}"   # generated per run; never stored
     WORK_DIR="$(umask 077 && mktemp -d)"
     trap ticket_e2e_finish EXIT
     _login admin "$SECMAN_E2E_ADMIN_NAME" "$SECMAN_E2E_ADMIN_PASS"
