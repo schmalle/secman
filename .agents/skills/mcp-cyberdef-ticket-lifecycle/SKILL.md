@@ -57,7 +57,9 @@ maps the caller's own address (the bulk endpoint takes explicit emails). Use the
 five-iteration fix budget shared with the other E2E skills, and fix a real product
 defect in its own commit with a regression test.
 
-The backend-side equivalent runs in Gradle:
-`./scripts/runbackendtests.sh --tests 'com.secman.mcp.tools.CyberdefTicket*'`.
+This skill covers MCP only. For REST, shell clients and the browser pages too, use
+`ticket-testsuite`. The backend-side equivalent is
+`./scripts/runbackendtests.sh --tests 'com.secman.mcp.tools.CyberdefTicket*'`, which runs
+nothing while `tasks.test` is switched off in `src/backendng/build.gradle.kts`.
 
 Never commit or push on the user's behalf unless asked.

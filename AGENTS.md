@@ -35,7 +35,7 @@ Keep this section in `AGENTS.md` and `CLAUDE.md` synchronized. When a newer stab
 - CLI: build once `./gradlew :cli:shadowJar`, then `./scripts/secman <cmd>`.
 
 ## Skills
-Twenty-two project skills live in **`.agents/skills/`** — the Codex rendering of the
+The project skills live in **`.agents/skills/`** — the Codex rendering of the
 same skill set Claude Code loads from `.claude/skills/` (`CLAUDE.md` §Tooling
 Conventions). They are plain Markdown: there is no slash command here, so read
 the matching `.agents/skills/<name>/SKILL.md` **in full** and follow it.
@@ -78,6 +78,7 @@ the trees (`SKILL.md`, `_shared/`, `references/`), not just `SKILL.md`.
 | `mcp-requirement-use-case-lifecycle` | Requirement create/list, use-case create/list, assignment verification, deletion, and list-again through MCP | disposable test DB only |
 | `aws-account-workgroup-import` | AWS display-name import and workgroup linking | disposable test DB only |
 | `requirement-export-template` | Word export-template lifecycle and validation | disposable test DB only |
+| `ticket-testsuite` | Whole account-ticket suite: MCP, REST, shell clients, browser pages | disposable test DB only |
 | `createtestdata` | Seed a fixture to click through | manual fixture with explicit manifest cleanup |
 
 Database-mutating test skills use `./scripts/test/run-isolated-e2e.sh`; direct

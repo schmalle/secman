@@ -452,6 +452,24 @@ Behaviour worth knowing before you write a test against it:
 
 ## Tests and samples
 
+Run the whole ticket suite with one command, or ask for the `ticket-testsuite` skill:
+
+```bash
+caffeinate -i ./scripts/test/test-ticket-suite.sh          # everything
+./scripts/test/test-ticket-suite.sh --quick                # no stack, no secrets
+caffeinate -i ./scripts/test/test-ticket-suite.sh --live   # disposable stack only
+```
+
+It ends with `PASS`, `FAIL` or `NOT RUN` per part. Exit codes: 0 all that ran passed,
+1 missing prerequisite, 2 usage, 3 a part failed. The live part needs `pass-cli`, a local
+MariaDB with `mariadb` on `PATH`, a Java 25 `JAVA_HOME`, Google Chrome, and `npm ci` in
+`src/frontend` and `tests/e2e`. It starts the backend with an hourly limit of 25 and the
+override domain `allowed.e2e.test`, so both rules can be tested.
+
+> **Backend tests are currently not run.** `tasks.test` is disabled in
+> `src/backendng/build.gradle.kts`. The Gradle commands below compile the tests and report
+> success without executing them. The suite reports them as `NOT RUN`.
+
 | Layer | File | What it proves | Run |
 |---|---|---|---|
 | Unit | [`service/cyberdef/*Test.kt`](../src/backendng/src/test/kotlin/com/secman/service/cyberdef/) | arguments, input, ARN parsing, routing, submission, access, workflow, mailer | `./scripts/runbackendtests.sh --tests 'com.secman.service.cyberdef.*'` |
@@ -461,6 +479,9 @@ Behaviour worth knowing before you write a test against it:
 | Contract | [`McpToolPermissionsTest.kt`](../src/backendng/src/test/kotlin/com/secman/mcp/McpToolPermissionsTest.kt), [`CyberdefTicketControllerContractTest.kt`](../src/backendng/src/test/kotlin/com/secman/controller/CyberdefTicketControllerContractTest.kt) | exactly ten ticket tools, none that deletes, no `@Delete` on the controller | `./scripts/runbackendtests.sh --tests '*McpToolPermissionsTest' --tests '*CyberdefTicketControllerContractTest'` |
 | Role mapping | [`McpDelegationTicketPermissionTest.kt`](../src/backendng/src/test/kotlin/com/secman/service/McpDelegationTicketPermissionTest.kt) | role-to-permission mapping, the key's permission cap | `./scripts/runbackendtests.sh --tests 'com.secman.service.McpDelegationTicketPermissionTest'` |
 | End to end | [`test-e2e-mcp-cyberdef-ticket-lifecycle.sh`](../scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh) | create, query and retire over real JSON-RPC on a disposable stack, 41 assertions; skill `/mcp-cyberdef-ticket-lifecycle` | `caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh` |
+| REST API, end to end | [`test-e2e-ticket-rest.sh`](../scripts/test/test-e2e-ticket-rest.sh) | role matrix, field validation, dry run, idempotency, batch, routing and override, access by mapping, workgroup and sharing (with revocation), workflow, filters, counts, overdue, mail outbox, no delete, rate limit | `./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-ticket-rest.sh` |
+| Shell clients, end to end | [`test-e2e-ticket-clients.sh`](../scripts/test/test-e2e-ticket-clients.sh) | the scripts against a real backend: submit, batch, list, close, retire, reopen, comment, update feed, smoke check, exit codes | `./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-ticket-clients.sh` |
+| Browser | [`ticket-system.spec.ts`](../tests/e2e/ticket-system.spec.ts) | create with preview, owner close, defence reopen, bulk import, what an outsider sees, no page errors | `./scripts/test/test-ticket-suite.sh --live` |
 | Shell clients | [`cyberdef-scripts-test.sh`](../scripts/test/cyberdef-scripts-test.sh) | request construction, overrides, dry runs, batching, cursor, error codes, `--secrets aws`, the smoke check; loopback stub, no stack | `./scripts/test/cyberdef-scripts-test.sh` |
 | Credentials | [`mcp-credentials-test.sh`](../scripts/test/mcp-credentials-test.sh) | pass and AWS resolution, precedence, loop guard, no secret in argv or messages | `./scripts/test/mcp-credentials-test.sh` |
 | Live host | [`ticket-smoke.sh`](../scripts/cyberdef/ticket-smoke.sh) | tool list, no delete tool, list, dry-run create and status preview; read-only | `./scripts/cyberdef/ticket-smoke.sh --account 123456789012` |

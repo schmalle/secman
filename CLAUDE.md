@@ -128,6 +128,7 @@ cd src/frontend && npm test                              # frontend unit tier (n
 ./scripts/owasp-check.sh                                 # static OWASP gate, diff-scoped (--all audits, --verbose shows lines)
 ./scripts/test/owasp-check-test.sh                       # self-test for the gate above (fires-when-vulnerable, silent-when-correct)
 ./scripts/test/cyberdef-scripts-test.sh                  # scripts/cyberdef/ against a stub MCP server (no stack, no credentials)
+./scripts/test/test-ticket-suite.sh                      # whole account-ticket suite, --quick or --live (/ticket-testsuite)
 ./scripts/test/mcp-credentials-test.sh                   # --secrets pass|aws resolver with stub pass-cli/aws (no vault, no AWS, no stack)
 caffeinate -i ./scripts/test/run-isolated-e2e.sh -- ./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh  # ticket create/query/retire over MCP (/mcp-cyberdef-ticket-lifecycle)
 ./scripts/humanizer-scan.sh                              # code hygiene gate: length, comments, names (diff-scoped; --all audits)

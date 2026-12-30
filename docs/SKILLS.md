@@ -1,6 +1,6 @@
 # Which secman skill to use when
 
-Twenty-two skills live in `.claude/skills/` (Claude Code) and again in
+The skills live in `.claude/skills/` (Claude Code) and again in
 `.agents/skills/` (Codex). The two trees are one skill set: an edit to either
 side must be ported to the other in the same commit — see `CLAUDE.md`
 §"Tooling Conventions" and verify with `./scripts/check-skill-sync.sh`.
@@ -44,6 +44,8 @@ writes.
 | Audit retained/interrupted MCP assessment lifecycle data | `/cleanup-mcp-risk-assessment-lifecycle` | Removes verified runner-owned databases only |
 | Test requirement/use-case create, list, assign, delete, and list-again through MCP | `/mcp-requirement-use-case-lifecycle` | Disposable test DB only |
 | Test requirement export templates end to end | `/requirement-export-template` | Disposable test DB only |
+| Test the whole account-ticket system (MCP, REST, scripts, UI) | `/ticket-testsuite` | Disposable test DB only |
+| Test only ticket create/query/retire over MCP | `/mcp-cyberdef-ticket-lifecycle` | Disposable test DB only |
 | Get a fixture to click around in | `/createtestdata` | Manual fixture with explicit manifest cleanup |
 
 **Database-mutating skills use the isolated runner.** It creates a test-only
@@ -394,6 +396,13 @@ Every operation uses MCP. Cleanup is limited to the exact IDs returned by the
 create calls, including the failure trap, so the skill is safe to run against a
 shared instance when its delegated identity and key have the documented
 permissions.
+
+### `/ticket-testsuite` — account tickets, every surface
+Runs `./scripts/test/test-ticket-suite.sh`: shell clients, frontend unit tests, then MCP,
+REST, shell clients and browser pages on a disposable stack. Use
+`/mcp-cyberdef-ticket-lifecycle` for a faster MCP-only check. Backend ticket tests are
+reported as `NOT RUN` while the Gradle test task is disabled. See
+[CYBERDEF_TICKETS.md](CYBERDEF_TICKETS.md#tests-and-samples).
 
 ### `/createtestdata` — seed a fixture
 Additive only, nothing is deleted, fixtures accumulate without bound. Do not run

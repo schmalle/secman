@@ -256,6 +256,15 @@ SECMAN_BASE_URL="$SECMAN_HOST" \
   npx playwright test
 ```
 
+### Ticket system suite
+
+`./scripts/test/test-ticket-suite.sh` runs every account-ticket test that can run: shell
+clients, frontend unit tests, and on a disposable stack the MCP, REST, shell-client and
+browser tests. `--quick` and `--live` select half. Skill: `ticket-testsuite`. Coverage,
+prerequisites and exit codes are in
+[CYBERDEF_TICKETS.md](CYBERDEF_TICKETS.md#tests-and-samples). Backend ticket tests show as
+`NOT RUN` while `tasks.test` is disabled in `src/backendng/build.gradle.kts`.
+
 ### Ticket MCP lifecycle
 
 `./scripts/test/test-e2e-mcp-cyberdef-ticket-lifecycle.sh` creates, queries and retires account
