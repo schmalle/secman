@@ -2,6 +2,7 @@
   "mode": "pqc",
   "targetUrl": "https://www.example.com/",
   "awsAccountNumber": null,
+  "owner": "platform-team@example.org",
   "runKey": "secman-web-check-direct-v1:0000000000000000000000000000000000000000000000000000000000000000",
   "status": "SUCCESS",
   "completeCoverage": true,

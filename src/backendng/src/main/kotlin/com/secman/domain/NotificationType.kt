@@ -25,5 +25,11 @@ enum class NotificationType {
      * Rendered by [com.secman.service.WorkgroupOverdueNotificationService], not by the
      * outdated-asset templates; its log rows also back the once-per-UTC-day send guard.
      */
-    OVERDUE_WORKGROUP_DIGEST
+    OVERDUE_WORKGROUP_DIGEST,
+
+    /**
+     * Post-quantum readiness mail to asset owners, one log row per asset and recipient; the
+     * rows are also the duplicate guard of [com.secman.service.PqcOwnerMailService].
+     */
+    PQC_STATUS
 }

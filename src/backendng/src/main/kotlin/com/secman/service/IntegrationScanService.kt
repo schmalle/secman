@@ -3,6 +3,7 @@ package com.secman.service
 import com.secman.domain.*
 import com.secman.dto.*
 import com.secman.repository.IntegrationRepository
+import io.micronaut.context.event.ApplicationEventPublisher
 import io.micronaut.http.HttpStatus
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
@@ -26,7 +27,8 @@ class IntegrationScanService(private val validator: IntegrationRunValidator, pri
 open class IntegrationRunWriter(
     private val repository: IntegrationRepository,
     private val access: IntegrationAccessService,
-    private val exceptions: ExceptionMaterializationService
+    private val exceptions: ExceptionMaterializationService,
+    private val events: ApplicationEventPublisher<PqcReadinessDegradedEvent>
 ) {
     private val log = LoggerFactory.getLogger(IntegrationRunWriter::class.java)
 
@@ -84,8 +86,7 @@ open class IntegrationRunWriter(
         }
         request.inventory?.let { applyInventory(subject, run, it, request.status) }
         if (request.status != "FAILED" && request.status != "SKIPPED") request.pqc?.let { applyPqc(asset, run, it) }
-        if (request.status == "SUCCESS" &&
-            (scanner.source != "WEB_SECURITY" || request.inventory?.exposure?.reachability == "REACHABLE")) {
+        if (request.status == "SUCCESS" && (scanner.source != "WEB_SECURITY" || answered(request))) {
             asset.recordObservation(LocalDateTime.ofInstant(request.completedAt, ZoneOffset.UTC))
             repository.invalidateCurrentInventoryCaches()
         }
@@ -96,6 +97,11 @@ open class IntegrationRunWriter(
             request.inventory?.components?.size ?: 0, request.inventory?.completeCoverage ?: false)
         return ack(run, false)
     }
+
+    /** A web server answered: its page was reachable, or a TLS probe reached a conclusion. */
+    private fun answered(request: IntegrationRunRequest) =
+        request.inventory?.exposure?.reachability == "REACHABLE" ||
+            (request.pqc != null && request.pqc.status != INCONCLUSIVE)
 
     private fun newRun(validated: ValidatedIntegrationRun): IntegrationRun {
         val request = validated.request
@@ -128,9 +134,15 @@ open class IntegrationRunWriter(
         val (host, port) = IntegrationRunValidator.pqcEndpointOrNull(input.endpoint) ?: invalid("Invalid PQC endpoint")
         val stored = repository.pqcObservation(asset.id!!, host, port)
         if (stored != null && run.completedAt <= stored.observedAt) return
+        // A failed probe says nothing: the known result stays and visibly ages.
+        if (stored != null && stored.status != INCONCLUSIVE && input.status == INCONCLUSIVE) return
         val observation = stored ?: PqcObservation(assetId = asset.id!!, host = host, port = port, firstSeenAt = run.completedAt)
         observation.scannerId = run.scannerId
         observation.lastRunId = run.id!!
+        if (stored == null || stored.status != input.status) observation.statusChangedAt = run.completedAt
+        // Only a known good endpoint turning bad is reported, so a first import stays silent.
+        if (stored != null && stored.status in QUANTUM_SAFE && input.status in QUANTUM_UNSAFE)
+            events.publishEvent(PqcReadinessDegradedEvent(asset.id!!))
         observation.status = input.status
         observation.ipAddress = input.ip
         observation.tls13 = input.tls13
@@ -138,9 +150,9 @@ open class IntegrationRunWriter(
         observation.preferredGroup = input.preferredGroup
         observation.draftKyber = input.draftKyber
         observation.reason = input.reason?.filterNot { it.isISOControl() }
-        observation.certificateKey = input.certificateKey
-        observation.certificateSignature = input.certificateSignature
-        observation.certificateQuantumVulnerable = input.certificateQuantumVulnerable
+        observation.certificateKey = input.certificateKey ?: observation.certificateKey
+        observation.certificateSignature = input.certificateSignature ?: observation.certificateSignature
+        observation.certificateQuantumVulnerable = input.certificateQuantumVulnerable ?: observation.certificateQuantumVulnerable
         observation.observedAt = run.completedAt
         if (observation.id == null) repository.persist(observation)
     }
@@ -256,4 +268,10 @@ open class IntegrationRunWriter(
         IntegrationRunAck(run.id!!, run.scannerId, run.subjectId, run.status, run.accepted, run.resolved, replayed)
     private fun conflict(message: String): Nothing = throw HttpStatusException(HttpStatus.CONFLICT, message)
     private fun invalid(message: String): Nothing = throw HttpStatusException(HttpStatus.BAD_REQUEST, message)
+
+    private companion object {
+        const val INCONCLUSIVE = "INCONCLUSIVE"
+        val QUANTUM_SAFE = setOf("PQ_PREFERRED", "PQ_SUPPORTED")
+        val QUANTUM_UNSAFE = setOf("CLASSICAL_ONLY", "NO_TLS13")
+    }
 }

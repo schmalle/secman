@@ -227,6 +227,14 @@ below are decompression-bomb guards checked **before** any parse — not tuning 
 |---|---|---|
 | `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS` | empty (off) | comma-separated exact mail domains, such as `example.com,privacy.example.org`, that `POST /api/integrations/v1/privacy-notifications` may mail. The privacy contact comes from the source checker's command line and need not be a SecMan user, so this list keeps the endpoint from becoming a mail relay. Subdomains are not included automatically. Empty: the endpoint answers 403. |
 
+### Post-quantum owner mail (see `docs/PQC_READINESS.md`)
+
+| Var | Default | Effect |
+|---|---|---|
+| `SECMAN_PQC_OWNER_MAIL_ENABLED` | `false` | sends the daily status mail to owners of systems that are not or only partly post-quantum ready. |
+
+The schedule and limits are set in `application.yml` under `secman.pqc.owner-mail`: `cron` (06:50 daily), `reminder-days` (30) and `max-age-days` (30).
+
 ### Debug & logging
 | Var | Default | Effect |
 |---|---|---|

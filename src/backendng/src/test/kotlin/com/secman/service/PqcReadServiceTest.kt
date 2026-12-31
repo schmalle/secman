@@ -3,14 +3,19 @@ package com.secman.service
 import com.secman.domain.Asset
 import com.secman.domain.PqcObservation
 import com.secman.dto.IntegrationPage
+import com.secman.dto.PqcAssetFilter
 import com.secman.dto.PqcObservationFilter
 import com.secman.repository.IntegrationPageQuery
 import com.secman.repository.IntegrationRepository
+import com.secman.repository.PqcAssetQuery
+import com.secman.repository.PqcAssetRow
 import com.secman.testutil.TestDataFactory
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import io.mockk.*
+import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.entry
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -73,9 +78,50 @@ class PqcReadServiceTest {
         every { repository.pqcStatusCounts(false, setOf(5L)) } returns mapOf("NO_TLS13" to 2L, "PQ_PREFERRED" to 1L)
         every { repository.pqcVulnerableCertificates(false, setOf(5L)) } returns 2L
         every { repository.pqcLastObserved(false, setOf(5L)) } returns Instant.EPOCH
+        every { repository.pqcAssetCount(any()) } answers { firstArg<PqcAssetQuery>().rank.toLong() }
         val summary = service.summary(vuln)
         assertThat(summary.total).isEqualTo(3)
         assertThat(summary.byStatus).containsEntry("CLASSICAL_ONLY", 0L).containsEntry("NO_TLS13", 2L).hasSize(5)
         assertThat(summary.quantumVulnerableCertificates).isEqualTo(2)
+        assertThat(summary.assetsByVerdict).containsExactly(
+            entry("NOT_READY", 0L), entry("PARTIAL", 1L), entry("UNKNOWN", 2L), entry("READY", 3L))
+    }
+
+    @Test
+    fun `asset list rejects bad paging and verdicts and scopes a non-global caller`() {
+        listOf(Triple(-1, 50, PqcAssetFilter()), Triple(0, 101, PqcAssetFilter()), Triple(0, 50, PqcAssetFilter("BOGUS")),
+            Triple(0, 50, PqcAssetFilter(search = "a".repeat(201)))
+        ).forEach { (page, size, filter) ->
+            assertThatThrownBy { service.assets(page, size, filter, admin) }.isInstanceOf(HttpStatusException::class.java)
+        }
+        val query = slot<PqcAssetQuery>()
+        every { access.assetIds(vuln) } returns setOf(5L)
+        every { repository.pqcAssetCount(capture(query)) } returns 51
+        every { repository.pqcAssetRows(any(), 50, 50) } returns
+            listOf(PqcAssetRow(5, "a.example.test", "team", null, 1, 2, 1, Instant.EPOCH))
+        every { repository.currentAssetIdsAmong(listOf(5L)) } returns emptySet()
+
+        val page = service.assets(1, 50, PqcAssetFilter("PARTIAL", "A_"), vuln)
+
+        assertThat(query.captured).isEqualTo(PqcAssetQuery(false, setOf(5L), "%a!_%", 1))
+        assertThat(page.totalPages).isEqualTo(2)
+        assertThat(page.content.single().verdict).isEqualTo("PARTIAL")
+        assertThat(page.content.single().current).isFalse()
+    }
+
+    @Test
+    fun `export neutralizes formulas in every text cell`() {
+        every { repository.pqcAssetRows(any(), 0, 500) } returns listOf(
+            PqcAssetRow(5, "=HYPERLINK(1)", "@owner", "+1", 0, 1, 1, Instant.EPOCH))
+        every { repository.currentAssetIdsAmong(listOf(5L)) } returns setOf(5L)
+
+        val bytes = service.export(PqcAssetFilter(), admin)
+
+        XSSFWorkbook(bytes.inputStream()).use { workbook ->
+            val sheet = workbook.getSheetAt(0)
+            assertThat(sheet.lastRowNum).isEqualTo(1)
+            val cells = sheet.getRow(1).map { it.stringCellValue }
+            assertThat(cells.take(4)).containsExactly("'=HYPERLINK(1)", "'@owner", "'+1", "Not ready")
+        }
     }
 }

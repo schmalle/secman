@@ -1,8 +1,11 @@
 package com.secman.integration
 
+import com.secman.domain.NotificationLog
+import com.secman.domain.NotificationType
 import com.secman.domain.Workgroup
 import com.secman.dto.*
 import com.secman.repository.AssetRepository
+import com.secman.repository.NotificationLogRepository
 import com.secman.repository.UserRepository
 import com.secman.repository.WorkgroupRepository
 import com.secman.service.AssetCascadeDeleteService
@@ -28,6 +31,7 @@ class IntegrationDirectRunIntegrationTest {
     @Inject lateinit var assets: AssetRepository
     @Inject lateinit var groups: WorkgroupRepository
     @Inject lateinit var deletion: AssetCascadeDeleteService
+    @Inject lateinit var notifications: NotificationLogRepository
     @Inject lateinit var transactions: io.micronaut.transaction.TransactionOperations<java.sql.Connection>
 
     private val base = Instant.now().minusSeconds(7200)
@@ -280,6 +284,137 @@ class IntegrationDirectRunIntegrationTest {
         }
         val plain = token()
         assertThat(status { observations(plain) }).isEqualTo(HttpStatus.FORBIDDEN)
+    }
+
+    private fun column(assetId: Long, name: String): String? = transactions.executeRead<String?> { state ->
+        state.connection.prepareStatement("SELECT $name FROM pqc_observation WHERE asset_id = ?").use {
+            it.setLong(1, assetId)
+            it.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+        }
+    }
+
+    @Test
+    fun `a conclusive pqc-only run counts as an observation of the server`() {
+        val token = admin
+        val host = host()
+        val ack = post(token, body("https://$host/", 1, mode = "pqc", pqc = pqc(host)))
+        assertThat(assets.findById(ack.assetId).get().verifiedObservedAt).isNotNull()
+
+        val silent = host()
+        val inconclusive = post(token, body("https://$silent/", 1, mode = "pqc", pqc = pqc(silent, "INCONCLUSIVE")))
+        val partial = host()
+        val failed = post(token, body("https://$partial/", 1, mode = "pqc", status = "PARTIAL", pqc = pqc(partial)))
+            .let { it.assetId }
+        assertThat(assets.findById(inconclusive.assetId).get().verifiedObservedAt).isNull()
+        assertThat(assets.findById(failed).get().verifiedObservedAt).isNull()
+    }
+
+    @Test
+    fun `a run without certificate data keeps the stored certificate`() {
+        val token = admin
+        val host = host()
+        val ack = post(token, body("https://$host/", 1, pqc = pqc(host)))
+        post(token, body("https://$host/", 2, mode = "pqc", pqc = pqc(host, "PQ_PREFERRED").copy(
+            certificateKey = null, certificateSignature = null, certificateQuantumVulnerable = null)))
+        assertThat(column(ack.assetId, "status")).isEqualTo("PQ_PREFERRED")
+        assertThat(column(ack.assetId, "certificate_key")).isEqualTo("RSA-2048")
+        assertThat(column(ack.assetId, "certificate_signature")).isEqualTo("sha256WithRSAEncryption")
+        assertThat(column(ack.assetId, "certificate_quantum_vulnerable")).isIn("1", "true")
+    }
+
+    @Test
+    fun `an inconclusive probe never replaces a conclusive result`() {
+        val token = admin
+        val host = host()
+        val ack = post(token, body("https://$host/", 1, mode = "pqc", pqc = pqc(host)))
+        val observed = column(ack.assetId, "observed_at")
+        post(token, body("https://$host/", 2, mode = "pqc", pqc = pqc(host, "INCONCLUSIVE")))
+        assertThat(column(ack.assetId, "status")).isEqualTo("CLASSICAL_ONLY")
+        assertThat(column(ack.assetId, "observed_at")).isEqualTo(observed)
+    }
+
+    @Test
+    fun `owner is set on creation and over the placeholder only, by admins only`() {
+        val token = admin
+        fun owner(id: Long) = assets.findById(id).get().owner
+        fun run(token: String, host: String, minute: Long, owner: String?) =
+            post(token, body("https://$host/", minute).copy(owner = owner))
+        val created = host()
+        assertThat(owner(run(token, created, 1, "platform-team@example.org").assetId)).isEqualTo("platform-team@example.org")
+        assertThat(owner(run(token, created, 2, "other@example.org").assetId)).isEqualTo("platform-team@example.org")
+
+        val group = group()
+        val placeholder = host()
+        val id = assets.save(TestDataFactory.createAsset(placeholder, owner = "CLI-IMPORT").apply { workgroups.add(group) }).id!!
+        run(token(com.secman.domain.User.Role.VULN, group = group), placeholder, 1, "vuln@example.org")
+        assertThat(owner(id)).isEqualTo("CLI-IMPORT")
+        run(token, placeholder, 2, "team@example.org")
+        assertThat(owner(id)).isEqualTo("team@example.org")
+
+        listOf("a".repeat(256), "line\nbreak").forEach {
+            assertThat(status { run(token, host(), 1, it) }).isEqualTo(HttpStatus.BAD_REQUEST)
+        }
+    }
+
+    private fun pqcAssets(token: String, query: String = ""): PqcAssetPage = http.toBlocking().retrieve(
+        HttpRequest.GET<Any>("/api/pqc/assets$query").bearerAuth(token), PqcAssetPage::class.java)
+
+    @Test
+    fun `asset verdict is the worst endpoint, scoped, filtered, paged and exportable`() {
+        val group = group()
+        val marker = "v" + UUID.randomUUID().toString().take(8)
+        fun endpoint(name: String, port: Int, status: String, minute: Long) =
+            post(admin, body("https://$name/", minute, mode = "pqc",
+                pqc = pqc(name, status).copy(endpoint = "https://$name:$port/")))
+        val mixed = "$marker-a.example.test"
+        val ready = "$marker-b.example.test"
+        val hidden = "$marker-c.example.test"
+        asset(mixed, group)
+        asset(ready, group)
+        endpoint(mixed, 443, "PQ_PREFERRED", 1)
+        endpoint(mixed, 8443, "PQ_SUPPORTED", 2)
+        endpoint(mixed, 9443, "INCONCLUSIVE", 3)
+        endpoint(ready, 443, "PQ_PREFERRED", 1)
+        endpoint(hidden, 443, "NO_TLS13", 1)
+
+        val member = token(com.secman.domain.User.Role.VULN, group = group)
+        val page = pqcAssets(member)
+        assertThat(page.content.map { it.assetName to it.verdict }).containsExactly(mixed to "PARTIAL", ready to "READY")
+        assertThat(page.content.first().endpointCount).isEqualTo(3)
+        assertThat(page.content.first().affectedEndpointCount).isEqualTo(1)
+        assertThat(page.content.first().current).isTrue()
+        assertThat(pqcAssets(member, "?verdict=READY").content.map { it.assetName }).containsExactly(ready)
+        assertThat(pqcAssets(member, "?size=1&page=1").content.map { it.assetName }).containsExactly(ready)
+        assertThat(pqcAssets(admin, "?search=${marker.uppercase()}").content.map { it.assetName })
+            .containsExactly(hidden, mixed, ready)
+        val summary = http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/pqc/summary").bearerAuth(member), PqcSummaryDto::class.java)
+        assertThat(summary.assetsByVerdict).containsEntry("PARTIAL", 1L).containsEntry("READY", 1L).containsEntry("NOT_READY", 0L)
+
+        val xlsx = http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/pqc/assets/export?verdict=READY").bearerAuth(member), ByteArray::class.java)
+        assertThat(xlsx.take(2)).containsExactly('P'.code.toByte(), 'K'.code.toByte())
+        assertThat(status { pqcAssets(member, "?verdict=BOGUS") }).isEqualTo(HttpStatus.BAD_REQUEST)
+        assertThat(status { pqcAssets(token()) }).isEqualTo(HttpStatus.FORBIDDEN)
+    }
+
+    private fun preview(token: String, address: String): PqcSendResponse = http.toBlocking().retrieve(
+        HttpRequest.POST("/api/pqc/notifications/send", PqcSendRequest(onlyEmail = address)).bearerAuth(token),
+        PqcSendResponse::class.java)
+
+    @Test
+    fun `preview is admin only, lists the owner's affected assets and skips mailed ones`() {
+        val token = admin
+        val name = "owner-" + UUID.randomUUID().toString().take(8)
+        val address = "$name@example.test"
+        users.save(TestDataFactory.createUserWithRoles(name, address, com.secman.domain.User.Role.USER))
+        val host = host()
+        val ack = post(token, body("https://$host/", 1, mode = "pqc", pqc = pqc(host)).copy(owner = address))
+
+        assertThat(preview(token, address).recipients.single().assetCount).isEqualTo(1)
+        assertThat(status { preview(token(com.secman.domain.User.Role.VULN), address) }).isEqualTo(HttpStatus.FORBIDDEN)
+
+        notifications.save(NotificationLog(assetId = ack.assetId, assetName = host, ownerEmail = address,
+            notificationType = NotificationType.PQC_STATUS, status = "SENT"))
+        assertThat(preview(token, address).recipients).isEmpty()
     }
 
     @Test

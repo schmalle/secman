@@ -64,7 +64,8 @@ open class EmailTemplateRenderer {
             "cyberdef-ticket-update",
             "cyberdef-ticket-digest",
             "cyberdef-ticket-reminder",
-            "integration-privacy-inventory"
+            "integration-privacy-inventory",
+            "pqc-owner-status"
         )
     }
 

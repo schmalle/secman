@@ -6,6 +6,7 @@ import com.secman.dto.*
 import com.secman.repository.IntegrationRepository
 import com.secman.repository.UserRepository
 import com.secman.testutil.TestDataFactory
+import io.micronaut.context.event.ApplicationEventPublisher
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import io.mockk.*
@@ -24,7 +25,8 @@ class IntegrationRunWriterTest {
     private val users = mockk<UserRepository>()
     private val exceptions = mockk<ExceptionMaterializationService>()
     private val access = IntegrationAccessService(filters, users)
-    private val writer = IntegrationRunWriter(repository, access, exceptions)
+    private val events = mockk<ApplicationEventPublisher<PqcReadinessDegradedEvent>>(relaxed = true)
+    private val writer = IntegrationRunWriter(repository, access, exceptions, events)
     private val validator = IntegrationRunValidator(ObjectMapper().findAndRegisterModules())
     private val time = Instant.parse("2026-09-06T10:00:00Z")
     private val user = TestDataFactory.createAdminUser().also { it.id = 10 }
@@ -235,4 +237,27 @@ class IntegrationRunWriterTest {
         assertThatThrownBy { submit(run(1)) }.isInstanceOf(HttpStatusException::class.java)
         verify(exactly = 0) { repository.persist(any()) }
     }
+
+    @Test
+    fun `chat event fires only when a known good endpoint turns bad, not on first scan or replay`() {
+        var stored: PqcObservation? = null
+        val web = IntegrationScanner(id = 1, name = "web", source = "WEB_SECURITY", serviceUserId = 10)
+        every { repository.scannerForSubmission(1) } returns web
+        every { repository.pqcObservation(3, "a.example.test", 443) } answers { stored }
+        every { repository.persist(any<PqcObservation>()) } answers { stored = firstArg<PqcObservation>().also { it.id = 1 } }
+        fun run(key: String, minute: Long, status: String) = validator.validate(IntegrationRunRequest(1, 2, key, "SUCCESS", false,
+            time, time.plusSeconds(minute * 60), pqc = PqcObservationInput("https://a.example.test:443/", status)),
+            time.plusSeconds(3600))
+
+        writer.apply(run("first", 1, "CLASSICAL_ONLY"), auth)
+        writer.apply(run("fixed", 2, "PQ_PREFERRED"), auth)
+        verify(exactly = 0) { events.publishEvent(any()) }
+
+        val worse = run("worse", 3, "NO_TLS13")
+        writer.apply(worse, auth)
+        writer.apply(worse, auth)
+        verify(exactly = 1) { events.publishEvent(PqcReadinessDegradedEvent(3)) }
+        assertThat(stored!!.statusChangedAt).isEqualTo(time.plusSeconds(180))
+    }
 }
+

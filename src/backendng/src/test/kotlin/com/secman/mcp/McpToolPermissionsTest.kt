@@ -43,7 +43,7 @@ class McpToolPermissionsTest {
             "get_integration_run",
             "get_web_exposure_summary",
             "list_web_exposures",
-            "list_web_components",
+            "list_web_components", "list_pqc_assets",
         )
 
         for (tool in tools) {

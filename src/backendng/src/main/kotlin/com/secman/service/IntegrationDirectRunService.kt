@@ -24,6 +24,9 @@ data class DirectProvision(val scannerId: Long, val enabled: Boolean, val source
 /** Asset and subject a direct run applies to, and whether this call created the asset. */
 data class DirectSubject(val assetId: Long, val subjectId: Long, val assetCreated: Boolean)
 
+/** Owner of an auto-created asset until someone names a real one. */
+private const val PLACEHOLDER_OWNER = "CLI-IMPORT"
+
 /** Short transactions that must commit before the run itself is applied. */
 @Singleton
 open class IntegrationDirectProvisioner(
@@ -52,7 +55,9 @@ open class IntegrationDirectProvisioner(
 
     /** Resolves the single accessible asset for the host, auto-creating it for ADMIN callers only. */
     @Transactional
-    open fun resolveSubject(scannerId: Long, hostname: String, targetUrl: String, account: String?, auth: Authentication): DirectSubject {
+    open fun resolveSubject(scannerId: Long, hostname: String, request: DirectIntegrationRunRequest, auth: Authentication): DirectSubject {
+        val account = request.awsAccountNumber
+        val owner = request.owner?.trim()?.takeIf { it.isNotEmpty() }
         val accessible = repository.assetIdsByName(hostname, account).filter { assets.canAccessAsset(it, auth) }
         var created = false
         val assetId = when {
@@ -63,7 +68,7 @@ open class IntegrationDirectProvisioner(
             accessible.size == 1 -> accessible.single()
             "ADMIN" in auth.roles -> {
                 val caller = users.findByUsername(auth.name).orElseThrow { access.notFound() }
-                val asset = Asset(name = hostname, type = "SERVER", owner = "CLI-IMPORT", uri = targetUrl, cloudAccountId = account)
+                val asset = Asset(name = hostname, type = "SERVER", owner = owner ?: PLACEHOLDER_OWNER, uri = request.targetUrl, cloudAccountId = account)
                 asset.manualCreator = caller
                 asset.lastSeen = LocalDateTime.now()
                 repository.persist(asset)
@@ -77,9 +82,17 @@ open class IntegrationDirectProvisioner(
                 access.notFound()
             }
         }
+        if (!created && owner != null && "ADMIN" in auth.roles) replacePlaceholderOwner(assetId, owner, auth)
         val subject = repository.boundSubject(scannerId, assetId)
             ?: IntegrationSubject(scannerId = scannerId, assetId = assetId).also { repository.persist(it); repository.flush() }
         return DirectSubject(assetId, subject.id!!, created)
+    }
+
+    /** An owner somebody set is never overwritten. */
+    private fun replacePlaceholderOwner(assetId: Long, owner: String, auth: Authentication) {
+        val asset = repository.find(Asset::class.java, assetId)?.takeIf { it.owner == PLACEHOLDER_OWNER } ?: return
+        asset.owner = owner
+        log.info("Direct integration asset owner set: actor={} assetId={} outcome=success", logSafe(auth.name), assetId)
     }
 }
 
@@ -111,6 +124,7 @@ class IntegrationDirectRunService(
             val mode = MODES[request.mode] ?: invalid("Invalid mode")
             val hostname = hostname(request.targetUrl)
             if (request.awsAccountNumber != null && !ACCOUNT.matches(request.awsAccountNumber)) invalid("Invalid AWS account number")
+            if (request.owner != null && (request.owner.length > 255 || request.owner.any(Char::isISOControl))) invalid("Invalid owner")
             if (request.pqc != null && mode.source != "WEB_SECURITY") invalid("PQC observations are only accepted from WEB_SECURITY scanners")
             // Validate (and decode evidence) once with placeholder IDs, before anything is created.
             val validated = validator.validate(toRun(request, 1, 1))
@@ -121,7 +135,7 @@ class IntegrationDirectRunService(
             }
             val lock = hostLocks.computeIfAbsent(hostname) { Any() }
             val subject = synchronized(lock) {
-                provisioner.resolveSubject(scanner.scannerId, hostname, request.targetUrl, request.awsAccountNumber, auth)
+                provisioner.resolveSubject(scanner.scannerId, hostname, request, auth)
             }
             val bound = validated.request.copy(scannerId = scanner.scannerId, subjectId = subject.subjectId)
             val ack = writer.apply(validated.copy(request = bound, digest = validator.digest(bound)), auth, direct = true)

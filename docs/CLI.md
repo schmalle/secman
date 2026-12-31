@@ -364,6 +364,27 @@ one consolidated email covering all outdated assets they can access; an asset is
 notified at most once per day regardless of how many recipients it reaches. An asset
 with no recipients in any category is skipped (logged with `--verbose`).
 
+### `send-pqc-notifications` — post-quantum readiness owner mail
+
+```bash
+./scripts/secman send-pqc-notifications --dry-run
+./scripts/secman send-pqc-notifications --only-email owner@example.com
+./scripts/secman send-pqc-notifications --force --verbose
+```
+
+Mails owners of systems that are not or only partly post-quantum ready. The backend decides who is due. Requires `ADMIN`.
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | list recipients, send nothing |
+| `--only-email <address>` | mail this recipient only |
+| `--force` | ignore earlier mail and the reminder interval |
+| `--verbose`, `-v` | per-recipient delivery status |
+| `--username`, `--password` | or `SECMAN_ADMIN_NAME`, `SECMAN_ADMIN_PASS` |
+| `--backend-url` | or `SECMAN_HOST`, `SECMAN_BACKEND_URL`; default `http://localhost:8080` |
+
+Exit code 1 on an error or when any mail fails. Full behavior: [`PQC_READINESS.md`](PQC_READINESS.md).
+
 ### `send-notification-users` — per-AWS-account vulnerability emails
 
 All modes, including dry runs and verbose details, include only assets with actual

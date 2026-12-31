@@ -7,6 +7,14 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import java.time.Instant
 
+/** Which assets the per-asset PQC queries return; `rank` below zero means every verdict. */
+data class PqcAssetQuery(val unscoped: Boolean, val assetIds: Set<Long>, val search: String?, val rank: Int = -1)
+/** One grouped row of the per-asset list. */
+data class PqcAssetRow(
+    val assetId: Long, val assetName: String, val owner: String?, val cloudAccountId: String?, val rank: Int,
+    val endpointCount: Long, val affectedCount: Long, val lastObservedAt: Instant
+)
+
 /** Persistence operations used inside the integration services' transactions. */
 @Singleton
 class IntegrationRepository(private val em: EntityManager) {
@@ -81,6 +89,41 @@ class IntegrationRepository(private val em: EntityManager) {
     fun pqcLastObserved(unscoped: Boolean, assetIds: Set<Long>): Instant? = em.createQuery(
         "SELECT MAX(x.observedAt) FROM PqcObservation x WHERE (:unscoped = true OR x.assetId IN :assets)", Instant::class.java)
         .setParameter("unscoped", unscoped).setParameter("assets", assetIds.ifEmpty { setOf(-1L) }).singleResult
+
+    /** One row per scanned asset, worst verdict first, grouped, filtered and paged by the database. */
+    fun pqcAssetRows(query: PqcAssetQuery, offset: Int, limit: Int): List<PqcAssetRow> =
+        em.createQuery(PqcAssetSql.ROWS, Array<Any?>::class.java)
+            .setParameter("unscoped", query.unscoped).setParameter("assets", query.assetIds.ifEmpty { setOf(-1L) })
+            .setParameter("search", query.search).setParameter("rank", query.rank)
+            .setFirstResult(offset).setMaxResults(limit).resultList.map {
+                PqcAssetRow(it[0] as Long, it[1] as String, it[2] as String?, it[3] as String?, (it[4] as Number).toInt(),
+                    (it[5] as Number).toLong(), (it[6] as Number).toLong(), it[7] as Instant)
+            }
+
+    fun pqcAssetCount(query: PqcAssetQuery): Long = em.createQuery(PqcAssetSql.COUNT, Long::class.javaObjectType)
+        .setParameter("unscoped", query.unscoped).setParameter("assets", query.assetIds.ifEmpty { setOf(-1L) })
+        .setParameter("search", query.search).setParameter("rank", query.rank).singleResult
+
+    /** Which of these assets are in the current (24-hour) inventory. */
+    fun currentAssetIdsAmong(ids: Collection<Long>): Set<Long> {
+        if (ids.isEmpty()) return emptySet()
+        return em.createQuery(PqcAssetSql.CURRENT_AMONG, Long::class.javaObjectType).setParameter("ids", ids).resultList.toSet()
+    }
+
+    /** Keyset page of assets whose endpoints observed since [since] make them not or only partly ready. */
+    fun pqcMailCandidates(afterAssetId: Long, since: Instant, limit: Int): List<Array<Any?>> =
+        em.createQuery(PqcAssetSql.MAIL_CANDIDATES, Array<Any?>::class.java)
+            .setParameter("after", afterAssetId).setParameter("since", since).setMaxResults(limit).resultList
+
+    fun pqcAffectedEndpoints(assetIds: Collection<Long>, since: Instant): List<PqcObservation> =
+        em.createQuery(PqcAssetSql.AFFECTED_ENDPOINTS, PqcObservation::class.java)
+            .setParameter("ids", assetIds).setParameter("since", since).resultList
+
+    /** Latest successful PQC mail per (asset, lower-cased recipient). */
+    fun pqcLastMailed(assetIds: Collection<Long>): Map<Pair<Long, String>, Instant> =
+        em.createQuery(PqcAssetSql.LAST_MAILED, Array<Any?>::class.java)
+            .setParameter("type", NotificationType.PQC_STATUS).setParameter("ids", assetIds).resultList
+            .associate { ((it[0] as Long) to (it[1] as String)) to (it[2] as Instant) }
 
     /** Candidate asset IDs by exact (case-insensitive collation) name, optionally narrowed by AWS account; bounded. */
     fun assetIdsByName(name: String, cloudAccountId: String?): List<Long> = em.createQuery(

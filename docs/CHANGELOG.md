@@ -1,11 +1,19 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-31 — post-quantum readiness per asset
+
+- **Post-quantum readiness per asset, owner mail and server import (2026-12-31)** — `/vulnerabilities/pqc` shows one verdict per asset with Excel export and the MCP tool `list_pqc_assets`. `direct-runs` takes an optional `owner`, and a conclusive PQC probe counts as observation for non-Falcon assets. ADMINs can mail owners (UI, `send-pqc-notifications`, or daily with `SECMAN_PQC_OWNER_MAIL_ENABLED`, off by default); a new chat event reports regressions. Flyway V322. Deploy the backend before the scanner. An INCONCLUSIVE probe no longer replaces a known result, a PQC-only run no longer erases certificate data, and PQC runs can now resolve PQC findings. **Not verified**: backend Gradle tests were NOT run, because `tasks.test` is disabled in `src/backendng/build.gradle.kts`; the E2E and finalizer gates are pending. See `docs/PQC_READINESS.md`. **OWASP: A01/A03/A04/A09 touched**.
+
 ## 2026-12-31 — Docker production hardening
 
 - Docker images complete an empty database on first boot (`FreshInstallSchema`), run as uid 10001 (all-in-one port 80 → 8000), take the first admin password from `SECMAN_BOOTSTRAP_ADMIN_PASSWORD` and never print it. New migrations with indexes, constraints or seed data must also go into `db/fresh-install/supplement.sql`.
 ## 2026-12-30 — records of processing activities
 
 - **Records of processing activities (2026-12-30)** — a new **Data Protection** header tab (`/data-protection`) holds the controller's GDPR Art. 30(1) register, for `ADMIN` and `DPMANAGER` only (`/api/processing-activities`). `DPMANAGER` previously granted nothing, so existing holders gain access on deployment. Entries are DRAFT, ACTIVE or RETIRED; activation needs the mandatory details, only drafts can be deleted, and every changed field is kept with author, time and both values. Entries link to the Application Register, and a linked application cannot be deleted until it is unlinked. Controller details and an Excel export are included. Flyway V321 adds four tables. See `docs/DATA_PROTECTION.md`. **OWASP: A01/A03/A09 touched**.
+
+## 2026-12-30 — dependency refresh
+
+- **Dependency refresh (2026-12-30)** — Java 25 is the required minimum. Micronaut 5.2.11, KSP 2.3.16, Flyway 13.15.0, POI 6.0.1, Thymeleaf 3.1.8, OGNL 3.4.19, Spring core 7.1.1 and security-crypto 7.2.1, Logback 1.6.10, AWS SDK 2.61.9; frontend Astro 7.5.5, axios 1.23.0, a `domutils` 4.1.2 override that clears six high `npm audit` findings; `mcp-remote` 0.21.1; Playwright 1.66.1; Node 26 and Go 1.27 in build images and Go modules. **Verified**: `./gradlew build` (backend tests disabled), frontend tests and build, `npm audit`, Go tests, the ticket suite and the JS page scan on a disposable stack. **Not verified**: backend tests, container image builds, the CI workflow, `mcp-remote` against a live server.
 
 ## 2026-12-22 — SecChampion user view
 

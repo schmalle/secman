@@ -1,0 +1,9 @@
+{assetCount} system(s) you are responsible for are not post-quantum ready.
+Traffic recorded today could be decrypted later by a quantum computer.
+
+{rows}
+{truncation}
+This covers the TLS key exchange only. It is not a statement about certificates, SSH,
+stored data or the application.
+
+Details: {link}

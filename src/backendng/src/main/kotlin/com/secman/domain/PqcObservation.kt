@@ -26,5 +26,6 @@ class PqcObservation(
     @Column(name = "certificate_signature", length = 100) var certificateSignature: String? = null,
     @Column(name = "certificate_quantum_vulnerable") var certificateQuantumVulnerable: Boolean? = null,
     @Column(name = "first_seen_at", nullable = false) var firstSeenAt: Instant = Instant.EPOCH,
-    @Column(name = "observed_at", nullable = false) var observedAt: Instant = Instant.EPOCH
+    @Column(name = "observed_at", nullable = false) var observedAt: Instant = Instant.EPOCH,
+    @Column(name = "status_changed_at", nullable = false) var statusChangedAt: Instant = Instant.EPOCH
 )
