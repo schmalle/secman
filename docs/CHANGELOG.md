@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-31 — Docker production hardening
+
+- Docker images complete an empty database on first boot (`FreshInstallSchema`), run as uid 10001 (all-in-one port 80 → 8000), take the first admin password from `SECMAN_BOOTSTRAP_ADMIN_PASSWORD` and never print it. New migrations with indexes, constraints or seed data must also go into `db/fresh-install/supplement.sql`.
+
 ## 2026-12-22 — SecChampion user view
 
 - **SecChampion user view (2026-12-22)** — a SECCHAMPION can switch to "user view" from the header. The backend then runs every web request without ADMIN and SECCHAMPION, so assets, findings, counts and exports shrink to personal grants and pages needing those roles disappear, exactly as for a plain user; other roles are kept. The session cookie `secman_view=user` can only remove rights and is never sent by CLI, MCP or the extensions. Code that authorizes a web request from the database row must use `User.effectiveRoles`, not `User.roles`. Exports taken in user view stay valid. See `docs/AUTHORIZATION_REWORK.md`. **OWASP: A01/A07 touched**.

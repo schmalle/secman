@@ -81,10 +81,15 @@ ENV FRONTEND_URL=http://localhost
 ENV SECMAN_BACKEND_URL=http://localhost
 # TLS terminates at the ALB; the auth cookie must still be marked Secure.
 ENV SECMAN_AUTH_COOKIE_SECURE=true
-# Flyway assumes a schema that already exists (Hibernate auto-DDL creates it on
-# first boot). Keep disabled for a FRESH database; set to true for an existing
-# production schema that is migrated by Flyway.
-ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=false
+# A new database is completed on first boot (FreshInstallSchema), then Flyway migrates it on
+# upgrades. Set FLYWAY_DATASOURCES_DEFAULT_ENABLED=false only for a database that an older
+# image created, which has no Flyway history.
+ENV SECMAN_FRESH_INSTALL_SCHEMA=true
+ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=true
+# The first admin password comes from SECMAN_BOOTSTRAP_ADMIN_PASSWORD, never from the logs.
+ENV SECMAN_BOOTSTRAP_PRINT_PASSWORD=false
+# Only nginx is reachable from outside the container.
+ENV SECMAN_BACKEND_HOST=127.0.0.1
 # JVM sizing — tune together with the ECS task size (docs/DOCKER_AWS.md).
 #
 # Percentage, not -Xmx: an explicit -Xmx silently ignores the cgroup limit, so it
@@ -107,12 +112,19 @@ ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=false
 # HeapDumpPath at a mount if you need dumps to outlive the container.
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=45.0 -XX:InitialRAMPercentage=12.5 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp/secman-backend-oom.hprof -XX:+ExitOnOutOfMemoryError"
 
-# nginx front door (TLS terminates at the ALB)
-EXPOSE 80
+# Unprivileged runtime user. It can write only to the audit log and nginx state.
+RUN groupadd --system --gid 10001 secman \
+ && useradd --system --uid 10001 --gid secman --no-create-home secman \
+ && mkdir -p /app/logs \
+ && chown -R secman:secman /app/logs /var/log/nginx /var/lib/nginx
+USER 10001:10001
+
+# nginx front door (TLS terminates at the ALB). Above 1024, as it does not run as root.
+EXPOSE 8000
 
 # /health is proxied to the Micronaut health endpoint — the container is
 # healthy only when nginx AND the backend are up.
 HEALTHCHECK --interval=15s --timeout=5s --retries=12 --start-period=90s \
-  CMD curl -sf http://localhost:80/health || exit 1
+  CMD curl -sf http://localhost:8000/health || exit 1
 
 ENTRYPOINT ["/app/entrypoint.sh"]

@@ -63,6 +63,12 @@ COPY --from=builder /build/package.json /app/package.json
 COPY docker/frontend/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
+# Unprivileged runtime user (nginx listens above 1024).
+RUN addgroup -S -g 10001 secman \
+ && adduser -S -u 10001 -G secman -H secman \
+ && chown -R secman:secman /etc/nginx/ssl /var/log/nginx /var/lib/nginx
+USER 10001:10001
+
 EXPOSE 8443
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=6 --start-period=15s \

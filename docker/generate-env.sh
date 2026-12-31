@@ -49,12 +49,13 @@ secman_ensure_env_file() {
   echo "[generate-env] $env_file not found — creating it from $(basename "$env_example") with fresh secrets."
   cp "$env_example" "$env_file"
 
-  local jwt enc_pw enc_salt db_pw db_root_pw
+  local jwt enc_pw enc_salt db_pw db_root_pw admin_pw
   jwt="$(secman_gen b64_32)"
   enc_pw="$(secman_gen hex_32)"
   enc_salt="$(secman_gen hex_8)"
   db_pw="$(secman_gen hex_12)"
   db_root_pw="$(secman_gen hex_12)"
+  admin_pw="$(secman_gen hex_12)"
 
   set_kv() { secman_sedi "s|^$1=.*|$1=$2|" "$env_file"; }
 
@@ -63,6 +64,7 @@ secman_ensure_env_file() {
   set_kv SECMAN_ENCRYPTION_SALT "$enc_salt"
   set_kv DB_PASSWORD "$db_pw"
   set_kv DB_ROOT_PASSWORD "$db_root_pw"
+  set_kv SECMAN_BOOTSTRAP_ADMIN_PASSWORD "$admin_pw"
 
   echo "[generate-env] Wrote $env_file. Review it (URLs, DB_CONNECT, SMTP, etc.) before production use."
   if [[ "$mode" == "rds" ]]; then

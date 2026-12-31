@@ -5,6 +5,11 @@
 # the container, which is simpler and safer than in-container resurrection.
 set -u
 
+if [[ -z "${SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS:-}" ]]; then
+    echo "[entrypoint] WARNING: SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS is unset. Behind a load balancer" \
+        "all users share one login rate limit. Set it to 127.0.0.1/32,::1/128,<load balancer subnets>."
+fi
+
 echo "[entrypoint] starting Micronaut backend on 127.0.0.1:8080"
 # shellcheck disable=SC2086 — JAVA_OPTS is intentionally word-split
 java ${JAVA_OPTS:-} -jar /app/app.jar &
@@ -16,7 +21,7 @@ echo "[entrypoint] starting Astro SSR server on 127.0.0.1:4321"
 HOST=127.0.0.1 PORT=4321 node /app/frontend/server/entry.mjs &
 FRONTEND_PID=$!
 
-echo "[entrypoint] starting nginx on :80"
+echo "[entrypoint] starting nginx on :8000"
 nginx -g 'daemon off;' &
 NGINX_PID=$!
 

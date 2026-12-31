@@ -2,7 +2,7 @@
 
 Single-container deployment: the **Astro SSR web server** and the **Micronaut
 backend** run together in one image, fronted by an internal **nginx** on port
-80. Designed for AWS (ECR + ECS/Fargate behind an ALB), but runs anywhere
+8000. Designed for AWS (ECR + ECS/Fargate behind an ALB), but runs anywhere
 Docker runs. The database is **not** part of the container — point it at
 Amazon RDS (MariaDB) or any reachable MariaDB 11.4.
 
@@ -42,14 +42,14 @@ to AWS ECS/Fargate, where the database is **always RDS**.
 
 ```
                         ┌──────────────────────────── container ───────────────────────────┐
-   ALB (TLS, :443)      │  nginx :80                                                       │
+   ALB (TLS, :443)      │  nginx :8000                                                     │
   ───────────────────►  │   ├── /api/, /oauth/, /mcp, /health ──► Micronaut  127.0.0.1:8080│──► RDS MariaDB
                         │   ├── /_astro/, static assets ───────► served from disk          │
                         │   └── all other routes (SSR pages) ──► Astro/Node 127.0.0.1:4321 │
                         └──────────────────────────────────────────────────────────────────┘
 ```
 
-- TLS terminates at the ALB; nginx listens on plain HTTP :80 inside.
+- TLS terminates at the ALB; nginx listens on plain HTTP :8000 inside.
 - The backend (8080) and the Astro server (4321) bind to loopback only —
   nothing but nginx is reachable from outside the container.
 - The entrypoint (`docker/aws/entrypoint.sh`) starts all three processes and
@@ -109,7 +109,9 @@ lives in `docs/ENVIRONMENT.md`; the deployment-critical set:
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`, `SMTP_ENABLE_TLS` | e-mail notifications |
 | `OPENROUTER_API_KEY` (+ `AI_RISK_ASSESSMENT_ENABLED=true`) | AI-assisted risk assessment |
 | `FALCON_CLIENT_ID`, `FALCON_CLIENT_SECRET`, `FALCON_CLOUD_REGION` | CrowdStrike Falcon integration |
-| `FLYWAY_DATASOURCES_DEFAULT_ENABLED` | `false` (default) for a **fresh** DB — Hibernate creates the schema; `true` for an existing Flyway-managed schema |
+| `FLYWAY_DATASOURCES_DEFAULT_ENABLED` | `true` (default). `false` only for a database an earlier image created |
+| `SECMAN_BOOTSTRAP_ADMIN_PASSWORD` | first `admin` password, required while no user exists |
+| `SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS` | loopback plus load balancer subnets |
 | `JAVA_OPTS` | JVM sizing + OOM behaviour. Default `-XX:MaxRAMPercentage=45.0 -XX:InitialRAMPercentage=12.5 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp/secman-backend-oom.hprof -XX:+ExitOnOutOfMemoryError`. See [Memory sizing](#memory-sizing) |
 | `SECMAN_MEM_LIMIT` | compose only — container memory limit the heap percentage is computed from (default `2g`, mirrors the Fargate task memory) |
 | `SECMAN_AUTH_COOKIE_SECURE` | `true` (default). Only set `false` for plain-HTTP local testing |
@@ -118,7 +120,7 @@ lives in `docs/ENVIRONMENT.md`; the deployment-critical set:
 
 ```bash
 # individual -e flags
-docker run -d --name secman -p 80:80 \
+docker run -d --name secman -p 80:8000 \
   -e DB_CONNECT="jdbc:mariadb://host.docker.internal:3306/secman" \
   -e DB_USERNAME=secman \
   -e DB_PASSWORD=changeme \
@@ -128,13 +130,14 @@ docker run -d --name secman -p 80:80 \
   -e FRONTEND_URL=http://localhost \
   -e SECMAN_BACKEND_URL=http://localhost \
   -e SECMAN_AUTH_COOKIE_SECURE=false \
+  -e SECMAN_BOOTSTRAP_ADMIN_PASSWORD="<12+ characters>" \
   secman-aio
 
 # or with an env file (never commit it)
-docker run -d --name secman -p 80:80 --env-file secman.env secman-aio
+docker run -d --name secman -p 80:8000 --env-file secman.env secman-aio
 ```
 
-Verify: `curl -s http://localhost/health` → `{"status":"UP"}`, then open
+Verify: `curl -s http://localhost/health` (host port 80) → `{"status":"UP"}`, then open
 `http://localhost/`.
 
 ### AWS: injecting secrets the right way
@@ -149,18 +152,20 @@ from **AWS Secrets Manager** or **SSM Parameter Store** at container start:
   "containerDefinitions": [{
     "name": "secman",
     "image": "<account>.dkr.ecr.<region>.amazonaws.com/secman-aio:latest",
-    "portMappings": [{ "containerPort": 80, "protocol": "tcp" }],
+    "portMappings": [{ "containerPort": 8000, "protocol": "tcp" }],
     "environment": [
       { "name": "DB_CONNECT",  "value": "jdbc:mariadb://mydb.xyz.rds.amazonaws.com:3306/secman" },
       { "name": "DB_USERNAME", "value": "secman" },
       { "name": "FRONTEND_URL",       "value": "https://secman.example.com" },
-      { "name": "SECMAN_BACKEND_URL", "value": "https://secman.example.com" }
+      { "name": "SECMAN_BACKEND_URL", "value": "https://secman.example.com" },
+      { "name": "SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS", "value": "127.0.0.1/32,::1/128,<alb-subnet-cidr-a>,<alb-subnet-cidr-b>" }
     ],
     "secrets": [
       { "name": "DB_PASSWORD",                "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/db-password" },
       { "name": "JWT_SECRET",                 "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/jwt-secret" },
       { "name": "SECMAN_ENCRYPTION_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/enc-password" },
       { "name": "SECMAN_ENCRYPTION_SALT",     "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/enc-salt" },
+      { "name": "SECMAN_BOOTSTRAP_ADMIN_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/admin-password" },
       { "name": "SMTP_PASSWORD",              "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/smtp-password" },
       { "name": "OPENROUTER_API_KEY",         "valueFrom": "arn:aws:secretsmanager:<region>:<account>:secret:secman/openrouter-key" }
     ],
@@ -188,6 +193,7 @@ aws secretsmanager create-secret --name secman/db-password        --secret-strin
 aws secretsmanager create-secret --name secman/jwt-secret         --secret-string "$(openssl rand -base64 32)"
 aws secretsmanager create-secret --name secman/enc-password       --secret-string "$(openssl rand -hex 32)"
 aws secretsmanager create-secret --name secman/enc-salt           --secret-string "$(openssl rand -hex 8)"
+aws secretsmanager create-secret --name secman/admin-password     --secret-string "$(openssl rand -hex 16)"
 ```
 
 The ECS **execution role** needs read access to those secrets:
@@ -217,14 +223,14 @@ ARN in `valueFrom` plus `ssm:GetParameters` on the role.)
    run Fargate on ARM64 with `"runtimePlatform": {"cpuArchitecture": "ARM64"}`.)
 
 2. **Database** — RDS MariaDB 11.4, security group opened to the ECS tasks on
-   3306. Create an empty `secman` database; the first boot creates the schema
-   (leave `FLYWAY_DATASOURCES_DEFAULT_ENABLED=false`).
+   3306. Create an empty `secman` database; the first boot creates and completes the
+   schema.
 
 3. **ECS service** — Fargate, 1 vCPU / 2 GB to start, the task definition
    above, in private subnets with NAT (the backend calls out to CrowdStrike /
    OpenRouter / GitHub if those features are enabled).
 
-4. **ALB** — HTTPS listener (ACM certificate) → target group on port 80,
+4. **ALB** — HTTPS listener (ACM certificate) → target group on port 8000,
    health check path **`/health`** (success code 200, start period is long:
    the backend takes ~60–90 s to boot). Point `FRONTEND_URL` /
    `SECMAN_BACKEND_URL` at the public HTTPS URL.
@@ -233,6 +239,21 @@ ARN in `valueFrom` plus `ssm:GetParameters` on the role.)
    without sticky sessions. Background jobs (materialized-view refresh,
    schedulers) run in **every** task; keep a single task unless you have
    reviewed the schedulers for multi-instance safety.
+
+## Production settings
+
+- **First admin.** The images never print a password. Set `SECMAN_BOOTSTRAP_ADMIN_PASSWORD` (12+ characters,
+  from Secrets Manager). The backend refuses to start an empty install without it. Sign in as `admin`,
+  then change the password. The variable is ignored once a user exists.
+- **Client addresses.** Set `SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS` to `127.0.0.1/32,::1/128` plus the
+  load balancer subnets. Without it all users share one login rate limit.
+- **Load balancer timeout.** Raise the ALB idle timeout to 960 seconds, or long imports and mail runs are cut off:
+  `aws elbv2 modify-load-balancer-attributes --load-balancer-arn <arn> --attributes Key=idle_timeout.timeout_seconds,Value=960`
+- **Non-root.** The containers run as uid 10001. The all-in-one image listens on port **8000**.
+- **Database.** A new, empty database is completed on first boot and migrated by Flyway on upgrades.
+  A database created by an earlier image has no Flyway history: keep
+  `FLYWAY_DATASOURCES_DEFAULT_ENABLED=false` for it. It also never received the data that only
+  migrations add (for example the product classification rules).
 
 ## Memory sizing
 
@@ -291,7 +312,7 @@ size of the live heap (~1 GiB) — make sure the destination can hold it.
 | Pages render but API calls fail with 401 | `SECMAN_AUTH_COOKIE_SECURE=true` while testing over plain HTTP — use HTTPS (ALB) or set it to `false` locally |
 | OAuth callback loops / wrong redirect | `FRONTEND_URL` / `SECMAN_BACKEND_URL` must be the public HTTPS URL, not `localhost` |
 | E-mails contain `localhost` links | same two URL variables |
-| Schema errors on first boot against a fresh DB | ensure `FLYWAY_DATASOURCES_DEFAULT_ENABLED=false` so Hibernate creates the schema |
+| Startup fails on a migration with "already exists" | database created by an earlier image: set `FLYWAY_DATASOURCES_DEFAULT_ENABLED=false` |
 
 ---
 *See also: `docker/docker-compose.yml` + `docker/compose-up.sh` (run the same

@@ -52,7 +52,8 @@ docker run -d \
   -e SECMAN_AUTH_COOKIE_SECURE=false \
   -e FRONTEND_URL="https://localhost:8443" \
   -e SECMAN_BACKEND_URL="https://localhost:8443" \
-  -e FLYWAY_DATASOURCES_DEFAULT_ENABLED=false \
+  -e SECMAN_BOOTSTRAP_ADMIN_PASSWORD="${SECMAN_BOOTSTRAP_ADMIN_PASSWORD:-}" \
+  -e SECMAN_BOOTSTRAP_PRINT_PASSWORD=true \
   -p 8080:8080 \
   secman-backend
 

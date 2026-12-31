@@ -76,8 +76,7 @@ thing in K8s the way it is in ECS task defs; instead set
 
 Identical to the ECS runbook's Step 3: an RDS **MariaDB 11.4** instance
 (`db.t3.small` to start), an **empty** `secman` database (Hibernate
-auto-DDL creates the schema on first boot — leave
-`FLYWAY_DATASOURCES_DEFAULT_ENABLED=false`), and a security group that will
+and Flyway set it up on first boot), and a security group that will
 allow inbound 3306 from the EKS pods' security group (Fargate pods get their
 own ENI/security group via `awsvpc`-style networking — the exact SG is
 determined by the cluster's Fargate pod execution role/subnet config; the
@@ -160,7 +159,7 @@ docker/eks/secrets-setup.sh --optional
 ```
 
 Creates the same `secman/db-password`, `secman/jwt-secret`,
-`secman/enc-password`, `secman/enc-salt` secrets in Secrets Manager as the
+`secman/enc-password`, `secman/enc-salt`, `secman/admin-password` secrets in Secrets Manager as the
 ECS runbook (Step 4 there), an IAM policy scoped to `secman/*`, and an IRSA
 role (`secmanExternalSecretsRole`) trusting the cluster's OIDC provider for
 the `system:serviceaccount:secman:secman-external-secrets` identity.
@@ -179,6 +178,7 @@ Every `REPLACE_WITH_*` token in `docker/eks/*.yaml` needs a real value:
 |---|---|---|
 | `configmap.yaml` | `DB_CONNECT` | the RDS JDBC URL from Step 2 |
 | `configmap.yaml` | `FRONTEND_URL`, `SECMAN_BACKEND_URL` | `$PUBLIC_URL` |
+| `configmap.yaml` | `REPLACE_WITH_VPC_SUBNET_CIDRS` | pod and ALB subnet CIDRs, comma-separated (login rate limits) |
 | `serviceaccount.yaml` | `role-arn` | the role ARN printed by `secrets-setup.sh` |
 | `secretstore.yaml` | `region` | `$AWS_REGION` |
 | `deployment-backend.yaml`, `deployment-frontend.yaml` | `image:` | the ECR image URIs printed by `build-push.sh` |
