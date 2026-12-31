@@ -14,9 +14,11 @@ data:
   # TLS terminates at the ALB (re-encrypted to the frontend pod, see
   # ingress.yaml) — the auth cookie must still be marked Secure.
   SECMAN_AUTH_COOKIE_SECURE: "true"
-  # false = fresh RDS database: Hibernate auto-creates the schema on first
-  # boot. Set true once the schema is Flyway-managed (existing deployment).
-  FLYWAY_DATASOURCES_DEFAULT_ENABLED: "false"
+  # "false" only for a database an older image created (no Flyway history).
+  FLYWAY_DATASOURCES_DEFAULT_ENABLED: "true"
+  # Pod subnets (where the frontend nginx runs) and ALB subnets, so login rate limits
+  # apply per user.
+  SECMAN_ONBOARDING_TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128,REPLACE_WITH_VPC_SUBNET_CIDRS"
   # 75% is safe here (unlike docker/aws/Dockerfile's 45%): this Deployment
   # runs ONLY the JVM in its container — no nginx/node sharing the cgroup.
   # Tune together with deployment-backend.yaml's resources.limits.memory.

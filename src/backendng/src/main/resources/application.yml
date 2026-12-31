@@ -254,6 +254,9 @@ micronaut:
         connect-timeout: 10s
 
 secman:
+  schema:
+    # Completes an EMPTY database on first boot (see FreshInstallSchema). The Docker images enable it.
+    fresh-install: ${SECMAN_FRESH_INSTALL_SCHEMA:false}
   debug: ${SECMAN_DEBUG:false}
   auth:
     # Controls the Secure flag on auth cookies (HTTPS-only transmission)

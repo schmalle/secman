@@ -31,7 +31,9 @@ open class DefaultAdminBootstrapper(
     @Value("\${DB_CONNECT:}") private val dbConnect: String = "",
     @Value("\${SECMAN_E2E_ADMIN_NAME:}") private val isolatedAdminName: String = "",
     @Value("\${SECMAN_E2E_ADMIN_EMAIL:}") private val isolatedAdminEmail: String = "",
-    @Value("\${SECMAN_E2E_ADMIN_PASS:}") private val isolatedAdminPass: String = ""
+    @Value("\${SECMAN_E2E_ADMIN_PASS:}") private val isolatedAdminPass: String = "",
+    @Value("\${SECMAN_BOOTSTRAP_ADMIN_PASSWORD:}") private val suppliedPassword: String = "",
+    @Value("\${SECMAN_BOOTSTRAP_PRINT_PASSWORD:true}") private val printPassword: Boolean = true
 ) : ApplicationEventListener<ApplicationStartupEvent> {
 
     private val log = LoggerFactory.getLogger(DefaultAdminBootstrapper::class.java)
@@ -54,6 +56,8 @@ open class DefaultAdminBootstrapper(
 
         private const val PASSWORD_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#\$%&*"
         private const val GENERATED_PASSWORD_LENGTH = 20
+        private const val MIN_SUPPLIED_PASSWORD_LENGTH = 12
+        private const val MAX_PASSWORD_LENGTH = 200
 
         fun generateSecurePassword(): String {
             val random = SecureRandom()
@@ -64,7 +68,19 @@ open class DefaultAdminBootstrapper(
     }
 
     override fun onApplicationEvent(event: ApplicationStartupEvent) {
+        requireUsablePassword()
         bootstrapDefaultAdmin()
+    }
+
+    /** Fails the boot, outside the catch below, rather than leave an empty install without a usable admin. */
+    private fun requireUsablePassword() {
+        if (isolatedTest || userRepository.count() > 0) return
+        check(suppliedPassword.isEmpty() || suppliedPassword.length in MIN_SUPPLIED_PASSWORD_LENGTH..MAX_PASSWORD_LENGTH) {
+            "SECMAN_BOOTSTRAP_ADMIN_PASSWORD must be $MIN_SUPPLIED_PASSWORD_LENGTH to $MAX_PASSWORD_LENGTH characters"
+        }
+        check(suppliedPassword.isNotEmpty() || printPassword) {
+            "No users exist. Set SECMAN_BOOTSTRAP_ADMIN_PASSWORD to create the first admin."
+        }
     }
 
     @Transactional
@@ -76,7 +92,11 @@ open class DefaultAdminBootstrapper(
                 return
             }
 
-            val generatedPassword = if (isolatedTest) isolatedAdminPass else generateSecurePassword()
+            val generatedPassword = when {
+                isolatedTest -> isolatedAdminPass
+                suppliedPassword.isNotEmpty() -> suppliedPassword
+                else -> generateSecurePassword()
+            }
             val adminName = if (isolatedTest) isolatedAdminName else DEFAULT_ADMIN_USERNAME
             val adminEmail = if (isolatedTest) isolatedAdminEmail else DEFAULT_ADMIN_EMAIL
 
@@ -91,6 +111,10 @@ open class DefaultAdminBootstrapper(
             userRepository.save(admin)
             if (isolatedTest) {
                 log.info("Isolated test admin created (username={})", adminName)
+                return
+            }
+            if (suppliedPassword.isNotEmpty()) {
+                log.info("Default admin user created (username={}) with the supplied password", adminName)
                 return
             }
             log.warn("Default admin user created (username={}); generated credential printed to console only, never logged", DEFAULT_ADMIN_USERNAME)

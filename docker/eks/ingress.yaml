@@ -16,6 +16,8 @@ metadata:
   namespace: secman
   annotations:
     alb.ingress.kubernetes.io/scheme: internet-facing
+    # Imports and mail runs stay silent for minutes; matches the backend idle timeout.
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=960
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
     alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:REPLACE_WITH_AWS_REGION:REPLACE_WITH_ACCOUNT_ID:certificate/REPLACE_WITH_CERT_ID"

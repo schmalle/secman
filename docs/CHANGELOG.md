@@ -1,5 +1,8 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-31 — Docker production hardening
+
+- Docker images complete an empty database on first boot (`FreshInstallSchema`), run as uid 10001 (all-in-one port 80 → 8000), take the first admin password from `SECMAN_BOOTSTRAP_ADMIN_PASSWORD` and never print it. New migrations with indexes, constraints or seed data must also go into `db/fresh-install/supplement.sql`.
 ## 2026-12-30 — records of processing activities
 
 - **Records of processing activities (2026-12-30)** — a new **Data Protection** header tab (`/data-protection`) holds the controller's GDPR Art. 30(1) register, for `ADMIN` and `DPMANAGER` only (`/api/processing-activities`). `DPMANAGER` previously granted nothing, so existing holders gain access on deployment. Entries are DRAFT, ACTIVE or RETIRED; activation needs the mandatory details, only drafts can be deleted, and every changed field is kept with author, time and both values. Entries link to the Application Register, and a linked application cannot be deleted until it is unlinked. Controller details and an Excel export are included. Flyway V321 adds four tables. See `docs/DATA_PROTECTION.md`. **OWASP: A01/A03/A09 touched**.

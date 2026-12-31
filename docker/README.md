@@ -39,7 +39,8 @@ AWS by changing one variable.
 ```
 
 The helper creates `docker/.env` from `.env.example` on first run, filling in
-freshly generated `JWT_SECRET`, encryption password/salt, and DB passwords.
+freshly generated `JWT_SECRET`, encryption password/salt, DB passwords and the first
+`admin` password (`SECMAN_BOOTSTRAP_ADMIN_PASSWORD` in `docker/.env`).
 Review it before real use. Open `http://localhost:8080` (default host port).
 
 **Database mode is a single switch:**
@@ -121,8 +122,7 @@ three pieces isolated rather than bundled into one image.
 
 # Open https://localhost:8443 (accept the self-signed certificate warning)
 
-# Get the auto-generated admin password
-docker logs secman-backend 2>&1 | grep "Password:"
+# Log in as "admin" with SECMAN_BOOTSTRAP_ADMIN_PASSWORD from docker/.env
 ```
 
 Raw compose (no wrapper):
@@ -153,7 +153,8 @@ export SECMAN_ENCRYPTION_SALT="$(openssl rand -hex 8)"
 # 3. Start everything
 ./docker/start-all.sh
 
-# 4. Open https://localhost:8443, get the admin password as above
+# 4. Open https://localhost:8443 and log in as "admin". The generated password is in
+#    `docker logs secman-backend` (manual scripts only).
 ```
 
 #### Scripts Reference
@@ -214,8 +215,8 @@ docker logs secman-backend
 
 ### Can't login
 ```bash
-# Admin password is generated on FIRST start only
-# If you purged and restarted, check for the new password
+# Compose: "admin" + SECMAN_BOOTSTRAP_ADMIN_PASSWORD from docker/.env (read on FIRST start only).
+# Manual scripts: the generated password is in the first-start logs.
 docker logs secman-backend 2>&1 | grep -A5 "ADMIN"
 ```
 

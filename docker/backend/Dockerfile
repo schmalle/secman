@@ -6,6 +6,11 @@ FROM eclipse-temurin:25-jre
 LABEL maintainer="secman"
 LABEL description="Secman backend (Micronaut/Kotlin)"
 
+# curl for the HEALTHCHECK; the JRE image does not ship it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Copy the pre-built fat JAR from the host
@@ -26,9 +31,13 @@ ENV SECMAN_BACKEND_URL=https://localhost:8443
 # fallback here would eventually leak into a real deployment. Inject them at
 # `docker run -e` / compose `env_file` time. See docker/README.md.
 
-# Disable Flyway on fresh Docker databases — Hibernate auto-DDL creates the full schema.
-# Flyway migrations assume pre-existing tables (created by Hibernate on existing deployments).
-ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=false
+# A new database is completed on first boot (FreshInstallSchema), then Flyway migrates it on
+# upgrades. Set FLYWAY_DATASOURCES_DEFAULT_ENABLED=false only for a database that an older
+# image created, which has no Flyway history.
+ENV SECMAN_FRESH_INSTALL_SCHEMA=true
+ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=true
+# The first admin password comes from SECMAN_BOOTSTRAP_ADMIN_PASSWORD, never from the logs.
+ENV SECMAN_BOOTSTRAP_PRINT_PASSWORD=false
 
 # JVM tuning for container.
 #
@@ -38,8 +47,14 @@ ENV FLYWAY_DATASOURCES_DEFAULT_ENABLED=false
 # the JVM is the only process in this image.
 #
 # On OOM: dump, then exit, so the HEALTHCHECK/orchestrator restarts a clean JVM instead of
-# leaving a poisoned one serving traffic. /app is writable; mount it to keep dumps.
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/secman-backend-oom.hprof -XX:+ExitOnOutOfMemoryError"
+# leaving a poisoned one serving traffic. Mount /tmp to keep dumps.
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp/secman-backend-oom.hprof -XX:+ExitOnOutOfMemoryError"
+
+RUN groupadd --system --gid 10001 secman \
+ && useradd --system --uid 10001 --gid secman --no-create-home secman \
+ && mkdir -p /app/logs \
+ && chown secman:secman /app/logs
+USER 10001:10001
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=12 --start-period=60s \
   CMD curl -sf http://localhost:8080/health || exit 1

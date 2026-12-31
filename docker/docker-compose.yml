@@ -30,9 +30,9 @@ services:
     # like ECS. 2g mirrors the documented Fargate task memory (docs/DOCKER_AWS.md).
     mem_limit: ${SECMAN_MEM_LIMIT:-2g}
     ports:
-      # host:container — container always serves plain HTTP on :80.
+      # host:container — container always serves plain HTTP on :8000.
       # Front it with a TLS-terminating reverse proxy / ALB in production.
-      - "${SECMAN_HTTP_PORT:-8080}:80"
+      - "${SECMAN_HTTP_PORT:-8080}:8000"
     env_file:
       - .env
     depends_on:
@@ -43,7 +43,7 @@ services:
         condition: service_healthy
         required: false
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:80/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
       interval: 15s
       timeout: 5s
       retries: 12

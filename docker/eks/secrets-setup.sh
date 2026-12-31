@@ -39,6 +39,8 @@ create_secret_if_missing secman/db-password "$DB_PW"
 create_secret_if_missing secman/jwt-secret "$(openssl rand -base64 32)"
 create_secret_if_missing secman/enc-password "$(openssl rand -hex 32)"
 create_secret_if_missing secman/enc-salt "$(openssl rand -hex 8)"
+# First "admin" login. Read it back from Secrets Manager, then change it in the UI.
+create_secret_if_missing secman/admin-password "$(openssl rand -hex 16)"
 
 if [[ "${1:-}" == "--optional" ]]; then
   read -rsp "SMTP password (blank to skip): " SMTP_PW; echo
