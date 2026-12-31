@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2026-12-30 — records of processing activities
+
+- **Records of processing activities (2026-12-30)** — a new **Data Protection** header tab (`/data-protection`) holds the controller's GDPR Art. 30(1) register, for `ADMIN` and `DPMANAGER` only (`/api/processing-activities`). `DPMANAGER` previously granted nothing, so existing holders gain access on deployment. Entries are DRAFT, ACTIVE or RETIRED; activation needs the mandatory details, only drafts can be deleted, and every changed field is kept with author, time and both values. Entries link to the Application Register, and a linked application cannot be deleted until it is unlinked. Controller details and an Excel export are included. Flyway V321 adds four tables. See `docs/DATA_PROTECTION.md`. **OWASP: A01/A03/A09 touched**.
+
 ## 2026-12-22 — SecChampion user view
 
 - **SecChampion user view (2026-12-22)** — a SECCHAMPION can switch to "user view" from the header. The backend then runs every web request without ADMIN and SECCHAMPION, so assets, findings, counts and exports shrink to personal grants and pages needing those roles disappear, exactly as for a plain user; other roles are kept. The session cookie `secman_view=user` can only remove rights and is never sent by CLI, MCP or the extensions. Code that authorizes a web request from the database row must use `User.effectiveRoles`, not `User.roles`. Exports taken in user view stay valid. See `docs/AUTHORIZATION_REWORK.md`. **OWASP: A01/A07 touched**.

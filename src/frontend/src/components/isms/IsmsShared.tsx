@@ -12,12 +12,16 @@ export const errorMessage = (e: unknown, fallback = 'Something went wrong'): str
  * Page frame: title, access gate and a shared error slot. The role check reads
  * sessionStorage like the sidebar; the backend remains the real boundary.
  */
-export function IsmsPage({ title, subtitle, actions, children, embedded }: {
+export function IsmsPage({
+  title, subtitle, actions, children, embedded, roles = ISMS_ROLES,
+  denied = 'Access denied. The ISMS workspace requires the ADMIN, SECCHAMPION or ISMS_MANAGER role.',
+}: {
   title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode; embedded?: boolean;
+  roles?: readonly string[]; denied?: string;
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => {
-    const check = () => setAllowed(hasRole([...ISMS_ROLES]));
+    const check = () => setAllowed(hasRole([...roles]));
     check();
     window.addEventListener('userLoaded', check);
     return () => window.removeEventListener('userLoaded', check);
@@ -35,7 +39,7 @@ export function IsmsPage({ title, subtitle, actions, children, embedded }: {
       {allowed === null && <div className="text-muted">Loading...</div>}
       {allowed === false && (
         <div className="alert alert-danger" role="alert">
-          Access denied. The ISMS workspace requires the ADMIN, SECCHAMPION or ISMS_MANAGER role.
+          {denied}
         </div>
       )}
       {allowed && children}
