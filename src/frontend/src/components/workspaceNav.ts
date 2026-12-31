@@ -2,8 +2,8 @@
  * Workspace navigation, as data.
  *
  * The sidebar used to be one long rail. It is now split into workspaces chosen
- * from the header: Compliance, Vulnerabilities, ISMS (ADMIN, SECCHAMPION, ISMS_MANAGER)
- * and (ADMIN only) Administration.
+ * from the header: Compliance, Vulnerabilities, ISMS (ADMIN, SECCHAMPION, ISMS_MANAGER),
+ * Data Protection (ADMIN, DPMANAGER) and (ADMIN only) Administration.
  * Everything here is pure so the node:test tier can cover the role gates, the
  * path-to-workspace mapping and the "no link was lost" invariant. The header
  * and the sidebar are separate Astro islands; each derives the active workspace
@@ -14,6 +14,7 @@
  */
 
 import { ADMIN_NAV, activeHrefForPath, type AdminNavGroup, type AdminNavItem } from './adminNav';
+import { DATA_PROTECTION_NAV, canSeeDataProtection } from './dataprotection/dataProtectionNav';
 import { ISMS_NAV, canSeeIsms } from './isms/ismsNav';
 import {
     canAccessAccountOnboarding,
@@ -27,7 +28,7 @@ import {
 } from '../utils/permissions';
 
 /** The header workspaces; each owns one sidebar. */
-export type WorkspaceId = 'compliance' | 'vulnerabilities' | 'isms' | 'administration';
+export type WorkspaceId = 'compliance' | 'vulnerabilities' | 'isms' | 'dataprotection' | 'administration';
 
 export const WORKSPACE_STORAGE_KEY = 'secman.workspace';
 
@@ -35,6 +36,7 @@ export const WORKSPACE_LABELS: Record<WorkspaceId, string> = {
     compliance: 'Compliance',
     vulnerabilities: 'Vulnerabilities',
     isms: 'ISMS',
+    dataprotection: 'Data Protection',
     administration: 'Administration',
 };
 
@@ -230,15 +232,21 @@ const ISMS: WorkspaceSection[] = ISMS_NAV.map((group) => ({
     items: group.items.map((item) => ({ ...item, visible: canSeeIsmsGate })),
 }));
 
+const DATA_PROTECTION: WorkspaceSection[] = DATA_PROTECTION_NAV.map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({ ...item, visible: (c: NavContext) => canSeeDataProtection(c.roles) })),
+}));
+
 export const WORKSPACES: Record<WorkspaceId, WorkspaceSection[]> = {
     compliance: COMPLIANCE,
     vulnerabilities: VULNERABILITIES,
     isms: ISMS,
+    dataprotection: DATA_PROTECTION,
     administration: ADMINISTRATION,
 };
 
 // Tab order: Vulnerabilities leads for everyone who can use it.
-const ORDER: WorkspaceId[] = ['vulnerabilities', 'compliance', 'isms', 'administration'];
+const ORDER: WorkspaceId[] = ['vulnerabilities', 'compliance', 'isms', 'dataprotection', 'administration'];
 
 /** Sections of one workspace holding only what `ctx` may see; emptied sections drop out. */
 export function sectionsFor(workspace: WorkspaceId, ctx: NavContext): WorkspaceSection[] {
@@ -280,6 +288,7 @@ const PATH_PREFIXES: Array<[string, WorkspaceId]> = [
     ['/admin/classification-rules', 'vulnerabilities'], ['/scans', 'vulnerabilities'],
     ['/admin/add-system', 'vulnerabilities'], ['/admin/ec2-compliance', 'vulnerabilities'],
     ['/isms', 'isms'],
+    ['/data-protection', 'dataprotection'],
     ['/admin', 'administration'],
 ];
 
@@ -322,6 +331,7 @@ export function workspaceLanding(workspace: WorkspaceId, ctx: NavContext): strin
     if (workspace === 'administration') return '/admin';
     if (workspace === 'vulnerabilities') return '/assets';
     if (workspace === 'isms') return '/isms';
+    if (workspace === 'dataprotection') return '/data-protection';
     if (hasReqAccess(ctx.roles)) return '/requirements';
     if (ctx.roles.length > 0) return '/riskassessment';
     return '/assets';
