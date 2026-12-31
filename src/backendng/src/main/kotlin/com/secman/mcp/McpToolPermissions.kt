@@ -62,7 +62,7 @@ object McpToolPermissions {
         setOf(INTEGRATIONS_READ) to listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
-            "list_web_exposures", "list_web_components",
+            "list_web_exposures", "list_web_components", "list_pqc_assets",
         ),
         setOf(REQUIREMENTS_READ) to listOf(
             "get_requirements", "list_use_cases", "export_requirements",
@@ -193,7 +193,7 @@ object McpToolPermissions {
         putAll(listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
-            "list_web_exposures", "list_web_components",
+            "list_web_exposures", "list_web_components", "list_pqc_assets",
         ).associateWith { setOf(INTEGRATIONS_READ) })
         putAll(table(
             setOf(ASSETS_READ) to listOf(

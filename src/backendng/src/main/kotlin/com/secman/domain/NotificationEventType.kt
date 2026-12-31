@@ -56,6 +56,12 @@ enum class NotificationEventType(
         "ISMS items overdue",
         "Daily reminder that ISMS document reviews, corrective actions or risk treatments are past " +
             "their due date. Details stay in the access-controlled ISMS dashboard."
+    ),
+
+    PQC_READINESS_DEGRADED(
+        "Post-quantum readiness got worse",
+        "A scanned endpoint moved from a post-quantum key exchange to a classical one. Details stay " +
+            "behind the access-controlled post-quantum readiness page."
     );
 
     companion object {

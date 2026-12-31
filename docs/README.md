@@ -66,6 +66,7 @@ Start with [installation](../INSTALL.md) for a new checkout or [deployment](DEPL
 - [Paperclip](PAPERCLIP.md)
 - [Paperclip risk assessment automation](PAPERCLIP_RISK_ASSESSMENT_AUTOMATION.md)
 - [Integration results](INTEGRATION_RESULTS.md)
+- [Post-quantum readiness](PQC_READINESS.md)
 - [Extension integration overview](EXTENSIONS.md)
 - [Mobile relay](RELAY.md)
 - [Standalone MCP client](../scripts/mcp/README.md)

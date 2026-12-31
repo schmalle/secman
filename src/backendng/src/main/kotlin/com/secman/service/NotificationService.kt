@@ -275,6 +275,7 @@ class NotificationService(
             NotificationType.OUTDATED_LEVEL2 -> "⚠️ URGENT: $assetCount Outdated Asset(s) Require Immediate Action"
             NotificationType.NEW_VULNERABILITY -> "New Vulnerabilities Detected: $assetCount Vulnerability(ies)"
             NotificationType.OVERDUE_WORKGROUP_DIGEST -> WorkgroupOverdueNotificationService.SUBJECT
+            NotificationType.PQC_STATUS -> "Post-quantum readiness of $assetCount system(s)"
         }
     }
 

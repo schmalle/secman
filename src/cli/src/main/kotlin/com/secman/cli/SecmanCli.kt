@@ -27,6 +27,7 @@ import com.secman.cli.commands.NotifyNewAccountsCommand
 import com.secman.cli.commands.SendPatchNotificationsCommand
 import com.secman.cli.commands.SendApplicationRegisterRemindersCommand
 import com.secman.cli.commands.SendEolNotificationsCommand
+import com.secman.cli.commands.SendPqcNotificationsCommand
 import com.secman.cli.commands.SendExceptionExpiryRemindersCommand
 import com.secman.cli.commands.ServersCommand
 import com.secman.cli.commands.UserAccessOverviewCommand
@@ -353,6 +354,9 @@ class SecmanCli {
             args[0] == "send-eol-notifications" -> {
                 runPicocli(SendEolNotificationsCommand::class.java, args)
             }
+            args[0] == "send-pqc-notifications" -> {
+                runPicocli(SendPqcNotificationsCommand::class.java, args)
+            }
             args[0] == "alert-github-repo-owners" -> {
                 runPicocli(AlertGithubRepoOwnersCommand::class.java, args)
             }
@@ -416,6 +420,7 @@ class SecmanCli {
                 notify-new-accounts    Notify users about new AWS account mappings created in the last N hours
                 send-exception-expiry-reminders  Notify vulnerability exception owners about exceptions expiring soon
                 send-eol-notifications  Email account owners about software/OS reaching end of life within N months
+                send-pqc-notifications  Email owners about systems that are not post-quantum ready (ADMIN)
 
               End of Life:
                 eol-sync               Download the EOL catalogue and re-match secman's inventory (ADMIN)
@@ -487,6 +492,7 @@ class SecmanCli {
             "s3" to "manage-user-mappings-s3",
             "eol" to "eol-sync",
             "eol-notifications" to "send-eol-notifications",
+            "pqc-notifications" to "send-pqc-notifications",
         )
 
         private val commandHelpTexts = mapOf(
@@ -951,6 +957,38 @@ class SecmanCli {
                   secman send-eol-notifications --include-already-eol --only-email owner@example.com
 
                 See also: secman help eol-sync
+            """.trimIndent(),
+
+            "send-pqc-notifications" to """
+                secman send-pqc-notifications - Email owners about post-quantum readiness
+
+                Usage: secman send-pqc-notifications [options]
+
+                Requires: ADMIN role
+
+                Description:
+                  Sends each owner one mail listing their systems that are not or only partly
+                  post-quantum ready. An owner hears about a system again only after its status
+                  changed or the reminder interval passed. Systems with an AWS account go to the
+                  account's owners, workgroup members and sharing targets; others go to the asset
+                  owner when it names a SecMan user.
+
+                Options:
+                  --dry-run                Preview planned recipients without sending emails
+                  --only-email <email>     Only notify this address (case-insensitive)
+                  --force                  Ignore earlier mail and the reminder interval
+                  --verbose, -v            Per-recipient delivery status
+                  --username <user>        Backend username (or SECMAN_ADMIN_NAME env var)
+                  --password <pass>        Backend password (or SECMAN_ADMIN_PASS env var)
+                  --backend-url <url>      Backend API URL (or SECMAN_HOST / SECMAN_BACKEND_URL)
+
+                Exit codes:
+                  0  Success (or dry run completed)
+                  1  Partial failure or unexpected error
+
+                Examples:
+                  secman send-pqc-notifications --dry-run
+                  secman send-pqc-notifications --only-email owner@example.com
             """.trimIndent(),
 
             "manage-user-mappings" to """

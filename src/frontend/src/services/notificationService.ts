@@ -22,7 +22,7 @@ export interface NotificationLog {
   assetId: number | null;
   assetName: string;
   ownerEmail: string;
-  notificationType: 'OUTDATED_LEVEL1' | 'OUTDATED_LEVEL2' | 'NEW_VULNERABILITY';
+  notificationType: 'OUTDATED_LEVEL1' | 'OUTDATED_LEVEL2' | 'NEW_VULNERABILITY' | 'PQC_STATUS';
   sentAt: string;
   status: 'SENT' | 'FAILED' | 'PENDING';
   errorMessage: string | null;

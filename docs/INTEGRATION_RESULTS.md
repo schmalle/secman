@@ -188,6 +188,12 @@ Request body: the `POST /runs` fields minus `scannerId`/`subjectId`, plus
 | `awsAccountNumber` | `null` or 9-12 digits; narrows asset matching to `cloudAccountId` |
 | `runKey`, `status`, `completeCoverage`, `startedAt`, `completedAt`, `metadataJson`, `findings`, `inventory` | exactly as in `POST /runs` |
 | `pqc` | optional, see [Post-quantum TLS readiness](#post-quantum-tls-readiness) |
+| `owner` | optional, at most 255 characters, no control characters (else 400); blank counts as omitted |
+
+`owner` is only metadata and grants no access. It is stored when the call creates the
+asset (`ADMIN`), or when an `ADMIN` call finds an asset whose owner is still the
+placeholder `CLI-IMPORT`. It never replaces any other owner, and a `VULN` call never
+changes the owner of an existing asset.
 
 Response 200: `{ runId, scannerId, subjectId, assetId, assetCreated, status, accepted, resolved, replayed }`.
 `assetCreated` is true only when this call created the asset. Errors keep generic
@@ -218,8 +224,8 @@ Server algorithm:
    `name` equals it (case-insensitive collation, at most 50) and, when
    `awsAccountNumber` is set, whose `cloudAccountId` equals it. Only candidates
    passing `AssetFilterService.canAccessAsset` count. Exactly one is used; more than
-   one is 409; none creates the asset for `ADMIN` (type `SERVER`, owner `CLI-IMPORT` as
-   in `POST /api/vulnerabilities/cli-add`, `uri = targetUrl`, `cloudAccountId =
+   one is 409; none creates the asset for `ADMIN` (type `SERVER`, the request's `owner`,
+   else `CLI-IMPORT` as in `POST /api/vulnerabilities/cli-add`, `uri = targetUrl`, `cloudAccountId =
    awsAccountNumber`, `manualCreator` = caller) and is 404 for `VULN`, which reveals
    nothing about assets outside the caller's scope. A creator gets no access from
    `manualCreator`; a `VULN` user later needs a workgroup, account or domain grant.
@@ -273,20 +279,66 @@ Storage: table `pqc_observation` (V314), the latest observation per
 `(asset_id, host, port)` (unique `uk_pqc_observation_endpoint`; foreign keys to asset,
 scanner and the last run). A run overwrites a row only when its `completedAt` is newer
 than the stored `observed_at`, because two direct modes can report the same endpoint;
-`first_seen_at` is kept from creation. The table stores observations, not findings:
-the extension still reports a `WEB-TLS-PQC-*` finding for non-ready endpoints, which
-follows the normal finding lifecycle. Absence never deletes an observation.
+`first_seen_at` is kept from creation. An `INCONCLUSIVE` result never replaces a
+conclusive one; the row, including `observed_at`, stays and ages. Certificate fields
+that are `null` keep the stored values. `status_changed_at` (V322, backfilled from
+`first_seen_at`) records when the stored status last changed. The table stores
+observations, not findings: the extension still reports a `WEB-TLS-PQC-*` finding for
+non-ready endpoints, which follows the normal finding lifecycle. Its PQC mode sends
+`completeCoverage=true` after a successful probe, so a fixed endpoint's finding is
+resolved. Absence never deletes an observation.
+
+A `SUCCESS` web run counts as a verified observation of the asset when its inventory
+says `REACHABLE`, or its `pqc` status is not `INCONCLUSIVE`. Falcon-managed assets still
+follow Falcon contact only ([current assets](CURRENT_ASSETS.md)).
+
+When a stored endpoint moves from `PQ_PREFERRED` or `PQ_SUPPORTED` to `CLASSICAL_ONLY`
+or `NO_TLS13`, the chat event `PQC_READINESS_DEGRADED` is published after commit. The
+message holds a link and no host name. A first scan publishes nothing.
 
 Reads (`ADMIN`, `VULN`, `SECCHAMPION`), stored-record authorization like run history,
 filtered and paged in the query (ADMIN/SECCHAMPION are global):
 
-- `GET /api/pqc/summary` returns `{ total, byStatus{all five statuses}, quantumVulnerableCertificates, lastObservedAt }`.
+- `GET /api/pqc/summary` returns `{ total, byStatus{all five statuses}, quantumVulnerableCertificates, lastObservedAt,
+  assetsByVerdict{ READY, PARTIAL, NOT_READY, UNKNOWN } }`.
 - `GET /api/pqc/observations?page=0&size=50&status=&search=` returns
   `{ content[], page, size, totalElements, totalPages }`. `size` is 1-100, `page` at
   least 0, `status` one of the five values, `search` at most 200 characters and a
   case-insensitive substring of host or asset name (bound parameter, `%`, `_` and the
   escape character are escaped). Violations are 400. Order: `NO_TLS13`, `CLASSICAL_ONLY`,
   `INCONCLUSIVE`, `PQ_SUPPORTED`, `PQ_PREFERRED`, then host and port.
+- `GET /api/pqc/assets?page=0&size=50&verdict=&search=` returns one row per scanned asset:
+  `{ assetId, assetName, owner, cloudAccountId, verdict, endpointCount,
+  affectedEndpointCount, lastObservedAt, current }` in the same page envelope. The worst
+  endpoint decides the verdict: `NOT_READY` (`NO_TLS13`, `CLASSICAL_ONLY`), then `PARTIAL`
+  (`PQ_SUPPORTED`), `UNKNOWN` (`INCONCLUSIVE`), `READY`; rows are ordered that way, then by
+  name. Affected endpoints are those behind `NOT_READY` or `PARTIAL`. `current` says
+  whether the asset is in the 24-hour inventory. `search` matches asset name or owner.
+- `GET /api/pqc/assets/export?verdict=&search=` returns all matching rows as `.xlsx`,
+  with sanitized cells. The export is logged.
+
+Verdicts cover the TLS key exchange only.
+
+### Owner status mail
+
+`POST /api/pqc/notifications/send` (`ADMIN` only) takes `{ dryRun, onlyEmail, force }`.
+`dryRun` defaults to `true`. It returns `{ status (SUCCESS | PARTIAL), dryRun,
+assetsConsidered, recipientsResolved, emailsSent, emailsFailed, unmappedAssets[] (at most
+50 names), recipients[{ email, assetCount, sent, failureReason }] }`. A second run while
+one is active is 409.
+
+- An asset is due when its verdict is `NOT_READY` or `PARTIAL`, judged on endpoints
+  observed within `max-age-days` (30), and the recipient has had no successful mail about
+  it since its status changed, or the last one is older than `reminder-days` (30).
+  `force` ignores earlier mail.
+- Recipients: the AWS account's owners, granted workgroup members and sharing targets.
+  Without an account, or if it resolves nobody, the asset owner, only if it names an
+  existing SecMan user (user name or email).
+- One mail per recipient, at most 200 endpoint rows. Each attempt is stored per asset in
+  `notification_log` as `PQC_STATUS`.
+
+The same run can be scheduled ([environment](ENVIRONMENT.md)) or started with
+`send-pqc-notifications` ([CLI](CLI.md)). User guide: [PQC_READINESS.md](PQC_READINESS.md).
 
 Asset deletion removes the asset's `pqc_observation` rows: bulk deletion clears the
 table with the other integration rows and `AssetCascadeDeleteService` removes the rows
@@ -297,7 +349,7 @@ security-extended, visual) and its PQC mode call `POST /direct-runs` with the ma
 `mode`; the PQC mode sends the `pqc` block of each probed endpoint.
 
 Rollout: V314 adds the nullable unique `integration_scanner.system_key` and the new
-table; both are additive. Deploy the backend first, then the extension and the
+table; both are additive. V322 adds `pqc_observation.status_changed_at`. Deploy the backend first, then the extension and the
 frontend. Rollback: older code ignores the new column and table. Do not drop the
 tables or the column as a rollback shortcut; their foreign keys retain history, and
 dropping `pqc_observation` discards the readiness baseline.

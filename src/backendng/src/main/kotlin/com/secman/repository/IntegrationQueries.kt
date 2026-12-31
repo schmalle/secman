@@ -35,3 +35,39 @@ enum class IntegrationCountQuery(val sql: String) {
     WEB_CSS("SELECT COUNT(x) FROM WebComponent x, IntegrationSubject s WHERE x.subjectId = s.id AND s.assetId IN (SELECT a.id FROM Asset a WHERE ${AssetCurrentnessSql.JPQL}) AND x.state = 'OPEN' AND x.category = 'CSS_LIBRARY' AND (:unscoped = true OR s.assetId IN :assets)"),
     WEB_SERVERS("SELECT COUNT(x) FROM WebComponent x, IntegrationSubject s WHERE x.subjectId = s.id AND s.assetId IN (SELECT a.id FROM Asset a WHERE ${AssetCurrentnessSql.JPQL}) AND x.state = 'OPEN' AND x.category = 'WEB_SERVER' AND (:unscoped = true OR s.assetId IN :assets)");
 }
+
+/**
+ * Closed per-asset PQC queries, written out so that nothing is assembled from fragments; values are always bound.
+ * The rank is the verdict in [com.secman.dto.PqcVerdict] order, so the worst endpoint of an asset wins.
+ */
+object PqcAssetSql {
+    /** A rank below zero means every verdict. */
+    const val ROWS = "SELECT a.id, a.name, a.owner, a.cloudAccountId, " +
+        "MIN(CASE x.status WHEN 'NO_TLS13' THEN 0 WHEN 'CLASSICAL_ONLY' THEN 0 " +
+        "WHEN 'PQ_SUPPORTED' THEN 1 WHEN 'INCONCLUSIVE' THEN 2 ELSE 3 END), COUNT(x.id), " +
+        "SUM(CASE WHEN x.status IN ('NO_TLS13', 'CLASSICAL_ONLY', 'PQ_SUPPORTED') THEN 1 ELSE 0 END), MAX(x.observedAt) " +
+        "FROM PqcObservation x, Asset a WHERE x.assetId = a.id AND " +
+        "(:unscoped = true OR a.id IN :assets) AND (:search IS NULL " +
+        "OR LOWER(a.name) LIKE :search ESCAPE '!' OR LOWER(a.owner) LIKE :search ESCAPE '!') " +
+        "GROUP BY a.id, a.name, a.owner, a.cloudAccountId HAVING :rank < 0 OR " +
+        "MIN(CASE x.status WHEN 'NO_TLS13' THEN 0 WHEN 'CLASSICAL_ONLY' THEN 0 " +
+        "WHEN 'PQ_SUPPORTED' THEN 1 WHEN 'INCONCLUSIVE' THEN 2 ELSE 3 END) = :rank " +
+        "ORDER BY MIN(CASE x.status WHEN 'NO_TLS13' THEN 0 WHEN 'CLASSICAL_ONLY' THEN 0 " +
+        "WHEN 'PQ_SUPPORTED' THEN 1 WHEN 'INCONCLUSIVE' THEN 2 ELSE 3 END), a.name, a.id"
+    const val COUNT = "SELECT COUNT(a.id) FROM Asset a WHERE a.id IN " +
+        "(SELECT x.assetId FROM PqcObservation x GROUP BY x.assetId HAVING :rank < 0 OR " +
+        "MIN(CASE x.status WHEN 'NO_TLS13' THEN 0 WHEN 'CLASSICAL_ONLY' THEN 0 " +
+        "WHEN 'PQ_SUPPORTED' THEN 1 WHEN 'INCONCLUSIVE' THEN 2 ELSE 3 END) = :rank) AND " +
+        "(:unscoped = true OR a.id IN :assets) AND (:search IS NULL " +
+        "OR LOWER(a.name) LIKE :search ESCAPE '!' OR LOWER(a.owner) LIKE :search ESCAPE '!')"
+    const val CURRENT_AMONG = "SELECT a.id FROM Asset a WHERE a.id IN :ids AND ${AssetCurrentnessSql.JPQL}"
+    const val MAIL_CANDIDATES = "SELECT a.id, a.name, a.owner, a.cloudAccountId FROM PqcObservation x, Asset a " +
+        "WHERE x.assetId = a.id AND x.observedAt >= :since AND a.id > :after GROUP BY a.id, a.name, a.owner, a.cloudAccountId HAVING " +
+        "MIN(CASE x.status WHEN 'NO_TLS13' THEN 0 WHEN 'CLASSICAL_ONLY' THEN 0 " +
+        "WHEN 'PQ_SUPPORTED' THEN 1 WHEN 'INCONCLUSIVE' THEN 2 ELSE 3 END) <= 1 ORDER BY a.id"
+    const val AFFECTED_ENDPOINTS = "FROM PqcObservation x WHERE x.assetId IN :ids " +
+        "AND x.observedAt >= :since AND x.status IN ('NO_TLS13', 'CLASSICAL_ONLY', 'PQ_SUPPORTED') ORDER BY x.assetId, x.host, x.port"
+    const val LAST_MAILED = "SELECT n.assetId, LOWER(n.ownerEmail), MAX(n.sentAt) FROM NotificationLog n " +
+        "WHERE n.notificationType = :type AND n.status = 'SENT' AND n.assetId IN :ids " +
+        "GROUP BY n.assetId, LOWER(n.ownerEmail)"
+}

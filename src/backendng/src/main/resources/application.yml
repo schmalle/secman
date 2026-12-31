@@ -331,6 +331,13 @@ secman:
     welcome-template: ${SECMAN_ONBOARDING_WELCOME_TEMPLATE:account-welcome}
     questionnaire-template: ${SECMAN_ONBOARDING_QUESTIONNAIRE_TEMPLATE:account-onboarding-questionnaire}
     reminder-template: ${SECMAN_ONBOARDING_REMINDER_TEMPLATE:account-onboarding-reminder}
+  pqc:
+    # Status mail to owners of systems that are not post-quantum ready (docs/PQC_READINESS.md).
+    owner-mail:
+      enabled: ${SECMAN_PQC_OWNER_MAIL_ENABLED:false}
+      cron: "0 50 6 * * *"
+      reminder-days: 30
+      max-age-days: 30
   eol:
     # End-of-life catalogue. Default source is endoflife.date: public,
     # unauthenticated, ~350 products. Operator configuration only — no request

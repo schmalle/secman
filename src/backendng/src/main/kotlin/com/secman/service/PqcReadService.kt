@@ -5,23 +5,96 @@ import com.secman.domain.PqcObservation
 import com.secman.dto.*
 import com.secman.repository.IntegrationPageQuery
 import com.secman.repository.IntegrationRepository
+import com.secman.repository.PqcAssetQuery
+import com.secman.util.ExcelSanitizer
 import io.micronaut.http.HttpStatus
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
+import org.apache.poi.ss.usermodel.Sheet
+import org.apache.poi.xssf.streaming.SXSSFWorkbook
+import org.slf4j.LoggerFactory
+import java.io.ByteArrayOutputStream
 
 /** Post-quantum TLS readiness reads, scoped to stored-record asset authorization and paged at the query. */
 @Singleton
 @Transactional
 open class PqcReadService(private val repository: IntegrationRepository, private val access: IntegrationAccessService) {
+    private val log = LoggerFactory.getLogger(PqcReadService::class.java)
+
+    private companion object {
+        const val EXPORT_PAGE_SIZE = 500
+        val EXPORT_HEADERS = listOf("Asset", "Owner", "AWS account", "Verdict", "Endpoints", "Affected endpoints",
+            "Last checked (UTC)", "Seen in last 24 h")
+    }
+
     /** Counts per status, quantum-vulnerable certificates and latest observation within the caller's scope. */
     open fun summary(auth: Authentication): PqcSummaryDto {
         val scope = scope(auth)
         val counts = repository.pqcStatusCounts(scope.unscoped, scope.assets)
         val byStatus = IntegrationRunValidator.PQC_STATUSES.associateWith { counts[it] ?: 0L }
+        val byVerdict = PqcVerdict.entries.associate {
+            it.name to repository.pqcAssetCount(PqcAssetQuery(scope.unscoped, scope.assets, null, it.ordinal))
+        }
         return PqcSummaryDto(byStatus.values.sum(), byStatus, repository.pqcVulnerableCertificates(scope.unscoped, scope.assets),
-            repository.pqcLastObserved(scope.unscoped, scope.assets))
+            repository.pqcLastObserved(scope.unscoped, scope.assets), byVerdict)
+    }
+
+    /** One page of assets with their verdict, scoped like [observations]. */
+    open fun assets(page: Int, size: Int, filter: PqcAssetFilter, auth: Authentication): PqcAssetPage {
+        if (page !in 0..100000 || size !in 1..100) invalid("Invalid pagination")
+        val query = assetQuery(filter, auth)
+        val total = repository.pqcAssetCount(query)
+        return PqcAssetPage(assetPage(query, page * size, size), page, size, total, ((total + size - 1) / size).toInt())
+    }
+
+    /** Every asset matching [filter] as a streamed workbook, read page by page. */
+    open fun export(filter: PqcAssetFilter, auth: Authentication): ByteArray {
+        val query = assetQuery(filter, auth)
+        val workbook = SXSSFWorkbook(100)
+        try {
+            val sheet = workbook.createSheet("Post-quantum readiness")
+            writeRow(sheet, 0, EXPORT_HEADERS)
+            var rows = 0
+            do {
+                val batch = assetPage(query, rows, EXPORT_PAGE_SIZE)
+                batch.forEach { writeRow(sheet, ++rows, cells(it)) }
+            } while (batch.size == EXPORT_PAGE_SIZE)
+            log.info("PQC readiness exported: actor={} verdict={} search={} rows={} outcome=success",
+                logSafe(auth.name), filter.verdict ?: "ALL", logSafe(filter.search, 200), rows)
+            return ByteArrayOutputStream().also { workbook.write(it) }.toByteArray()
+        } finally {
+            workbook.dispose()
+            workbook.close()
+        }
+    }
+
+    private fun assetQuery(filter: PqcAssetFilter, auth: Authentication): PqcAssetQuery {
+        val verdict = filter.verdict?.let { name -> PqcVerdict.entries.find { it.name == name } ?: invalid("Invalid PQC filter") }
+        if ((filter.search?.length ?: 0) > 200) invalid("Invalid PQC filter")
+        val scope = scope(auth)
+        return PqcAssetQuery(scope.unscoped, scope.assets, filter.search?.takeIf { it.isNotBlank() }?.let(::likePattern),
+            verdict?.ordinal ?: -1)
+    }
+
+    private fun assetPage(query: PqcAssetQuery, offset: Int, limit: Int): List<PqcAssetDto> {
+        val rows = repository.pqcAssetRows(query, offset, limit)
+        val current = repository.currentAssetIdsAmong(rows.map { it.assetId })
+        return rows.map {
+            PqcAssetDto(it.assetId, it.assetName, it.owner, it.cloudAccountId, PqcVerdict.entries[it.rank].name,
+                it.endpointCount, it.affectedCount, it.lastObservedAt, it.assetId in current)
+        }
+    }
+
+    private fun cells(row: PqcAssetDto) = listOf(
+        row.assetName, row.owner, row.cloudAccountId, PqcVerdict.valueOf(row.verdict).label, row.endpointCount.toString(),
+        row.affectedEndpointCount.toString(), row.lastObservedAt.toString(), if (row.current) "Yes" else "No"
+    )
+
+    private fun writeRow(sheet: Sheet, index: Int, values: List<String?>) {
+        val row = sheet.createRow(index)
+        values.forEachIndexed { column, value -> row.createCell(column).setCellValue(ExcelSanitizer.sanitize(value)) }
     }
 
     /** One page of observations, severity-ordered, validated and scoped before the query runs. */

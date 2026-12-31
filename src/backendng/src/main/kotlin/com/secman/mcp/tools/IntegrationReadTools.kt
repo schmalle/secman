@@ -3,11 +3,14 @@ package com.secman.mcp.tools
 import com.secman.domain.McpOperation
 import com.secman.domain.McpPermission
 import com.secman.dto.IntegrationFindingFilter
+import com.secman.dto.PqcAssetFilter
+import com.secman.dto.PqcVerdict
 import com.secman.dto.WebComponentFilter
 import com.secman.dto.WebExposureFilter
 import com.secman.dto.mcp.McpExecutionContext
 import com.secman.repository.UserRepository
 import com.secman.service.IntegrationReadService
+import com.secman.service.PqcReadService
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Singleton
@@ -275,6 +278,48 @@ class ListWebComponentsTool(
                     arguments["search"] as? String,
                 ),
                 it,
+            )
+        }
+    }
+}
+
+/** Lists scanned assets with their post-quantum readiness verdict within delegated asset scope. */
+@Singleton
+class ListPqcAssetsTool(
+    private val reads: PqcReadService,
+    private val users: UserRepository,
+) : McpTool {
+    override val name = "list_pqc_assets"
+    override val description = "List asset-scoped post-quantum TLS readiness, one row per scanned asset. " +
+        "Covers the TLS key exchange only."
+    override val operation = McpOperation.READ
+    override val inputSchema: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to pageProperties + mapOf(
+            "verdict" to mapOf("type" to "string", "enum" to PqcVerdict.entries.map { it.name }),
+            "search" to mapOf("type" to "string", "maxLength" to 200),
+        ),
+    )
+
+    override suspend fun execute(arguments: Map<String, Any>, context: McpExecutionContext): McpToolResult {
+        requireDelegation(context)?.let { return it }
+        requireAnyRole(context, "ADMIN", "VULN", "SECCHAMPION")?.let { return it }
+        if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
+            return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        val (page, size) = page(arguments)
+        val filter = PqcAssetFilter(arguments["verdict"] as? String, arguments["search"] as? String)
+        return integrationRead(users, context) { auth ->
+            val result = reads.assets(page, size, filter, auth)
+            // The MCP serializer has no java.time support, so the timestamp travels as ISO-8601 text.
+            mapOf(
+                "content" to result.content.map {
+                    mapOf("assetId" to it.assetId, "assetName" to it.assetName, "owner" to it.owner,
+                        "cloudAccountId" to it.cloudAccountId, "verdict" to it.verdict,
+                        "endpointCount" to it.endpointCount, "affectedEndpointCount" to it.affectedEndpointCount,
+                        "lastObservedAt" to it.lastObservedAt.toString(), "current" to it.current)
+                },
+                "page" to result.page, "size" to result.size,
+                "totalElements" to result.totalElements, "totalPages" to result.totalPages,
             )
         }
     }

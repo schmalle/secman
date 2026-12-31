@@ -127,6 +127,7 @@ class SecmanCliTest {
             "send-exception-expiry-reminders",
             "eol-sync",
             "send-eol-notifications",
+            "send-pqc-notifications",
             "manage-user-mappings",
             "manage-workgroups",
             "import-github-repos",

@@ -3,7 +3,7 @@
 --
 -- A new migration that adds an index, a constraint, a delete rule or seed data must be
 -- repeated here. FreshInstallSchemaTest fails until "covers" names the newest migration.
--- covers: V320
+-- covers: V322
 --
 -- Lines starting with "fk:" add foreign keys and delete rules (table, column, referenced table
 -- and column, rule). Every statement is safe to run again after an interrupted first boot.

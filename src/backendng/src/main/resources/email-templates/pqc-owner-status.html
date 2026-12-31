@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, sans-serif; color: #222;">
+<p><strong>{assetCount}</strong> system(s) you are responsible for are not post-quantum ready.
+Traffic recorded today could be decrypted later by a quantum computer.</p>
+<table cellpadding="6" cellspacing="0" border="1" style="border-collapse: collapse;">
+<tr><th>System</th><th>Endpoint</th><th>Status</th><th>Last checked (UTC)</th><th>Recommended change</th></tr>
+{rows}
+</table>
+<p>{truncation}</p>
+<p>This covers the TLS key exchange only. It is not a statement about certificates, SSH,
+stored data or the application.</p>
+<p><a href="{link}">Open post-quantum readiness</a></p>
+</body>
+</html>

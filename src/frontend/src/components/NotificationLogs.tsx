@@ -97,6 +97,8 @@ export default function NotificationLogs() {
         return 'New Vulnerability';
       case 'OVERDUE_WORKGROUP_DIGEST':
         return 'Overdue (Workgroup)';
+      case 'PQC_STATUS':
+        return 'PQC Status';
       default:
         return type;
     }
@@ -125,6 +127,8 @@ export default function NotificationLogs() {
         return 'badge bg-info';
       case 'OVERDUE_WORKGROUP_DIGEST':
         return 'badge bg-primary';
+      case 'PQC_STATUS':
+        return 'badge bg-dark';
       default:
         return 'badge bg-secondary';
     }
@@ -187,6 +191,7 @@ export default function NotificationLogs() {
               <option value="OUTDATED_LEVEL2">Outdated (Level 2)</option>
               <option value="NEW_VULNERABILITY">New Vulnerability</option>
               <option value="OVERDUE_WORKGROUP_DIGEST">Overdue (Workgroup)</option>
+              <option value="PQC_STATUS">PQC Status</option>
             </select>
           </div>
 

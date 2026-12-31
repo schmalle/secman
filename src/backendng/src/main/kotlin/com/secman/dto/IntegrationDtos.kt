@@ -25,14 +25,16 @@ import java.time.Instant
     val mode: String, val targetUrl: String, val awsAccountNumber: String? = null, val runKey: String,
     val status: String, val completeCoverage: Boolean, val startedAt: Instant, val completedAt: Instant,
     val metadataJson: String = "{}", val findings: List<IntegrationFindingInput> = emptyList(),
-    val inventory: WebInventoryInput? = null, val pqc: PqcObservationInput? = null
+    val inventory: WebInventoryInput? = null, val pqc: PqcObservationInput? = null,
+    val owner: String? = null
 )
 @Serdeable data class DirectIntegrationRunAck(
     val runId: Long, val scannerId: Long, val subjectId: Long, val assetId: Long, val assetCreated: Boolean,
     val status: String, val accepted: Int, val resolved: Int, val replayed: Boolean
 )
 @Serdeable data class PqcSummaryDto(
-    val total: Long, val byStatus: Map<String, Long>, val quantumVulnerableCertificates: Long, val lastObservedAt: Instant?
+    val total: Long, val byStatus: Map<String, Long>, val quantumVulnerableCertificates: Long, val lastObservedAt: Instant?,
+    val assetsByVerdict: Map<String, Long> = emptyMap()
 )
 @Serdeable data class PqcObservationDto(
     val id: Long, val assetId: Long, val assetName: String, val host: String, val port: Int, val status: String,
@@ -42,6 +44,25 @@ import java.time.Instant
 )
 @Serdeable data class PqcObservationPage(
     val content: List<PqcObservationDto>, val page: Int, val size: Int, val totalElements: Long, val totalPages: Int
+)
+/** Per-asset readiness, worst first: the ordinal is the rank the queries compute. */
+enum class PqcVerdict(val label: String) {
+    NOT_READY("Not ready"), PARTIAL("Partly ready"), UNKNOWN("Unknown"), READY("Ready")
+}
+@Serdeable data class PqcAssetDto(
+    val assetId: Long, val assetName: String, val owner: String?, val cloudAccountId: String?, val verdict: String,
+    val endpointCount: Long, val affectedEndpointCount: Long, val lastObservedAt: Instant, val current: Boolean
+)
+@Serdeable data class PqcAssetPage(
+    val content: List<PqcAssetDto>, val page: Int, val size: Int, val totalElements: Long, val totalPages: Int
+)
+/** Optional verdict and substring (asset name or owner) filters for the per-asset list. */
+data class PqcAssetFilter(val verdict: String? = null, val search: String? = null)
+@Serdeable data class PqcSendRequest(val dryRun: Boolean = true, val onlyEmail: String? = null, val force: Boolean = false)
+@Serdeable data class PqcSendRecipient(val email: String, val assetCount: Int, val sent: Boolean, val failureReason: String?)
+@Serdeable data class PqcSendResponse(
+    val status: String, val dryRun: Boolean, val assetsConsidered: Int, val recipientsResolved: Int,
+    val emailsSent: Int, val emailsFailed: Int, val unmappedAssets: List<String>, val recipients: List<PqcSendRecipient>
 )
 /** Optional status and substring filters for the PQC observation list. */
 data class PqcObservationFilter(val status: String? = null, val search: String? = null)

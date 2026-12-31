@@ -121,6 +121,11 @@ class EmailTemplateService(
                 sb.appendLine()
                 sb.appendLine("Hello ${context.recipientName ?: "Asset Owner"},")
             }
+            NotificationType.PQC_STATUS -> {
+                // Normally rendered by PqcOwnerMailService; kept for exhaustiveness.
+                sb.appendLine("POST-QUANTUM READINESS OF YOUR SYSTEMS")
+                sb.appendLine("=" .repeat(50))
+            }
         }
 
         sb.appendLine()

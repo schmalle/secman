@@ -1,6 +1,10 @@
 package com.secman.mcp.tools
 
+import com.secman.config.JacksonObjectMapperFactory
 import com.secman.domain.McpPermission
+import com.secman.dto.PqcAssetDto
+import com.secman.dto.PqcAssetFilter
+import com.secman.dto.PqcAssetPage
 import com.secman.dto.IntegrationPage
 import com.secman.dto.IntegrationSummaryDto
 import com.secman.dto.IntegrationSubjectDto
@@ -8,12 +12,14 @@ import com.secman.dto.WebExposureSummaryDto
 import com.secman.dto.mcp.McpExecutionContext
 import com.secman.repository.UserRepository
 import com.secman.service.IntegrationReadService
+import com.secman.service.PqcReadService
 import com.secman.testutil.TestDataFactory
 import io.micronaut.security.authentication.Authentication
 import io.mockk.*
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.Optional
 
 class IntegrationToolsTest {
@@ -84,4 +90,26 @@ class IntegrationToolsTest {
         ).isError).isTrue()
         verify(exactly = 1) { reads.webExposureSummary(any()) }
     }
+
+    @Test
+    fun `pqc asset list enforces role, serializes timestamps and passes the delegated user`() = runBlocking {
+        val pqc = mockk<PqcReadService>()
+        val listTool = ListPqcAssetsTool(pqc, users)
+        val auth = slot<Authentication>()
+        every { users.findById(50) } returns Optional.of(user)
+        every { pqc.assets(0, 100, PqcAssetFilter("NOT_READY"), capture(auth)) } returns PqcAssetPage(
+            listOf(PqcAssetDto(5, "a.example.test", "team", null, "NOT_READY", 1, 1, Instant.EPOCH, true)), 0, 100, 1, 1)
+        val allowed = context().copy(isAdmin = false, delegatedUserRoles = setOf("VULN"),
+            effectivePermissions = setOf(McpPermission.INTEGRATIONS_READ))
+
+        val result = listTool.execute(mapOf("verdict" to "NOT_READY"), allowed)
+
+        assertThat(JacksonObjectMapperFactory().objectMapper().writeValueAsString((result as McpToolResult.Success).content))
+            .contains("1970-01-01T00:00:00Z", "a.example.test")
+        assertThat(auth.captured.attributes["userId"]).isEqualTo(50L)
+        assertThat(listTool.execute(emptyMap(), allowed.copy(delegatedUserRoles = setOf("USER"))).isError).isTrue()
+        assertThat(listTool.execute(emptyMap(), allowed.copy(effectivePermissions = emptySet())).isError).isTrue()
+        assertThat(listTool.execute(emptyMap(), allowed.copy(delegatedUserId = null)).isError).isTrue()
+    }
 }
+
