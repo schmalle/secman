@@ -6,6 +6,7 @@ import com.secman.dto.ApplicationRegisterRequest
 import com.secman.dto.ApplicationRegisterSummary
 import com.secman.repository.ApplicationRegisterRepository
 import com.secman.repository.AssetRepository
+import com.secman.repository.ProcessingActivityRepository
 import com.secman.repository.RiskRepository
 import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
@@ -14,7 +15,8 @@ import jakarta.transaction.Transactional
 open class ApplicationRegisterService(
     private val repository: ApplicationRegisterRepository,
     private val assetRepository: AssetRepository,
-    private val riskRepository: RiskRepository
+    private val riskRepository: RiskRepository,
+    private val processingRepository: ProcessingActivityRepository
 ) {
 
     @Transactional
@@ -62,6 +64,9 @@ open class ApplicationRegisterService(
             throw NoSuchElementException("Application not found")
         }
         check(!riskRepository.existsByApplicationId(id)) { "Risks are recorded for this application. Reassign or delete them first." }
+        check(processingRepository.countByApplication(id) == 0L) {
+            "This application is linked in the records of processing activities. A data protection manager must unlink it first."
+        }
         repository.deleteById(id)
     }
 

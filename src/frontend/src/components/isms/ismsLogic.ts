@@ -71,6 +71,7 @@ export const isDraftReview = (status: string): boolean => status === 'DRAFT';
 /** Maps any ISMS status or severity string to a Bootstrap badge colour; unknown values stay neutral. */
 export function badgeClass(status: string | null | undefined): string {
   switch (status) {
+    case 'ACTIVE':
     case 'APPROVED':
     case 'IMPLEMENTED':
     case 'COMPLETED':

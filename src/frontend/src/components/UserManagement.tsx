@@ -38,6 +38,7 @@ interface Workgroup {
 const ROLE_LABELS: Record<string, string> = {
     BETA: 'BETA — optional beta features; existing access limits apply',
     CYBERDEF: 'CYBERDEF — cyber defence: submits and tracks account tickets; no asset access of its own',
+    DPMANAGER: 'DPMANAGER — Data protection manager: edits the records of processing activities',
     ISMS_MANAGER: 'ISMS_MANAGER — ISMS manager: edits the ISMS workspace',
 };
 const roleLabel = (role: string): string => ROLE_LABELS[role] ?? role;

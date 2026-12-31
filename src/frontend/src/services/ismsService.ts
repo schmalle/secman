@@ -22,13 +22,13 @@ export interface PageParams { page?: number; size?: number }
 async function failure(response: Response, fallback: string): Promise<IsmsApiError> {
   const body = await response.json().catch(() => ({}));
   const message = response.status === 403
-    ? 'You do not have access to the ISMS workspace.'
+    ? 'You do not have access to this workspace.'
     : (body && (body.error || body.message)) || `${fallback} (${response.status})`;
   return new IsmsApiError(message, response.status);
 }
 
 /** Throws on non-2xx; maps 204 and empty bodies to undefined so callers can type void endpoints. */
-async function parse<T>(response: Response, fallback: string): Promise<T> {
+export async function parse<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok) throw await failure(response, fallback);
   if (response.status === 204) return undefined as T;
   const text = await response.text();
@@ -36,7 +36,7 @@ async function parse<T>(response: Response, fallback: string): Promise<T> {
 }
 
 /** Query string builder that skips unset, null and empty values; returns '' or a leading '?'. */
-function qs(params: object): string {
+export function qs(params: object): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params) as Array<[string, unknown]>) {
     if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
@@ -55,11 +55,13 @@ const register = <T>(path: string, params: object = {}) =>
   get<Paged<T>>(`${path}${qs({ ...params, size: 200 })}`).then((page) => page.items);
 
 /** Streams an authenticated file response to the browser's save dialog. */
-async function download(path: string, fallbackName: string): Promise<void> {
-  const response = await authenticatedGet(`${BASE}${path}`);
+export async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const response = await authenticatedGet(url);
   if (!response.ok) throw await failure(response, 'Download failed');
   await downloadResponse(response, fallbackName);
 }
+
+const download = (path: string, fallbackName: string) => downloadFile(`${BASE}${path}`, fallbackName);
 
 /** True when an error is the expected "not allowed" answer. */
 export const isForbidden = (e: unknown): boolean => e instanceof IsmsApiError && e.status === 403;

@@ -13,6 +13,8 @@ interface ApplicationRegisterRepository : JpaRepository<ApplicationRegister, Lon
 
     fun existsByCarIdIgnoreCase(carId: String): Boolean
 
+    fun findByIdIn(ids: Collection<Long>): List<ApplicationRegister>
+
     @Query("SELECT a.carId FROM ApplicationRegister a")
     fun findAllCarIds(): List<String>
 

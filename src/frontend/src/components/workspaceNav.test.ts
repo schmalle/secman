@@ -74,7 +74,7 @@ test('workspace landing pages follow the role', () => {
 });
 
 test('tabs are role-aware and the gear is ADMIN only', () => {
-  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['vulnerabilities', 'compliance', 'isms', 'administration']);
+  assert.deepEqual(availableWorkspaces(ctx(['ADMIN'])), ['vulnerabilities', 'compliance', 'isms', 'dataprotection', 'administration']);
   for (const role of ['USER', 'VULN', 'REQ', 'RISK', 'SECCHAMPION', 'CYBERDEF']) {
     assert.ok(!availableWorkspaces(ctx([role])).includes('administration'), role);
   }
@@ -216,4 +216,17 @@ test('ISMS paths, landing page and links', () => {
     assert.ok(links.includes(href), href);
     assert.equal(workspaceForPath(href), 'isms', href);
   }
+});
+
+test('the Data Protection workspace is for ADMIN and DPMANAGER only', () => {
+  for (const role of ['ADMIN', 'DPMANAGER']) {
+    assert.ok(availableWorkspaces(ctx([role])).includes('dataprotection'), role);
+    assert.deepEqual(hrefs('dataprotection', ctx([role])), ['/data-protection'], role);
+  }
+  for (const role of ['USER', 'VULN', 'RELEASE_MANAGER', 'REQ', 'REQADMIN', 'RISK', 'SECCHAMPION', 'REPORT', 'BETA', 'CYBERDEF', 'ISMS_MANAGER']) {
+    assert.ok(!availableWorkspaces(ctx([role])).includes('dataprotection'), role);
+    assert.deepEqual(hrefs('dataprotection', ctx([role])), [], role);
+  }
+  assert.equal(workspaceForPath('/data-protection'), 'dataprotection');
+  assert.equal(workspaceLanding('dataprotection', ctx(['DPMANAGER'])), '/data-protection');
 });
