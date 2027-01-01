@@ -190,6 +190,10 @@ The allowed time is 192 hours (8 days) by default, so a weekly schedule is enoug
 it per scanner. The same list is available as `GET /api/integrations/v1/scan-targets?mode=pqc` and as
 the MCP tool `list_scan_targets`.
 
+Imported [AWS public IPs](AWS_PUBLIC_IPS.md) are part of this probe by default, except NAT gateways
+and retired addresses. A bare address sends no host name, so the result can differ from the one for
+the name behind it.
+
 ## How you are told
 
 - **Owner mail** about servers that are not ready: see [Mail to owners](#mail-to-owners).

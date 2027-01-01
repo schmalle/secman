@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2027-01-01 — AWS public IP register and import
+
+- **AWS public IP register and import (2027-01-01)** — ADMINs import a `Timestamp;Account ID;Elastic IP;Account Owner` CSV (Import page, `scripts/import-aws-public-ips.sh`, MCP `import_aws_public_ips`; preview unless confirmed) into assets plus the `aws_public_ip` register, shown at `/aws-public-ips`. Missing addresses are retired, with a brake above 10 and 20 %; an import is not an observation and the owner column grants no access. `scan-targets` gains `awsIps`, `includeUnscannable` and `kind`; `secman_web_check` gains `--aws-ips-only`, `--include-aws-ips`, `--include-nat`. Flyway V324. Deploy backend before frontend and scanner. E2E and finalizer gates are still pending. See `docs/AWS_PUBLIC_IPS.md`. **OWASP: A01/A03/A04/A08/A09 touched**.
+
 ## 2027-01-01 — retired extension clients
 
 - **Retired `secman_ai_github` and `secman_visual_check` (2027-01-01)** — `secman_source` replaces the first; the second is now the visual mode of `secman_web_check` (source `VISUAL`, unchanged). Scripts, CI, the contract skill and current docs name only the remaining clients. `GITHUB_AI` can no longer be registered; existing scanners can still be edited or disabled, and their data stays readable and filterable. No migration, no data deleted. Focused backend integration tests and frontend tests and build passed; E2E and finalizer gates are still pending. See `docs/EXTENSIONS.md`. **OWASP: A01/A04 touched — clean**.

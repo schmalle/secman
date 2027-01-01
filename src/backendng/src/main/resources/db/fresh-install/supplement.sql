@@ -3,7 +3,7 @@
 --
 -- A new migration that adds an index, a constraint, a delete rule or seed data must be
 -- repeated here. FreshInstallSchemaTest fails until "covers" names the newest migration.
--- covers: V323
+-- covers: V324
 --
 -- Lines starting with "fk:" add foreign keys and delete rules (table, column, referenced table
 -- and column, rule). Every statement is safe to run again after an interrupted first boot.
@@ -22,6 +22,7 @@
 -- fk: review_decision session_id alignment_session id CASCADE
 -- fk: review_decision decided_by users id RESTRICT
 -- fk: asset_compliance_history asset_id asset id CASCADE
+-- fk: aws_public_ip asset_id asset id CASCADE
 -- fk: workgroup_aws_account workgroup_id workgroup id CASCADE
 -- fk: workgroup_aws_account created_by_id users id SET NULL
 -- fk: aws_account_sharing_account sharing_id aws_account_sharing id CASCADE

@@ -30,7 +30,8 @@ open class IntegrationRunWriter(
     private val repository: IntegrationRepository,
     private val access: IntegrationAccessService,
     private val exceptions: ExceptionMaterializationService,
-    private val events: ApplicationEventPublisher<PqcReadinessDegradedEvent>
+    private val events: ApplicationEventPublisher<PqcReadinessDegradedEvent>,
+    private val register: com.secman.repository.AwsPublicIpRepository
 ) {
     private val log = LoggerFactory.getLogger(IntegrationRunWriter::class.java)
 
@@ -79,6 +80,7 @@ open class IntegrationRunWriter(
         if (!IntegrationLifecycle.isNewer(request, subject.lastScanAt)) conflict("A newer or simultaneous snapshot already exists")
         // Also serialize adoption across different scanners bound to the same asset.
         val asset = repository.lock(Asset::class.java, subject.assetId) ?: access.notFound()
+        if (register.retiredNow(asset.id!!)) conflict("The address is retired")
         requireSupportedBlocks(scanner.source, request)
         val run = newRun(validated).also(repository::persist)
         request.findings.forEachIndexed { index, input ->

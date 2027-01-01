@@ -42,4 +42,14 @@ class PortScanCliServiceTest {
 
         assertFalse(result.success)
     }
+
+    @Test
+    fun `IPv6 targets are scanned with -6`() {
+        val v6 = PortScanCliService.nmapCommand("nmap", listOf("-sS"), "2600::1", "443", "out.xml")
+        assertEquals(listOf("nmap", "-oX", "out.xml", "-sS", "-p", "443", "-6", "2600::1"), v6)
+        val v4 = PortScanCliService.nmapCommand("nmap", listOf("-6"), "5.6.7.8", null, "out.xml")
+        assertEquals(listOf("nmap", "-oX", "out.xml", "-6", "5.6.7.8"), v4)
+        val once = PortScanCliService.nmapCommand("nmap", listOf("-6"), "2600::1", null, "out.xml")
+        assertEquals(listOf("nmap", "-oX", "out.xml", "-6", "2600::1"), once)
+    }
 }

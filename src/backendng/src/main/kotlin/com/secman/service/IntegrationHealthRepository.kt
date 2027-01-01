@@ -24,7 +24,9 @@ open class IntegrationHealthRepository(private val em: EntityManager) {
             "UPDATE IntegrationSubject s SET s.staleNotifiedAt = :now WHERE s.scannerId = :scanner " +
                 "AND s.staleNotifiedAt IS NULL AND coalesce(s.lastSuccessfulScanAt, s.createdAt) < :cutoff " +
                 // A recent deliberate skip shows the scans still run.
-                "AND (coalesce(s.lastStatus, '') <> 'SKIPPED' OR s.lastScanAt < :cutoff)"
+                "AND (coalesce(s.lastStatus, '') <> 'SKIPPED' OR s.lastScanAt < :cutoff) " +
+                "AND NOT EXISTS (SELECT r.id FROM AwsPublicIp r WHERE r.assetId = s.assetId " +
+                "AND (r.retiredAt IS NOT NULL OR r.scannable = false))"
         ).setParameter("now", now).setParameter("scanner", id)
             .setParameter("cutoff", now.minusSeconds(scanner.staleAfterHours * 3600L)).executeUpdate()
     }

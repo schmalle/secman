@@ -117,8 +117,10 @@ open class IntegrationController(
         @Nullable @QueryValue state: String?,
         @QueryValue(defaultValue = "0") page: Int,
         @QueryValue(defaultValue = "100") size: Int,
+        @Nullable @QueryValue awsIps: String?,
+        @QueryValue(defaultValue = "false") includeUnscannable: Boolean,
         authentication: Authentication
-    ) = targets.targets(mode, state, page, size, authentication)
+    ) = targets.targets(mode, state, page, size, authentication, awsIps, includeUnscannable)
 
     @Get("/privacy-summaries")
     @Secured("ADMIN", "VULN", "SECCHAMPION")

@@ -164,6 +164,7 @@ const VULNERABILITIES: WorkspaceSection[] = [
             { label: 'Installed products', href: '/installed-products', icon: 'bi-boxes', visible: hasVuln },
             { label: 'Outdated assets', href: '/outdated-assets', icon: 'bi-hourglass-split', visible: hasVuln },
             { label: 'End of life', href: '/vulnerabilities/eol', icon: 'bi-calendar-x', title: 'Operating systems and software on your systems that are end of life or approaching it', visible: hasVuln },
+            { label: 'Internet-facing addresses', href: '/aws-public-ips', icon: 'bi-globe2', title: 'Register of imported AWS public IPs', visible: hasVuln },
             { label: 'PQC readiness', href: '/vulnerabilities/pqc', icon: 'bi-shield-lock', title: 'Post-quantum key exchange and certificate readiness of scanned TLS endpoints', visible: hasVuln },
             { label: 'GitHub', href: '/github-repos', icon: 'bi-github', title: 'GitHub repositories with their open high/critical Dependabot alerts', visible: hasVuln },
         ],

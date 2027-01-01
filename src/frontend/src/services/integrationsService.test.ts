@@ -40,3 +40,8 @@ test('the scan-target query encodes the mode and omits an empty state', () => {
   assert.equal(scanTargetQuery('pqc'), 'mode=pqc&page=0&size=25');
   assert.equal(new URLSearchParams(scanTargetQuery('visual', 'FAILING', 2)).get('state'), 'FAILING');
 });
+
+test('the AWS address filter is sent only when chosen', () => {
+  assert.equal(new URLSearchParams(scanTargetQuery('pqc')).has('awsIps'), false);
+  assert.equal(new URLSearchParams(scanTargetQuery('security', undefined, 0, 'only')).get('awsIps'), 'only');
+});

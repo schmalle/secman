@@ -131,17 +131,7 @@ class PortScanCommand : Runnable {
                 println("Dry-run mode - nmap commands that would be executed:")
                 println()
                 for (asset in assets) {
-                    val cmd = buildList {
-                        add(nmapPath)
-                        add("-oX")
-                        add("<output.xml>")
-                        addAll(nmapArgsList)
-                        if (ports != null) {
-                            add("-p")
-                            add(ports!!)
-                        }
-                        add(asset.ip)
-                    }
+                    val cmd = PortScanCliService.nmapCommand(nmapPath, nmapArgsList, asset.ip, ports, "<output.xml>")
                     println("  ${cmd.joinToString(" ")}")
                 }
                 return

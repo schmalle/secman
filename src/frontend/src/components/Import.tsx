@@ -4,10 +4,11 @@ import { authenticatedPost, isAdmin } from '../utils/auth';
 import { formatServerDateTime } from '../utils/dateUtils';
 import VulnerabilityImportForm from './VulnerabilityImportForm';
 import UserMappingUpload from './UserMappingUpload';
+import AwsPublicIpImport from './AwsPublicIpImport';
 import { importAssets, type ImportResult } from '../services/assetService';
 import { summarizeImportResult } from '../services/requirementImport';
 
-type ImportType = 'requirements' | 'nmap' | 'masscan' | 'vulnerabilities' | 'assets' | 'usermappings';
+type ImportType = 'requirements' | 'nmap' | 'masscan' | 'vulnerabilities' | 'assets' | 'usermappings' | 'aws-public-ips';
 
 interface ScanSummary {
     scanId: number;
@@ -35,7 +36,7 @@ const Import = () => {
 
     useEffect(() => {
         const typeParam = new URLSearchParams(window.location.search).get('type');
-        if (typeParam && ['requirements', 'nmap', 'masscan', 'vulnerabilities', 'assets', 'usermappings'].includes(typeParam)) {
+        if (typeParam && ['requirements', 'nmap', 'masscan', 'vulnerabilities', 'assets', 'usermappings', 'aws-public-ips'].includes(typeParam)) {
             setImportType(typeParam as ImportType);
         }
     }, []);
@@ -111,7 +112,7 @@ const Import = () => {
         const handleUrlChange = () => {
             const params = new URLSearchParams(window.location.search);
             const typeParam = params.get('type');
-            if (typeParam && ['requirements', 'nmap', 'masscan', 'vulnerabilities', 'assets', 'usermappings'].includes(typeParam)) {
+            if (typeParam && ['requirements', 'nmap', 'masscan', 'vulnerabilities', 'assets', 'usermappings', 'aws-public-ips'].includes(typeParam)) {
                 setImportType(typeParam as ImportType);
             }
         };
@@ -374,6 +375,19 @@ const Import = () => {
                                         </button>
                                     </li>
                                 )}
+                                {showAdminTab && (
+                                    <li className="nav-item" role="presentation">
+                                        <button
+                                            className={`nav-link ${importType === 'aws-public-ips' ? 'active' : ''}`}
+                                            type="button"
+                                            onClick={() => handleImportTypeChange('aws-public-ips')}
+                                        >
+                                            <i className="bi bi-globe2 me-2"></i>
+                                            AWS public IPs
+                                            <span className="badge bg-warning text-dark ms-2">ADMIN</span>
+                                        </button>
+                                    </li>
+                                )}
                             </ul>
 
                             <div>
@@ -387,8 +401,13 @@ const Import = () => {
                                 <UserMappingUpload />
                             )}
 
+                            {/* AWS public IPs Tab Content */}
+                            {importType === 'aws-public-ips' && (
+                                showAdminTab ? <AwsPublicIpImport /> : <p>This import needs the ADMIN role.</p>
+                            )}
+
                             {/* Requirements, Nmap, Masscan, and Assets Tab Content */}
-                            {importType !== 'vulnerabilities' && importType !== 'usermappings' && (
+                            {importType !== 'vulnerabilities' && importType !== 'usermappings' && importType !== 'aws-public-ips' && (
                                 <>
                             {/* File Upload Area */}
                             <div 

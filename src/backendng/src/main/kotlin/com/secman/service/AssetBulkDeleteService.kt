@@ -88,6 +88,7 @@ open class AssetBulkDeleteService(
                 "DELETE FROM web_exposure",
                 "DELETE FROM pqc_observation",
                 "DELETE FROM pqc_status_period",
+                "DELETE FROM aws_public_ip",
                 "DELETE FROM integration_privacy_category",
                 "DELETE FROM integration_privacy_summary",
                 "DELETE FROM web_component",

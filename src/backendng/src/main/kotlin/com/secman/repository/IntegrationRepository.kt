@@ -18,7 +18,8 @@ data class PqcAssetRow(
 /** Scope and mode of one scan-target read. */
 data class ScanTargetQuery(
     val unscoped: Boolean, val assetIds: Set<Long>, val scannerId: Long, val endpointOnly: Boolean,
-    val staleHours: Int, val now: Instant
+    val staleHours: Int, val now: Instant,
+    val awsIps: String = "include", val includeUnscannable: Boolean = false
 )
 /** An asset with the subject of its own URL, if any, and the resulting state. */
 data class ScanTargetRow(val assetId: Long, val subjectId: Long?, val state: String)
@@ -276,6 +277,7 @@ class IntegrationRepository(private val em: EntityManager) {
         .setParameter("scanner", query.scannerId).setParameter("endpoint", query.endpointOnly)
         .setParameter("staleHours", query.staleHours).setParameter("now", query.now)
         .setParameter("counting", counting).setParameter("state", state)
+        .setParameter("awsIps", query.awsIps).setParameter("includeUnscannable", query.includeUnscannable)
 
     /** Rows of (weeks back, verdict rank, assets); [assetId] -1 means every asset in scope. */
     fun pqcTrend(unscoped: Boolean, assetIds: Set<Long>, assetId: Long, weeks: Int, now: Instant): List<Triple<Int, Int, Long>> =
