@@ -15,6 +15,14 @@ data class PqcAssetRow(
     val endpointCount: Long, val affectedCount: Long, val lastObservedAt: Instant
 )
 
+/** Scope and mode of one scan-target read. */
+data class ScanTargetQuery(
+    val unscoped: Boolean, val assetIds: Set<Long>, val scannerId: Long, val endpointOnly: Boolean,
+    val staleHours: Int, val now: Instant
+)
+/** An asset with the subject of its own URL, if any, and the resulting state. */
+data class ScanTargetRow(val assetId: Long, val subjectId: Long?, val state: String)
+
 /** Persistence operations used inside the integration services' transactions. */
 @Singleton
 class IntegrationRepository(private val em: EntityManager) {
@@ -30,6 +38,7 @@ class IntegrationRepository(private val em: EntityManager) {
             IntegrationSubject::class.java -> "FROM IntegrationSubject x WHERE x.id IN :ids"
             GithubRepository::class.java -> "FROM GithubRepository x WHERE x.id IN :ids"
             Vulnerability::class.java -> "FROM Vulnerability x WHERE x.id IN :ids"
+            IntegrationRun::class.java -> "FROM IntegrationRun x WHERE x.id IN :ids"
             else -> error("Unsupported integration lookup")
         }
         return em.createQuery(sql, type).setParameter("ids", ids).resultList
@@ -42,7 +51,7 @@ class IntegrationRepository(private val em: EntityManager) {
     }
     fun runAttachmentMetadata(runId: Long): List<Array<Any>> {
         @Suppress("UNCHECKED_CAST")
-        return em.createQuery("SELECT a.id, a.findingId, a.fileName, a.contentType FROM IntegrationAttachment a WHERE a.runId = :run ORDER BY a.id")
+        return em.createQuery("SELECT a.id, a.findingId, a.fileName, a.contentType FROM IntegrationAttachment a WHERE a.runId = :run AND a.findingId IS NOT NULL ORDER BY a.id")
             .setParameter("run", runId).setMaxResults(5000).resultList as List<Array<Any>>
     }
     fun openCounts(subjectIds: Collection<Long>): Map<Long, Long> {
@@ -191,9 +200,91 @@ class IntegrationRepository(private val em: EntityManager) {
         ).setParameter("assets", assetIds).singleResult
     }
 
-    fun boundSubject(scannerId: Long, assetId: Long): IntegrationSubject? = em.createQuery(
-        "FROM IntegrationSubject s WHERE s.scannerId = :scanner AND s.assetId = :asset", IntegrationSubject::class.java
-    ).setParameter("scanner", scannerId).setParameter("asset", assetId).resultList.singleOrNull()
+    fun boundSubject(scannerId: Long, assetId: Long, targetKey: String = ""): IntegrationSubject? = em.createQuery(
+        "FROM IntegrationSubject s WHERE s.scannerId = :scanner AND s.assetId = :asset AND s.targetKey = :key",
+        IntegrationSubject::class.java
+    ).setParameter("scanner", scannerId).setParameter("asset", assetId).setParameter("key", targetKey).resultList.singleOrNull()
+
+    fun repositoryBinding(scannerId: Long, repositoryId: Long): IntegrationSubject? = em.createQuery(
+        "FROM IntegrationSubject s WHERE s.scannerId = :scanner AND s.githubRepositoryId = :repo", IntegrationSubject::class.java
+    ).setParameter("scanner", scannerId).setParameter("repo", repositoryId).resultList.singleOrNull()
+
+    fun repositoriesByUrl(urls: List<String>): List<GithubRepository> = em.createQuery(
+        "FROM GithubRepository r WHERE r.htmlUrl IN :urls ORDER BY r.id", GithubRepository::class.java
+    ).setParameter("urls", urls).setMaxResults(10).resultList
+
+    fun assetsByUri(uris: List<String>): List<Asset> = em.createQuery(
+        "FROM Asset a WHERE a.uri IN :uris ORDER BY a.id", Asset::class.java
+    ).setParameter("uris", uris).setMaxResults(50).resultList
+
+    fun privacySummary(subjectId: Long): IntegrationPrivacySummary? = em.createQuery(
+        "FROM IntegrationPrivacySummary x WHERE x.subjectId = :subject", IntegrationPrivacySummary::class.java
+    ).setParameter("subject", subjectId).resultList.singleOrNull()
+
+    fun openPqcPeriod(assetId: Long, host: String, port: Int): PqcStatusPeriod? = em.createQuery(
+        "FROM PqcStatusPeriod p WHERE p.assetId = :asset AND p.host = :host AND p.port = :port AND p.endedAt IS NULL",
+        PqcStatusPeriod::class.java
+    ).setParameter("asset", assetId).setParameter("host", host).setParameter("port", port)
+        .setMaxResults(1).resultList.firstOrNull()
+
+    fun deletePqcPeriodsEndedBefore(cutoff: Instant): Int =
+        em.createQuery("DELETE FROM PqcStatusPeriod p WHERE p.endedAt < :cutoff").setParameter("cutoff", cutoff).executeUpdate()
+
+    /** Drops the screenshots of every run of the subject except its latest [keep] runs. */
+    fun deleteScreenshotsBeyond(subjectId: Long, keep: Int) {
+        val latest = em.createQuery(
+            "SELECT r.id FROM IntegrationRun r WHERE r.subjectId = :subject ORDER BY r.completedAt DESC, r.id DESC",
+            Long::class.javaObjectType
+        ).setParameter("subject", subjectId).setMaxResults(keep).resultList
+        if (latest.isEmpty()) return
+        em.createQuery(
+            "DELETE FROM IntegrationAttachment a WHERE a.findingId IS NULL AND a.runId NOT IN :keep " +
+                "AND a.runId IN (SELECT r.id FROM IntegrationRun r WHERE r.subjectId = :subject)"
+        ).setParameter("keep", latest).setParameter("subject", subjectId).executeUpdate()
+    }
+
+    /** Id, file name and type of a run's screenshots, without their content. */
+    fun screenshotMetadata(runId: Long): List<Array<Any>> {
+        @Suppress("UNCHECKED_CAST")
+        return em.createQuery("SELECT a.id, a.fileName, a.contentType FROM IntegrationAttachment a WHERE a.runId = :run AND a.findingId IS NULL ORDER BY a.id")
+            .setParameter("run", runId).setMaxResults(10).resultList as List<Array<Any>>
+    }
+
+    /** The newest run of each subject; runs are applied in order, so the highest ID is the latest. */
+    fun latestRuns(subjectIds: Collection<Long>): List<IntegrationRun> {
+        if (subjectIds.isEmpty()) return emptyList()
+        return em.createQuery(
+            "FROM IntegrationRun r WHERE r.id IN (SELECT MAX(x.id) FROM IntegrationRun x WHERE x.subjectId IN :ids GROUP BY x.subjectId)",
+            IntegrationRun::class.java
+        ).setParameter("ids", subjectIds).resultList
+    }
+
+    /** Targets per state over the whole scope. */
+    fun scanTargetCounts(query: ScanTargetQuery): Map<String, Long> = scanTargetQuery(query, counting = true, state = "")
+        .resultList.associate { row -> val values = row as Array<*>; (values[2] as String) to (values[3] as Number).toLong() }
+
+    /** One page of targets, filtered by [state] unless it is empty. */
+    fun scanTargetRows(query: ScanTargetQuery, state: String, offset: Int, limit: Int): List<ScanTargetRow> =
+        scanTargetQuery(query, counting = false, state = state)
+            .setFirstResult(offset).setMaxResults(limit).resultList.map { row ->
+                val values = row as Array<*>
+                ScanTargetRow((values[0] as Number).toLong(), (values[1] as Number?)?.toLong(), values[2] as String)
+            }
+
+    private fun scanTargetQuery(query: ScanTargetQuery, counting: Boolean, state: String) = em.createNativeQuery(ScanTargetSql.QUERY)
+        .setParameter("unscoped", query.unscoped).setParameter("assets", query.assetIds.ifEmpty { setOf(-1L) })
+        .setParameter("scanner", query.scannerId).setParameter("endpoint", query.endpointOnly)
+        .setParameter("staleHours", query.staleHours).setParameter("now", query.now)
+        .setParameter("counting", counting).setParameter("state", state)
+
+    /** Rows of (weeks back, verdict rank, assets); [assetId] -1 means every asset in scope. */
+    fun pqcTrend(unscoped: Boolean, assetIds: Set<Long>, assetId: Long, weeks: Int, now: Instant): List<Triple<Int, Int, Long>> =
+        em.createNativeQuery(PqcTrendSql.VERDICTS)
+            .setParameter("unscoped", unscoped).setParameter("assets", assetIds.ifEmpty { setOf(-1L) })
+            .setParameter("asset", assetId).setParameter("last", weeks - 1).setParameter("now", now).resultList.map { row ->
+                val values = row as Array<*>
+                Triple((values[0] as Number).toInt(), (values[1] as Number).toInt(), (values[2] as Number).toLong())
+            }
 
     fun repositorySubject(repositoryId: Long): IntegrationSubject? = em.createQuery(
         "FROM IntegrationSubject s WHERE s.githubRepositoryId = :repo ORDER BY s.id", IntegrationSubject::class.java

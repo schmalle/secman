@@ -1,8 +1,10 @@
 # Central integration results
 
 SecMan is the system of record for security scanner output. GitHub AI Check
-(`secman_ai_github`), Visual Check (`secman_visual_check`), and Web Check
-(`secman_web_check`) share the version-1 interface described here.
+(`secman_ai_github`), Visual Check (`secman_visual_check`), Web Check
+(`secman_web_check`) and the source checker (`secman_source`) share the interface described
+here. The paths stay under `/api/integrations/v1`; the current **contract version is 2**
+(see [Contract version 2](#contract-version-2)).
 
 ## Contract
 
@@ -11,8 +13,8 @@ Base path: `/api/integrations/v1`.
 | Operation | REST | MCP |
 |---|---|---|
 | Discover assigned subjects | `GET /scanners/{id}/subjects` | `list_integration_subjects` |
-| Read one subject | `GET /subjects/{id}` | - |
-| Server limits and supported sources/modes | `GET /capabilities` | - |
+| Read one subject | `GET /subjects/{id}` | `get_integration_subject` |
+| Server limits and supported sources/modes | `GET /capabilities` | `get_integration_capabilities` |
 | Submit one terminal snapshot | `POST /runs` | `submit_integration_run` |
 | Health summary | `GET /summary` | `get_integration_summary` |
 | Current findings | `GET /findings[/{id}]` | `list_integration_findings`, `get_integration_finding` |
@@ -65,6 +67,117 @@ where they know the ID, read the capabilities once per run, and renew an expired
 with one new login per run (same persisted body and run key). See the clients' own docs
 (`extensions/secman_source/docs/secman-integration.md`,
 `extensions/secman_web_check/docs/SECMAN.md`).
+
+## Contract version 2
+
+Version 2 lets the checkers hand over everything they find. The request and response paths did not
+change, and every new field is optional, so old clients keep working and queued requests from before
+still replay. A client must read `GET /capabilities` first and may send the new fields only when it
+reports `contractVersion: 2`: an older server silently ignores unknown fields and could create a
+duplicate asset. Synthetic examples: `docs/contracts/integration-run-v2.json` and
+`integration-direct-run-v2.json` (copied byte for byte into `tests/fixtures/` of both checkers).
+
+### New information per finding and per run
+
+| Field | Meaning and limits |
+|---|---|
+| finding `ruleId`, `cwe`, `owasp` | rule that fired; `CWE-` plus 1-6 digits; OWASP category |
+| finding `validation` | `DETERMINISTIC`, `CONFIRMED`, `CANDIDATE`, `UNCERTAIN`, `NEEDS_REVIEW` |
+| finding `suppressed`, `detectedBy` | marked as suppressed by the scanner; up to 10 engine names |
+| run `diagnostics` | what went wrong and what was covered: errors, engine states, counts, browser host names (never full URLs); at most 32,000 characters |
+| run `personalData` | source checker only, see below |
+| run `screenshots` | at most 5 PNG or JPEG, inside the 5 MiB run budget, web and visual scanners only |
+
+Findings that are personal-data traces (`PDP-` rules) are rejected.
+
+### Direct import additions
+
+- `assetId` names the asset. The user needs access to it (404 otherwise), and the host of `targetUrl`
+  must be the host of the asset's URL or its name (400 otherwise). Nothing is created.
+- `mode: "source"` is the direct mode of `secman_source`: `targetUrl` is the repository web address,
+  no scanner or subject has to be registered, and `completeCoverage` must be `false`. The repository is
+  found by `assetId`, else in the GitHub inventory, else as the one accessible asset with exactly that
+  URL. If none exists, an `ADMIN` call creates a `REPOSITORY` asset and a `VULN` call gets 404. A host
+  name is never used to guess.
+
+```bash
+# Web checker: every SecMan asset with a URL (see PQC_READINESS.md)
+./scripts/scan-recurring.sh --env-file ~/.config/secman/pass.env
+# Source checker: one GitHub repository, no IDs needed
+secman --github-repo my-org/service --secman-direct
+```
+
+### One subject per URL
+
+A direct upload creates one subject per scanner, asset and address (scheme, host, port and path), so
+two web addresses on one server do not resolve each other's findings. The post-quantum check compares
+host and port only. Subjects show their `targetUrl`. Subjects from before version 2 are taken over by
+the next run with the same address.
+
+### Scan targets and states
+
+`GET /scan-targets?mode=pqc|security|security-extended|visual&state=&page=&size=` (`ADMIN`, `VULN`,
+`SECCHAMPION`; only assets the user may see) lists every non-repository asset with an `http` or
+`https` address. Query text and fragments are removed, and addresses with a user name in them are left
+out. The answer carries `counts` per state:
+
+| State | Meaning |
+|---|---|
+| `NEVER` | never checked |
+| `OK` | last successful check is recent enough |
+| `FAILING` | last check failed or was incomplete |
+| `OVERDUE` | no successful check within the allowed time (default 192 hours) |
+| `SKIPPED` | skipped on purpose recently; neither a failure nor overdue, no alert until scans stop |
+
+Targets that become overdue are reported in one chat message per sweep (every five minutes); the next
+success clears the mark.
+
+### Further reads
+
+| Read | Notes |
+|---|---|
+| `GET /runs` | new filters `assetId`, `status`, `since` |
+| `GET /runs/{id}` | adds `pqc`, `diagnostics`, `screenshots`, and `personalData` (`ADMIN`, `VULN`, `SECCHAMPION`) |
+| `GET /runs/{id}/screenshots/{screenshotId}` | same download protection as finding attachments |
+| `GET /findings` | new filters `assetId`, `ruleId`, `cwe`, `owasp`, `validation`, `suppressed` |
+| `GET /web-exposures`, `/web-components`, `/api/pqc/observations` | `assetId` filter; components also `includeHistorical` |
+| `GET /privacy-summaries?category=&potential=&assetId=` | `ADMIN`, `VULN`, `SECCHAMPION` |
+| `GET /api/pqc/trend?weeks=1..104&assetId=` | assets per verdict per week, see [PQC readiness](PQC_READINESS.md#trend-over-time) |
+
+Page sizes are at most 100.
+
+### Personal-data summary
+
+The source checker can report **whether** a repository processes personal data and **how much**.
+
+- Stored: potential processing yes/no, number of traces, number of tables, file count per data
+  category, whether special categories, lifecycle evidence and data in the repository were seen, and
+  the commit revision. Only the **latest** summary per subject is kept; there is no history.
+- Not stored: table names, column names, file paths, code lines and findings for the traces. There is no
+  field for them. They leave the machine only in the optional privacy mail below.
+
+### Screenshots and how long data is kept
+
+- Screenshots: uploaded only when asked for (`--upload-screenshots`); SecMan keeps those of the latest
+  3 runs per subject. A screenshot can show whatever the page showed, so upload only what readers of the
+  asset may see.
+- Personal-data summary: latest only.
+- Post-quantum status periods for the trend: ended periods are removed after `SECMAN_PQC_HISTORY_DAYS`
+  (730).
+- Runs and findings: retained as before; deleting an asset removes its rows.
+- Checker outboxes on your machine: payload cleared on delivery, delivered rows removed after 30 days.
+
+### Deployment order and rollback
+
+1. Back up the database.
+2. Backend (Flyway V323 runs on start).
+3. Frontend.
+4. Extensions (`secman_web_check`, `secman_source`).
+5. Schedules.
+
+Old clients keep working throughout. **Do not roll the backend back** once version 2 uploads have
+happened: older code expects one subject per asset and scanner and fails on the new ones. Roll forward,
+or restore the backup from step 1.
 
 ## Lifecycle and retained evidence
 
@@ -183,7 +296,8 @@ Request body: the `POST /runs` fields minus `scannerId`/`subjectId`, plus
 
 | Field | Rule |
 |---|---|
-| `mode` | `security`, `security-extended`, `visual` or `pqc` (closed list, else 400) |
+| `mode` | `security`, `security-extended`, `visual`, `pqc` or `source` (closed list, else 400) |
+| `assetId` | optional, see [Contract version 2](#contract-version-2) |
 | `targetUrl` | absolute `http`/`https` URL, host present, no userinfo, query or fragment, at most 2048 characters |
 | `awsAccountNumber` | `null` or 9-12 digits; narrows asset matching to `cloudAccountId` |
 | `runKey`, `status`, `completeCoverage`, `startedAt`, `completedAt`, `metadataJson`, `findings`, `inventory` | exactly as in `POST /runs` |
@@ -215,8 +329,10 @@ Server algorithm:
    | `security-extended` | `web-check-direct:security-extended` | `WEB_SECURITY` |
    | `visual` | `web-check-direct:visual` | `VISUAL` |
    | `pqc` | `web-check-direct:pqc` | `WEB_SECURITY` |
+   | `source` | `source-direct` | `SOURCE_CODE` |
 
-   Name `secman-web-check direct (<mode>)`, `staleAfterHours` 24, enabled.
+   Name `secman-web-check direct (<mode>)` or `secman-source direct`,
+   `staleAfterHours` 192, enabled.
    `serviceUserId` is the provisioning caller and is metadata only. Separate scanners
    isolate lifecycles: a complete `pqc` run never resolves baseline `security`
    findings. A creation race is resolved by the unique key.
@@ -229,7 +345,8 @@ Server algorithm:
    awsAccountNumber`, `manualCreator` = caller) and is 404 for `VULN`, which reveals
    nothing about assets outside the caller's scope. A creator gets no access from
    `manualCreator`; a `VULN` user later needs a workgroup, account or domain grant.
-4. Find or create the `(scanner, asset)` subject.
+4. Find or create the subject of this scanner, asset and address
+   ([one subject per URL](#one-subject-per-url)).
 5. Validate with the real IDs and apply. The writer's direct branch requires `ADMIN`
    or `VULN`, an **enabled** system scanner, and `canAccessAsset` on the subject's asset.
 
@@ -242,8 +359,8 @@ Lifecycle consequences:
   registered scanner.
 - The provisioning user cannot be deleted while a system scanner references it
   (`service_user_id` foreign key); this is the existing scanner behaviour.
-- The 24-hour stale rule and the `INTEGRATION_STALE` notification apply to system
-  scanners like any other scanner.
+- The stale rule and the `INTEGRATION_STALE` notification apply to system scanners
+  like any other scanner, with an allowed time of 192 hours unless an `ADMIN` changes it.
 - Auto-created assets are ordinary assets. Their integration subject keeps the
   existing asset-deletion limits: only bulk deletion clears integration rows today.
 - Audit log lines carry actor, mode, target host and outcome (including asset creation
@@ -374,7 +491,8 @@ Response: `{scannerId, subjectId, delivered, failed}`.
 Rules, in the order they are checked:
 
 1. Same authorization as `POST /runs`: only the scanner's assigned service user, with
-   access to the subject's asset (`IntegrationRunWriter.authorize`; 403/404).
+   access to the subject's asset (403/404). For the direct source scanner (`source-direct`),
+   any `ADMIN` or `VULN` user with access to the asset.
 2. The operator must list the allowed mail domains in
    `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS`; without it the endpoint answers 403.
 3. Strict validation (422): 1–5 recipients, each a plain address without CR/LF; at most
@@ -384,11 +502,12 @@ Rules, in the order they are checked:
    model output) is accepted.
 4. Every recipient's domain must be on the allowlist (exact match, case-insensitive; 422
    otherwise). Recipients need not be SecMan users.
-5. Rate limit: 10 requests per scanner per hour (429), shared limiter
+5. Rate limit: 10 requests per scanner per hour (per subject for `source-direct`; 429), shared limiter
    `AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION`.
 
 The log line names actor, scanner, subject, recipient domains and delivered/failed counts,
-never full addresses or locations. Nothing is stored. A partially failed delivery returns
+never full addresses or locations. Nothing from this mail is stored (the counts arrive
+separately with the run, see [Personal-data summary](#personal-data-summary)). A partially failed delivery returns
 200 with `failed > 0`; the client reports it and exits non-zero.
 
 Online help: **Integration results → Scanner settings** shows these rules (allowlist, rate

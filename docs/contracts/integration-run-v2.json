@@ -1,0 +1,75 @@
+{
+  "scannerId": 1,
+  "subjectId": 2,
+  "runKey": "contract-run-v2-2027-01-01",
+  "status": "PARTIAL",
+  "completeCoverage": false,
+  "startedAt": "2026-12-31T10:00:00Z",
+  "completedAt": "2026-12-31T10:05:00Z",
+  "metadataJson": "{\"profile\":\"contract\"}",
+  "findings": [
+    {
+      "externalId": "source-v1:repository:0000000000000000000000000000000000000000000000000000000000000000",
+      "legacyIds": [],
+      "severity": "HIGH",
+      "title": "SQL statement built from request input",
+      "description": "A synthetic contract example.",
+      "recommendation": "Bind the value as a parameter.",
+      "evidence": "query = \"SELECT * FROM item WHERE id = \" + id",
+      "filePath": "src/example.py",
+      "lineRange": "10-12",
+      "url": null,
+      "confidence": 0.8,
+      "engine": "contract-engine",
+      "model": null,
+      "commitSha": "0123456789abcdef0123456789abcdef01234567",
+      "issueUrl": null,
+      "fixPrUrl": null,
+      "attachments": [],
+      "ruleId": "python.sql-injection",
+      "cwe": "CWE-89",
+      "owasp": "A03:2021 Injection",
+      "validation": "CONFIRMED",
+      "suppressed": false,
+      "detectedBy": [
+        "contract-engine",
+        "second-engine"
+      ]
+    }
+  ],
+  "diagnostics": {
+    "errors": [
+      "second-engine timed out on one file"
+    ],
+    "engines": [
+      {
+        "engine": "contract-engine",
+        "status": "OK",
+        "files": 12
+      },
+      {
+        "engine": "second-engine",
+        "status": "TIMEOUT"
+      }
+    ],
+    "coverage": {
+      "filesTotal": 13,
+      "filesScanned": 12
+    },
+    "truncatedFindings": 0,
+    "truncatedComponents": 0
+  },
+  "personalData": {
+    "potentialProcessing": true,
+    "traces": 4,
+    "tableCount": 2,
+    "categories": {
+      "contact": 3,
+      "date-of-birth": 1
+    },
+    "specialCategories": false,
+    "lifecycleEvidence": true,
+    "dataInRepository": false,
+    "revision": "0123456789abcdef0123456789abcdef01234567"
+  }
+}

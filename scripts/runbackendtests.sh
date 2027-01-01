@@ -26,4 +26,4 @@ secman_test_require_isolated
 }
 
 echo "Running backendng tests against ${TEST_DB_URL} (user: ${TEST_DB_USERNAME})"
-exec ./gradlew :backendng:test "$@"
+exec ./gradlew :backendng:test -Psecman.tests=true "$@"

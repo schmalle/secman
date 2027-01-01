@@ -28,8 +28,16 @@ open class PqcController(private val reads: PqcReadService, private val mail: Pq
         @QueryValue(defaultValue = "50") size: Int,
         @Nullable @QueryValue status: String?,
         @Nullable @QueryValue search: String?,
+        @Nullable @QueryValue assetId: Long?,
         authentication: Authentication
-    ) = reads.observations(page, size, PqcObservationFilter(status, search), authentication)
+    ) = reads.observations(page, size, PqcObservationFilter(status, search, assetId), authentication)
+
+    @Get("/trend")
+    open fun trend(
+        @QueryValue(defaultValue = "12") weeks: Int,
+        @Nullable @QueryValue assetId: Long?,
+        authentication: Authentication
+    ) = reads.trend(weeks, assetId, authentication)
 
     @Get("/assets")
     open fun assets(

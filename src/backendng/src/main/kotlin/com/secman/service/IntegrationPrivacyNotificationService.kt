@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory
  * ([EmailSender]: the active SMTP or Amazon SES configuration), so scanners hold no mail credentials.
  *
  * Only the scanner's assigned service user may call it, only for a subject whose asset it can access
- * (the same check as `POST /runs`). The privacy contact is named on the scanner's command line and need
+ * (the same check as `POST /runs`); for the direct source scanner, ADMIN and VULN callers with that access. The privacy contact is named on the scanner's command line and need
  * not be a SecMan user, so every recipient must be on a domain listed in
  * `SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS`; with no list the endpoint is off. The payload carries
  * counts, table names, rules, categories, file paths and line numbers; never source text or data values.
@@ -40,7 +40,7 @@ open class IntegrationPrivacyNotificationService(
      * turning SecMan's mail backend into a relay for arbitrary addresses.
      */
     fun send(request: IntegrationPrivacyNotificationRequest, auth: Authentication): IntegrationPrivacyNotificationAck {
-        writer.authorize(request.scannerId, request.subjectId, auth)
+        val direct = writer.authorizePrivacy(request.scannerId, request.subjectId, auth)
         if (domains.isEmpty()) {
             throw HttpStatusException(HttpStatus.FORBIDDEN, "Privacy notifications are not enabled on this SecMan server")
         }
@@ -49,8 +49,10 @@ open class IntegrationPrivacyNotificationService(
         if (recipients.any { it.substringAfterLast('@') !in domains }) {
             invalid("Every recipient must be on a domain allowed for privacy notifications")
         }
-        if (!limiter.tryAcquire(AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION, "scanner:${request.scannerId}")) {
-            throw HttpStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many privacy notifications for this scanner")
+        // The direct source scanner is shared by every repository, so its limit is per subject.
+        val limitKey = if (direct) "subject:${request.subjectId}" else "scanner:${request.scannerId}"
+        if (!limiter.tryAcquire(AccountOnboardingRateLimiter.Bucket.PRIVACY_NOTIFICATION, limitKey)) {
+            throw HttpStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many privacy notifications")
         }
         val subjectName = subjectName(request.subjectId)
         val message = render(request, subjectName)

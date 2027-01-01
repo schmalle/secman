@@ -231,6 +231,7 @@ below are decompression-bomb guards checked **before** any parse — not tuning 
 
 | Var | Default | Effect |
 |---|---|---|
+| `SECMAN_PQC_HISTORY_DAYS` | `730` | how long ended post-quantum status periods are kept for the readiness trend (`/api/pqc/trend`). |
 | `SECMAN_PQC_OWNER_MAIL_ENABLED` | `false` | sends the daily status mail to owners of systems that are not or only partly post-quantum ready. |
 
 The schedule and limits are set in `application.yml` under `secman.pqc.owner-mail`: `cron` (06:50 daily), `reminder-days` (30) and `max-age-days` (30).

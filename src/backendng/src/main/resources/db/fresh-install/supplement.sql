@@ -3,7 +3,7 @@
 --
 -- A new migration that adds an index, a constraint, a delete rule or seed data must be
 -- repeated here. FreshInstallSchemaTest fails until "covers" names the newest migration.
--- covers: V322
+-- covers: V323
 --
 -- Lines starting with "fk:" add foreign keys and delete rules (table, column, referenced table
 -- and column, rule). Every statement is safe to run again after an interrupted first boot.
@@ -86,6 +86,10 @@
 -- fk: pqc_observation asset_id asset id RESTRICT
 -- fk: pqc_observation scanner_id integration_scanner id RESTRICT
 -- fk: pqc_observation last_run_id integration_run id RESTRICT
+-- fk: pqc_status_period asset_id asset id RESTRICT
+-- fk: integration_privacy_summary subject_id integration_subject id RESTRICT
+-- fk: integration_privacy_summary run_id integration_run id RESTRICT
+-- fk: integration_privacy_category summary_id integration_privacy_summary id RESTRICT
 -- fk: isms_document_version document_id isms_document id CASCADE
 -- fk: isms_document_file version_id isms_document_version id CASCADE
 -- fk: isms_control_requirement control_id isms_control id CASCADE
@@ -193,3 +197,6 @@ SELECT * FROM (
     UNION ALL SELECT 'INSTALL_PATH', '*/$recycle.bin/*',        'INSTALLER_ARTIFACT', 200, TRUE, 'deleted payload still on disk', 'seed', NOW(6), NOW(6)
 ) AS seed
 WHERE NOT EXISTS (SELECT 1 FROM product_classification_rule);
+
+-- V323: Hibernate creates the tables; it drops no old constraint and seeds nothing, which a new database needs neither of.
+ALTER TABLE integration_scanner ALTER COLUMN stale_after_hours SET DEFAULT 192;

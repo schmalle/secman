@@ -24,8 +24,8 @@ test('source results use exact bindings, reject resolution, and appear in integr
   expect(scannerResponse.ok(), await scannerResponse.text()).toBeTruthy();
   const scanner = await scannerResponse.json();
   await page.goto('/integrations');
-  await page.getByRole('combobox', { name: 'Scanner', exact: true }).selectOption(String(scanner.id));
   await page.getByRole('button', { name: 'Scanner settings', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Scanner', exact: true }).selectOption(String(scanner.id));
   await page.getByLabel('Inventory ID', { exact: true }).fill(String(asset.id));
   await page.getByRole('button', { name: 'Inspect target', exact: true }).click();
   await expect(page.getByText('Confirm this exact target:')).toBeVisible();

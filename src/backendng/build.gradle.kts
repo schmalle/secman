@@ -199,7 +199,9 @@ micronaut {
 
 // Configure test task to use JUnit 5 platform - Feature 056
 tasks.test {
-    enabled = false // never run tests from the build; test sources still compile
+    // Never run tests from a normal build (test sources still compile); only the isolated
+    // test runner passes -Psecman.tests=true.
+    enabled = providers.gradleProperty("secman.tests").orNull == "true"
     notCompatibleWithConfigurationCache("Isolated database credentials change on every test run")
     maxHeapSize = "1g"
     // Bound retained Micronaut/Hibernate and mocking state across the full suite.

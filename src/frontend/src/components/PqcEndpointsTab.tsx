@@ -30,7 +30,7 @@ function PqcTable({ rows }: { rows: PqcObservation[] }) {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td><a href={`/assets/${row.assetId}`}>{row.assetName}</a></td>
+                  <td><a href={`/vulnerabilities/system?assetId=${row.assetId}`}>{row.assetName}</a></td>
                   <td><code>{formatEndpoint(row.host, row.port)}</code></td>
                   <td><span className={`badge ${statusBadgeClass(row.status)}`}>{statusLabel(row.status)}</span></td>
                   <td>{row.preferredGroup || '—'}</td>
@@ -97,10 +97,11 @@ function PqcFilters({ status, searchInput, onStatus, onSearch }: {
 }
 
 /** Today's endpoint view: summary cards, filters and the paged observation table. */
-export default function PqcEndpointsTab({ summary, summaryError, refresh }: {
+export default function PqcEndpointsTab({ summary, summaryError, refresh, assetId }: {
   summary: PqcSummary | null;
   summaryError: PqcLoadError | null;
   refresh: number;
+  assetId: number | null;
 }) {
   const [result, setResult] = useState<PqcPage | null>(null);
   const [page, setPage] = useState(0);
@@ -113,11 +114,11 @@ export default function PqcEndpointsTab({ summary, summaryError, refresh }: {
     let active = true;
     setResult(null);
     setError(null);
-    getPqcObservations({ page, size: PQC_DEFAULT_PAGE_SIZE, status, search })
+    getPqcObservations({ page, size: PQC_DEFAULT_PAGE_SIZE, status, search, assetId })
       .then((value) => { if (active) setResult(value); })
       .catch((reason) => { if (active) setError(describeError(reason)); });
     return () => { active = false; };
-  }, [page, status, search, refresh]);
+  }, [page, status, search, assetId, refresh]);
 
   return (
     <>

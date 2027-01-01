@@ -65,7 +65,7 @@ Start with [installation](../INSTALL.md) for a new checkout or [deployment](DEPL
 - [MCP statistics](MCP_STATISTICS.md)
 - [Paperclip](PAPERCLIP.md)
 - [Paperclip risk assessment automation](PAPERCLIP_RISK_ASSESSMENT_AUTOMATION.md)
-- [Integration results](INTEGRATION_RESULTS.md)
+- [Integration results](INTEGRATION_RESULTS.md): what the checkers send, scan states, retention
 - [Post-quantum readiness](PQC_READINESS.md)
 - [Extension integration overview](EXTENSIONS.md)
 - [Mobile relay](RELAY.md)

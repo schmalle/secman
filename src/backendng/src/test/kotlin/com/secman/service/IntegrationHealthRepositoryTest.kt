@@ -3,29 +3,28 @@ package com.secman.service
 import com.secman.domain.IntegrationScanner
 import io.mockk.*
 import jakarta.persistence.EntityManager
-import jakarta.persistence.LockModeType
-import jakarta.persistence.TypedQuery
-import org.junit.jupiter.api.Assertions.*
+import jakarta.persistence.Query
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.time.Instant
 
 class IntegrationHealthRepositoryTest {
-    @Test fun `stale incident is claimed once and rearmed after recovery`() {
-        val em = mockk<EntityManager>()
-        val query = mockk<TypedQuery<Long>>()
-        val scanner = IntegrationScanner(id = 1)
-        val now = Instant.parse("2026-09-06T12:00:00Z")
-        every { em.find(IntegrationScanner::class.java, 1L, LockModeType.PESSIMISTIC_WRITE) } returns scanner
-        every { em.createQuery(any<String>(), Long::class.javaObjectType) } returns query
+    private val em = mockk<EntityManager>()
+    private val now = Instant.parse("2026-09-06T12:00:00Z")
+
+    @Test fun `only subjects older than the scanner window are claimed`() {
+        val query = mockk<Query>()
+        every { em.find(IntegrationScanner::class.java, 1L) } returns IntegrationScanner(id = 1, staleAfterHours = 24)
+        every { em.createQuery(any<String>()) } returns query
         every { query.setParameter(any<String>(), any()) } returns query
-        every { query.singleResult } returnsMany listOf(1L, 1L, 0L, 1L)
-        val repository = IntegrationHealthRepository(em)
-        assertTrue(repository.claimStaleTransition(1, now))
-        assertEquals(now, scanner.lastStaleNotifiedAt)
-        assertFalse(repository.claimStaleTransition(1, now))
-        assertFalse(repository.claimStaleTransition(1, now))
-        assertNull(scanner.lastStaleNotifiedAt)
-        assertTrue(repository.claimStaleTransition(1, now))
+        every { query.executeUpdate() } returns 2
+        assertEquals(2, IntegrationHealthRepository(em).claimStaleSubjects(1, now))
         verify { query.setParameter("cutoff", now.minusSeconds(24 * 3600L)) }
+    }
+
+    @Test fun `a disabled scanner claims nothing`() {
+        every { em.find(IntegrationScanner::class.java, 1L) } returns IntegrationScanner(id = 1, enabled = false)
+        assertEquals(0, IntegrationHealthRepository(em).claimStaleSubjects(1, now))
+        verify(exactly = 0) { em.createQuery(any<String>()) }
     }
 }

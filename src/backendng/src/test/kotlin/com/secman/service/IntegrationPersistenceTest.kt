@@ -89,13 +89,13 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
         scans.submit(body(1), auth)
         val champion = Authentication.build("champion-${UUID.randomUUID()}", listOf("SECCHAMPION", "USER"))
         assertThat(reads.subjects(scannerId, 0, 100, champion).content.map { it.id }).contains(subjectId)
-        assertThat(reads.runs(0, 100, scannerId, null, champion).content).hasSize(1)
+        assertThat(reads.runs(0, 100, IntegrationRunFilter(scannerId), champion).content).hasSize(1)
 
         val outsider = Authentication.build("unassigned-user", listOf("USER"), mapOf("userId" to Long.MAX_VALUE))
         val none = reads.subjects(scannerId, 0, 100, outsider)
         assertThat(none.content).isEmpty()
         assertThat(none.totalElements).isZero()
-        assertThat(reads.runs(0, 100, scannerId, null, outsider).content).isEmpty()
+        assertThat(reads.runs(0, 100, IntegrationRunFilter(scannerId), outsider).content).isEmpty()
         assertThatThrownBy { reads.subject(subjectId, outsider) }.isInstanceOf(HttpStatusException::class.java)
     }
 
@@ -143,7 +143,7 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
         assertThatThrownBy { scans.submit(body(1), auth) }.isInstanceOf(HttpStatusException::class.java)
         val findings = reads.findings(0, 100, IntegrationFindingFilter(scannerId = scannerId), auth)
         assertThat(findings.content.single().state).isEqualTo("OPEN")
-        assertThat(reads.runs(0, 100, scannerId, subjectId, auth).totalElements).isEqualTo(1)
+        assertThat(reads.runs(0, 100, IntegrationRunFilter(scannerId, subjectId), auth).totalElements).isEqualTo(1)
     }
 
     @Test
@@ -200,7 +200,7 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
             val results = futures.map { it.get(30, TimeUnit.SECONDS) }
             assertThat(results.map { it.id }.toSet()).hasSize(1)
             assertThat(results.count { it.replayed }).isEqualTo(1)
-            assertThat(reads.runs(0, 100, scannerId, subjectId, auth).totalElements).isEqualTo(1)
+            assertThat(reads.runs(0, 100, IntegrationRunFilter(scannerId, subjectId), auth).totalElements).isEqualTo(1)
             assertThat(reads.findings(0, 100, IntegrationFindingFilter(scannerId = scannerId), auth).totalElements).isEqualTo(1)
         } finally { executor.shutdownNow() }
     }

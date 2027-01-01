@@ -17,7 +17,9 @@ import javax.imageio.ImageIO
 data class ValidatedIntegrationAttachment(val fileName: String, val contentType: String, val bytes: ByteArray, val decodedSize: Int = bytes.size)
 data class ValidatedIntegrationRun(
     val request: IntegrationRunRequest, val digest: String, val findingsJson: String,
-    val inventoryJson: String, val attachments: List<List<ValidatedIntegrationAttachment>>
+    val inventoryJson: String, val attachments: List<List<ValidatedIntegrationAttachment>>,
+    val screenshots: List<ValidatedIntegrationAttachment> = emptyList(),
+    val diagnosticsJson: String? = null, val pqcJson: String? = null
 )
 
 object IntegrationLifecycle {
@@ -25,9 +27,34 @@ object IntegrationLifecycle {
     fun isNewer(run: IntegrationRunRequest, lastScanAt: Instant?) = lastScanAt == null || run.completedAt > lastScanAt
 }
 
+/** Rejects blocks the scanner's source cannot report; direct runs call this before anything is created. */
+fun requireSupportedBlocks(source: String, request: IntegrationRunRequest) {
+    val problem = when {
+        request.inventory != null && source != "WEB_SECURITY" -> "Component inventory is only accepted from WEB_SECURITY scanners"
+        request.pqc != null && source != "WEB_SECURITY" -> "PQC observations are only accepted from WEB_SECURITY scanners"
+        request.personalData != null && source != "SOURCE_CODE" -> "Personal-data summaries are only accepted from SOURCE_CODE scanners"
+        !request.screenshots.isNullOrEmpty() && source != "WEB_SECURITY" && source != "VISUAL" ->
+            "Screenshots are only accepted from web scanners"
+        source == "SOURCE_CODE" && request.completeCoverage -> "Source reviews cannot resolve findings by absence"
+        else -> return
+    }
+    throw HttpStatusException(HttpStatus.BAD_REQUEST, problem)
+}
+
 @Singleton
 class IntegrationRunValidator(private val mapper: ObjectMapper) {
     companion object {
+        val VALIDATION_STATES = setOf("DETERMINISTIC", "CONFIRMED", "CANDIDATE", "UNCERTAIN", "NEEDS_REVIEW")
+        val CWE = Regex("CWE-\\d{1,6}")
+        val PRIVACY_CATEGORY = Regex("[a-z][a-z-]{0,49}")
+        /** A finding of the personal-data engine, which must stay on the scanner's machine. */
+        private val PERSONAL_DATA_MARK = Regex("(^|:)PDP-", RegexOption.IGNORE_CASE)
+        private val COUNTER_NAME = Regex("[A-Za-z][A-Za-z0-9]{0,49}")
+        private val HOST_NAME = Regex("\\[[0-9A-Fa-f:.]{2,45}]|[A-Za-z0-9._-]{1,255}")
+        private val REVISION = Regex("[0-9A-Fa-f]{1,64}")
+        private val SCREENSHOT_TYPES = setOf("image/png", "image/jpeg")
+        const val MAX_SCREENSHOTS = 5
+        const val MAX_DIAGNOSTICS_CHARS = 32000
         val STATUSES = setOf("SUCCESS", "PARTIAL", "FAILED", "SKIPPED")
         val SEVERITIES = setOf("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
         val SOURCES = setOf("GITHUB_AI", "SOURCE_CODE", "VISUAL", "WEB_SECURITY")
@@ -77,8 +104,12 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
                 attachment
             }
         }
+        val screenshots = validateScreenshots(request.screenshots.orEmpty())
+        total += screenshots.sumOf { maxOf(it.decodedSize, it.bytes.size).toLong() }
         total += request.inventory?.let(::validateInventory) ?: 0
         request.pqc?.let(::validatePqc)
+        request.personalData?.let(::validatePersonalData)
+        val diagnosticsJson = request.diagnostics?.let(::validateDiagnostics)
         check(total <= MAX_RUN_BYTES, "Evidence exceeds 5 MiB")
         // Hash the fixed DTO representation, so HTTP and MCP retries share a digest.
         return ValidatedIntegrationRun(
@@ -86,8 +117,53 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
             digest(request),
             mapper.writeValueAsString(request.findings.map { it.copy(attachments = emptyList()) }),
             mapper.writeValueAsString(request.inventory),
-            attachments
+            attachments,
+            screenshots,
+            diagnosticsJson,
+            request.pqc?.let(mapper::writeValueAsString)
         )
+    }
+
+    private fun validateScreenshots(inputs: List<IntegrationAttachmentInput>): List<ValidatedIntegrationAttachment> {
+        check(inputs.size <= MAX_SCREENSHOTS, "At most $MAX_SCREENSHOTS screenshots are allowed")
+        check(inputs.all { it.contentType in SCREENSHOT_TYPES }, "Screenshots must be PNG or JPEG")
+        return inputs.map(::validateAttachment)
+    }
+
+    /** Returns the stored form, whose size is bounded as a whole. */
+    private fun validateDiagnostics(diagnostics: RunDiagnosticsInput): String {
+        val errors = diagnostics.errors.orEmpty()
+        check(errors.size <= 50, "At most 50 diagnostic errors are allowed")
+        errors.forEach { text(it, 500) }
+        val engines = diagnostics.engines.orEmpty()
+        check(engines.size <= 20, "At most 20 engines are allowed")
+        engines.forEach {
+            plain(it.engine, 100, true)
+            plain(it.status, 30, true)
+            check((it.files ?: 0) >= 0, "Invalid engine file count")
+        }
+        val coverage = diagnostics.coverage.orEmpty()
+        check(coverage.size <= 20 && coverage.all { COUNTER_NAME.matches(it.key) && it.value >= 0 }, "Invalid coverage counts")
+        diagnostics.browser?.let(::validateBrowser)
+        check((diagnostics.truncatedFindings ?: 0) >= 0 && (diagnostics.truncatedComponents ?: 0) >= 0, "Invalid truncation counts")
+        val json = mapper.writeValueAsString(diagnostics)
+        check(json.length <= MAX_DIAGNOSTICS_CHARS, "Diagnostics exceed limit")
+        return json
+    }
+
+    private fun validateBrowser(browser: BrowserDiagnosticsInput) {
+        plain(browser.status, 30, true)
+        val hops = browser.hops.orEmpty()
+        check(hops.size <= 20, "At most 20 redirect hops are allowed")
+        check((hops + listOfNotNull(browser.redirectHost)).all { HOST_NAME.matches(it) }, "Redirect hops must be host names")
+    }
+
+    private fun validatePersonalData(data: PersonalDataInput) {
+        check(data.traces >= 0 && data.tableCount >= 0, "Invalid personal-data counts")
+        val categories = data.categories.orEmpty()
+        check(categories.size <= 20 && categories.all { PRIVACY_CATEGORY.matches(it.key) && it.value >= 0 },
+            "Invalid personal-data categories")
+        check(data.revision == null || REVISION.matches(data.revision), "Revision must be a commit hash")
     }
 
     /** Replay digest over the fixed DTO representation; direct runs recompute it once the real IDs are known. */
@@ -169,6 +245,19 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
         check(f.legacyIds.size <= 10 && f.legacyIds.toSet().size == f.legacyIds.size, "Invalid legacy IDs")
         f.legacyIds.forEach { text(it, 255, true) }
         check(f.attachments.size <= MAX_ATTACHMENTS_PER_FINDING, "At most $MAX_ATTACHMENTS_PER_FINDING attachments per finding")
+        validateClassification(f)
+    }
+
+    private fun validateClassification(f: IntegrationFindingInput) {
+        check(listOfNotNull(f.ruleId, f.externalId).none { PERSONAL_DATA_MARK.containsMatchIn(it) },
+            "Personal-data traces are not accepted as findings")
+        plain(f.ruleId, 200)
+        plain(f.owasp, 100)
+        check(f.cwe == null || CWE.matches(f.cwe), "Invalid CWE")
+        check(f.validation == null || f.validation in VALIDATION_STATES, "Invalid validation state")
+        val engines = f.detectedBy.orEmpty()
+        check(engines.size <= 10 && engines.toSet().size == engines.size, "Invalid detecting engines")
+        engines.forEach { plain(it, 100, true) }
     }
 
     private fun validateAttachment(input: IntegrationAttachmentInput): ValidatedIntegrationAttachment {
@@ -226,6 +315,10 @@ class IntegrationRunValidator(private val mapper: ObjectMapper) {
     private fun text(value: String?, max: Int, required: Boolean = false) {
         check(!required || !value.isNullOrBlank(), "Required text is missing")
         check(value == null || (value.length <= max && value.none { it == '\u0000' }), "Text exceeds limit or contains invalid characters")
+    }
+    private fun plain(value: String?, max: Int, required: Boolean = false) {
+        text(value, max, required)
+        check(value == null || value.none(Char::isISOControl), "Text contains control characters")
     }
     private fun check(condition: Boolean, message: String) { if (!condition) invalid(message) }
     private fun invalid(message: String): Nothing = throw HttpStatusException(HttpStatus.BAD_REQUEST, message)

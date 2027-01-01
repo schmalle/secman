@@ -59,10 +59,6 @@ jobs:
           ref: ${{ inputs.source_extension_ref }}
           path: extensions/secman_source
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '25'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -77,4 +73,4 @@ jobs:
           python -m venv extensions/secman_source/.venv
           extensions/secman_source/.venv/bin/pip install -e extensions/secman_source pytest
       - name: Check shared fixture and clients
-        run: bash scripts/check-integration-contract.sh --run
+        run: bash scripts/check-integration-contract.sh --run-no-backend

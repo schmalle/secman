@@ -332,6 +332,8 @@ secman:
     questionnaire-template: ${SECMAN_ONBOARDING_QUESTIONNAIRE_TEMPLATE:account-onboarding-questionnaire}
     reminder-template: ${SECMAN_ONBOARDING_REMINDER_TEMPLATE:account-onboarding-reminder}
   pqc:
+    # How long ended status periods stay for the readiness trend.
+    history-days: ${SECMAN_PQC_HISTORY_DAYS:730}
     # Status mail to owners of systems that are not post-quantum ready (docs/PQC_READINESS.md).
     owner-mail:
       enabled: ${SECMAN_PQC_OWNER_MAIL_ENABLED:false}

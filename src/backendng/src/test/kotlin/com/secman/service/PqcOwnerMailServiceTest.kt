@@ -125,4 +125,14 @@ class PqcOwnerMailServiceTest {
         service.send(PqcSendRequest(), "test")
         assertThat(Duration.between(since.captured, Instant.now()).toDays()).isEqualTo(30)
     }
+
+    @Test
+    fun `a present but blank recipient filter is refused instead of mailing everyone`() {
+        given(asset(1))
+        listOf("", "   ").forEach {
+            assertThatThrownBy { service.send(PqcSendRequest(dryRun = false, onlyEmail = it), "test") }
+                .isInstanceOfSatisfying(HttpStatusException::class.java) { e -> assertThat(e.status).isEqualTo(HttpStatus.BAD_REQUEST) }
+        }
+        verify(exactly = 0) { email.sendEmail(any(), any(), any(), any()) }
+    }
 }

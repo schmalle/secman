@@ -111,5 +111,28 @@ class IntegrationToolsTest {
         assertThat(listTool.execute(emptyMap(), allowed.copy(effectivePermissions = emptySet())).isError).isTrue()
         assertThat(listTool.execute(emptyMap(), allowed.copy(delegatedUserId = null)).isError).isTrue()
     }
-}
 
+    @Test
+    fun `a filter of the wrong type is an error and never widens the result`() = runBlocking {
+        val pqc = mockk<PqcReadService>()
+        val allowed = context().copy(delegatedUserRoles = setOf("ADMIN"),
+            effectivePermissions = setOf(McpPermission.INTEGRATIONS_READ))
+        every { users.findById(50) } returns Optional.of(user)
+        val cases = listOf(
+            ListIntegrationFindingsTool(reads, users) to listOf("assetId" to "42", "scannerId" to "1", "subjectId" to true,
+                "githubRepositoryId" to "7", "suppressed" to "true", "includeHistorical" to 1, "severity" to 3, "page" to "2",
+                "assetId" to 1.5),
+            ListIntegrationRunsTool(reads, users) to listOf("assetId" to "42", "since" to 42, "size" to "5"),
+            ListWebExposuresTool(reads, users) to listOf("assetId" to "42"),
+            ListWebComponentsTool(reads, users) to listOf("assetId" to "42", "includeHistorical" to "true"),
+            ListPqcAssetsTool(pqc, users) to listOf("verdict" to 1),
+        )
+        cases.forEach { (tool, arguments) ->
+            arguments.forEach { argument ->
+                val result = tool.execute(mapOf(argument), allowed)
+                assertThat((result as? McpToolResult.Error)?.code).`as`("${tool.name} $argument").isEqualTo("VALIDATION_ERROR")
+            }
+        }
+        confirmVerified(reads, pqc)
+    }
+}

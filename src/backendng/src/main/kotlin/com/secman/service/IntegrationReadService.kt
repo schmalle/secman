@@ -39,10 +39,11 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
     }
 
     open fun capabilities() = IntegrationCapabilitiesDto(
-        1, IntegrationRunValidator.MAX_FINDINGS, IntegrationRunValidator.MAX_COMPONENTS,
+        CONTRACT_VERSION, IntegrationRunValidator.MAX_FINDINGS, IntegrationRunValidator.MAX_COMPONENTS,
         IntegrationRunValidator.MAX_ATTACHMENTS_PER_FINDING, IntegrationRunValidator.MAX_ATTACHMENT_BYTES,
         IntegrationRunValidator.MAX_RUN_BYTES, MAX_PAGE_SIZE,
         IntegrationRunValidator.SOURCES.sorted(), IntegrationDirectRunService.MODES.keys.toList())
+
 
     open fun subjects(scannerId: Long, page: Int, size: Int, auth: Authentication): IntegrationPage<IntegrationSubjectDto> {
         pagination(page, size)
@@ -58,34 +59,50 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
         return subjectDtos(listOf(subject)).single()
     }
 
-    open fun runs(page: Int, size: Int, scannerId: Long?, subjectId: Long?, auth: Authentication): IntegrationPage<IntegrationRunDto> {
+    /** Run history within stored-record scope. */
+    open fun runs(page: Int, size: Int, filter: IntegrationRunFilter, auth: Authentication): IntegrationPage<IntegrationRunDto> {
         pagination(page, size)
+        if (filter.status != null && filter.status !in IntegrationRunValidator.STATUSES) invalid("Invalid run filter")
         val scope = access.storedScope(auth)
         val result = repository.page(IntegrationRun::class.java, IntegrationPageQuery.RUNS,
-            mapOf("unscoped" to scope.unscoped, "assets" to scope.assetIds, "scanner" to scannerId, "subject" to subjectId), page, size)
+            mapOf("unscoped" to scope.unscoped, "assets" to scope.assetIds, "scanner" to filter.scannerId,
+                "subject" to filter.subjectId, "asset" to filter.assetId, "status" to filter.status,
+                "since" to (filter.since ?: Instant.EPOCH)), page, size)
         val subjects = repository.findMany(IntegrationSubject::class.java, result.content.map { it.subjectId }).associateBy { it.id }
         val assets = repository.findMany(Asset::class.java, subjects.values.map { it.assetId }).associateBy { it.id }
         val scanners = repository.findMany(IntegrationScanner::class.java, result.content.map { it.scannerId }).associateBy { it.id }
         return mapped(result, result.content.map { r ->
-            IntegrationRunDto(r.id!!, r.scannerId, r.subjectId, scanners.getValue(r.scannerId).name,
-                assets.getValue(subjects.getValue(r.subjectId).assetId).name, r.status, r.completeCoverage,
-                r.startedAt, r.completedAt, r.accepted, r.resolved, r.metadataJson)
+            runDto(r, scanners.getValue(r.scannerId).name, assets.getValue(subjects.getValue(r.subjectId).assetId).name)
         })
     }
 
+    private fun runDto(r: IntegrationRun, scannerName: String, subjectName: String) = IntegrationRunDto(
+        r.id!!, r.scannerId, r.subjectId, scannerName, subjectName, r.status, r.completeCoverage,
+        r.startedAt, r.completedAt, r.accepted, r.resolved, r.metadataJson, r.errorCount)
+
     open fun findings(page: Int, size: Int, filter: IntegrationFindingFilter, auth: Authentication): IntegrationPage<IntegrationFindingDto> {
         pagination(page, size)
-        if (filter.source != null && filter.source !in IntegrationRunValidator.SOURCES ||
-            filter.severity != null && filter.severity !in IntegrationRunValidator.SEVERITIES ||
-            filter.state != null && filter.state !in setOf("OPEN", "RESOLVED") ||
-            (filter.search?.length ?: 0) > 200 || (filter.owner?.length ?: 0) > 255) invalid("Invalid finding filter")
+        validate(filter)
         val ids = if (filter.includeHistorical) access.assetIds(auth) else access.currentAssetIds(auth)
         if (ids.isEmpty()) return emptyPage(page, size)
         val params = mapOf("assets" to ids, "scanner" to filter.scannerId, "subject" to filter.subjectId,
             "repo" to filter.githubRepositoryId, "source" to filter.source, "owner" to filter.owner,
-            "severity" to filter.severity, "state" to filter.state, "search" to filter.search?.takeIf { it.isNotBlank() }?.lowercase())
+            "severity" to filter.severity, "state" to filter.state, "search" to filter.search?.takeIf { it.isNotBlank() }?.lowercase(),
+            "asset" to filter.assetId, "ruleId" to filter.ruleId, "cwe" to filter.cwe, "owasp" to filter.owasp,
+            "validation" to filter.validation, "suppressed" to filter.suppressed)
         val result = repository.page(IntegrationFinding::class.java, IntegrationPageQuery.FINDINGS, params, page, size)
         return mapped(result, findingDtos(result.content))
+    }
+
+    private fun validate(filter: IntegrationFindingFilter) {
+        if (filter.source != null && filter.source !in IntegrationRunValidator.SOURCES ||
+            filter.severity != null && filter.severity !in IntegrationRunValidator.SEVERITIES ||
+            filter.state != null && filter.state !in setOf("OPEN", "RESOLVED") ||
+            (filter.search?.length ?: 0) > 200 || (filter.owner?.length ?: 0) > 255 ||
+            (filter.ruleId?.length ?: 0) > 200 || (filter.owasp?.length ?: 0) > 100 ||
+            filter.cwe != null && !IntegrationRunValidator.CWE.matches(filter.cwe) ||
+            filter.validation != null && filter.validation !in IntegrationRunValidator.VALIDATION_STATES)
+            invalid("Invalid finding filter")
     }
 
     open fun finding(id: Long, auth: Authentication): IntegrationFindingDto {
@@ -125,7 +142,7 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
         if (ids.isEmpty()) return emptyPage(page, size)
         val result = repository.page(
             WebExposure::class.java, IntegrationPageQuery.WEB_EXPOSURES,
-            mapOf("assets" to ids, "reachability" to filter.reachability), page, size
+            mapOf("assets" to ids, "asset" to filter.assetId, "reachability" to filter.reachability), page, size
         )
         val subjects = repository.findMany(IntegrationSubject::class.java, result.content.map { it.subjectId })
             .associateBy { it.id }
@@ -149,12 +166,12 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
         if (filter.category != null && filter.category !in IntegrationRunValidator.COMPONENT_CATEGORIES ||
             filter.state != null && filter.state !in setOf("OPEN", "RESOLVED") ||
             (filter.search?.length ?: 0) > 200) invalid("Invalid component filter")
-        val ids = access.currentAssetIds(auth)
+        val ids = if (filter.includeHistorical) access.assetIds(auth) else access.currentAssetIds(auth)
         if (ids.isEmpty()) return emptyPage(page, size)
         val result = repository.page(
             WebComponent::class.java, IntegrationPageQuery.WEB_COMPONENTS,
             mapOf(
-                "assets" to ids, "category" to filter.category, "state" to filter.state,
+                "assets" to ids, "asset" to filter.assetId, "category" to filter.category, "state" to filter.state,
                 "search" to filter.search?.takeIf { it.isNotBlank() }?.lowercase()
             ), page, size
         )
@@ -175,20 +192,66 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
     }
 
     open fun run(id: Long, auth: Authentication): IntegrationRunDetailDto {
-        val r = repository.find(IntegrationRun::class.java, id) ?: access.notFound()
-        val s = repository.find(IntegrationSubject::class.java, r.subjectId) ?: access.notFound()
-        access.requireAsset(s.assetId, auth)
+        val (r, s) = authorizedRun(id, auth)
         val a = repository.find(Asset::class.java, s.assetId) ?: access.notFound()
         val c = repository.find(IntegrationScanner::class.java, r.scannerId) ?: access.notFound()
-        val dto = IntegrationRunDto(r.id!!, r.scannerId, r.subjectId, c.name, a.name, r.status, r.completeCoverage,
-            r.startedAt, r.completedAt, r.accepted, r.resolved, r.metadataJson)
         val historical = mapper.readValue(r.findingsJson, Array<IntegrationFindingInput>::class.java).toList()
         val attachments = repository.runAttachmentMetadata(r.id!!).map {
             IntegrationRunAttachmentDto(it[0] as Long, it[1] as Long, it[2] as String, it[3] as String)
         }
         val inventory = if (r.inventoryJson.trim() == "null") null else
             mapper.readValue(r.inventoryJson, WebInventoryInput::class.java)
-        return IntegrationRunDetailDto(dto, historical, attachments, inventory)
+        val screenshots = repository.screenshotMetadata(r.id!!).map {
+            IntegrationAttachmentDto(it[0] as Long, it[1] as String, it[2] as String)
+        }
+        return IntegrationRunDetailDto(runDto(r, c.name, a.name), historical, attachments, inventory,
+            r.pqcJson?.let { mapper.readValue(it, PqcObservationInput::class.java) },
+            r.diagnosticsJson?.let { mapper.readValue(it, RunDiagnosticsInput::class.java) },
+            personalData(r).takeIf { PERSONAL_DATA_ROLES.any { it in auth.roles } }, screenshots)
+    }
+
+    private fun personalData(run: IntegrationRun): PersonalDataInput? =
+        repository.privacySummary(run.subjectId)?.takeIf { it.runId == run.id }?.let {
+            PersonalDataInput(it.potentialProcessing, it.traces, it.tableCount, it.categories.toMap(),
+                it.specialCategories, it.lifecycleEvidence, it.dataInRepository, it.revision)
+        }
+
+    /** One run screenshot; 404 unless it belongs to a run the caller may read. */
+    open fun screenshot(runId: Long, screenshotId: Long, auth: Authentication): IntegrationAttachment {
+        authorizedRun(runId, auth)
+        val attachment = repository.find(IntegrationAttachment::class.java, screenshotId) ?: access.notFound()
+        if (attachment.runId != runId || attachment.findingId != null) access.notFound()
+        return attachment
+    }
+
+    private fun authorizedRun(id: Long, auth: Authentication): Pair<IntegrationRun, IntegrationSubject> {
+        val run = repository.find(IntegrationRun::class.java, id) ?: access.notFound()
+        val subject = repository.find(IntegrationSubject::class.java, run.subjectId) ?: access.notFound()
+        access.requireAsset(subject.assetId, auth)
+        return run to subject
+    }
+
+    /** Latest personal-data summary per source subject within stored-record scope. */
+    open fun privacySummaries(
+        page: Int, size: Int, filter: PrivacySummaryFilter, auth: Authentication
+    ): IntegrationPage<PrivacySummaryDto> {
+        pagination(page, size)
+        if (filter.category != null && !IntegrationRunValidator.PRIVACY_CATEGORY.matches(filter.category))
+            invalid("Invalid privacy filter")
+        val scope = access.storedScope(auth)
+        val result = repository.page(IntegrationPrivacySummary::class.java, IntegrationPageQuery.PRIVACY_SUMMARIES,
+            mapOf("unscoped" to scope.unscoped, "assets" to scope.assetIds, "asset" to filter.assetId,
+                "potential" to filter.potential, "category" to filter.category), page, size)
+        val subjects = repository.findMany(IntegrationSubject::class.java, result.content.map { it.subjectId }).associateBy { it.id }
+        val assets = repository.findMany(Asset::class.java, subjects.values.map { it.assetId }).associateBy { it.id }
+        return mapped(result, result.content.map { summary ->
+            val subject = subjects.getValue(summary.subjectId)
+            val asset = assets.getValue(subject.assetId)
+            PrivacySummaryDto(subject.id!!, asset.id!!, asset.name, asset.owner, subject.scannerId, summary.runId,
+                summary.potentialProcessing, summary.traces, summary.tableCount, summary.categories.toMap(),
+                summary.specialCategories, summary.lifecycleEvidence, summary.dataInRepository,
+                summary.revision, summary.observedAt)
+        })
     }
 
     /** Internal aggregate only; callers exposing this must enforce their ADMIN/SECCHAMPION policy. */
@@ -222,9 +285,16 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
             val r = repos[s.githubRepositoryId]
             IntegrationSubjectDto(s.id!!, s.scannerId, s.assetId, s.githubRepositoryId, a.name, a.uri, a.owner,
                 r?.githubInstance, r?.githubRepoId, s.lastStatus, s.lastScanAt, s.lastSuccessfulScanAt,
-                c.enabled && (s.lastSuccessfulScanAt ?: s.createdAt).plusSeconds(c.staleAfterHours * 3600L) < Instant.now(), counts[s.id] ?: 0,
-                a.cloudAccountId)
+                c.enabled && isStale(s, c.staleAfterHours), counts[s.id] ?: 0,
+                a.cloudAccountId, s.targetUrl)
         }
+    }
+
+    /** Overdue since the last success, unless a recent deliberate skip shows the scans still run. */
+    private fun isStale(subject: IntegrationSubject, staleHours: Int): Boolean {
+        val cutoff = Instant.now().minusSeconds(staleHours * 3600L)
+        val skippedRecently = subject.lastStatus == "SKIPPED" && subject.lastScanAt?.let { it >= cutoff } == true
+        return !skippedRecently && (subject.lastSuccessfulScanAt ?: subject.createdAt) < cutoff
     }
 
     private fun findingDtos(findings: List<IntegrationFinding>): List<IntegrationFindingDto> {
@@ -240,12 +310,17 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
                 f.url, f.confidence, f.engine, f.model, f.commitSha, f.issueUrl, f.fixPrUrl,
                 f.firstSeenAt, f.lastSeenAt, f.resolvedAt, f.vulnerabilityId?.takeIf { it in projections },
                 projections[f.vulnerabilityId]?.excepted ?: false,
-                attachments[f.id].orEmpty().map { IntegrationAttachmentDto(it[1] as Long, it[2] as String, it[3] as String) })
+                attachments[f.id].orEmpty().map { IntegrationAttachmentDto(it[1] as Long, it[2] as String, it[3] as String) },
+                f.ruleId, f.cwe, f.owasp, f.validation, f.suppressed == true, f.detectedBy?.split('\n').orEmpty())
         }
     }
 
     private fun pagination(page: Int, size: Int) { if (page !in 0..100000 || size !in 1..MAX_PAGE_SIZE) invalid("Invalid pagination") }
-    private companion object { const val MAX_PAGE_SIZE = 100 }
+    private companion object {
+        const val MAX_PAGE_SIZE = 100
+        const val CONTRACT_VERSION = 2
+        val PERSONAL_DATA_ROLES = listOf("ADMIN", "VULN", "SECCHAMPION")
+    }
     private fun invalid(message: String): Nothing = throw HttpStatusException(HttpStatus.BAD_REQUEST, message)
     private fun <T> emptyPage(page: Int, size: Int) = IntegrationPage<T>(emptyList(), 0, 0, page, size)
     private fun <T, R> mapped(page: IntegrationPage<T>, content: List<R>) = IntegrationPage(content, page.totalElements, page.totalPages, page.number, page.size)

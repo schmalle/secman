@@ -33,6 +33,7 @@ Keep this section in `AGENTS.md` and `CLAUDE.md` synchronized. When a newer stab
 - Build everything (incl. tests): `./gradlew build`.
 - Frontend: `cd src/frontend && npm install`, then `./scripts/startfrontenddev.sh` (canonical dev start — never `npm run dev` directly); production check `npm run build && npm run preview`; lint `npm run lint`.
 - CLI: build once `./gradlew :cli:shadowJar`, then `./scripts/secman <cmd>`.
+- Extension chain, on request only: `./scripts/test/test-extension-suite.sh --quick` (or `--live`, skill `extension-testsuite`). The checkers use integration contract version 2 (`docs/INTEGRATION_RESULTS.md`); details in `CLAUDE.md` §Extension Clients.
 
 ## Skills
 The project skills live in **`.agents/skills/`** — the Codex rendering of the

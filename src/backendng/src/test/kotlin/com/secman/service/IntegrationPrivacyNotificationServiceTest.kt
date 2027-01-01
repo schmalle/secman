@@ -41,7 +41,7 @@ class IntegrationPrivacyNotificationServiceTest {
     @BeforeEach
     fun setUp() {
         limiter.reset()
-        every { writer.authorize(1, 2, auth) } returns Unit
+        every { writer.authorizePrivacy(1, 2, auth) } returns false
         every { writer.subjectAssetId(2) } returns 3
         every { assets.findById(3) } returns Optional.of(asset)
         every { sender.sendEmail(any()) } returns EmailSender.SendResult(true, attemptCount = 1)
@@ -66,7 +66,7 @@ class IntegrationPrivacyNotificationServiceTest {
 
     @Test
     fun `authorization runs before anything else`() {
-        every { writer.authorize(1, 2, auth) } throws HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
+        every { writer.authorizePrivacy(1, 2, auth) } throws HttpStatusException(HttpStatus.FORBIDDEN, "Scanner submission is not permitted")
         assertThatThrownBy { service.send(request(), auth) }.isInstanceOf(HttpStatusException::class.java)
         verify(exactly = 0) { sender.sendEmail(any()) }
     }

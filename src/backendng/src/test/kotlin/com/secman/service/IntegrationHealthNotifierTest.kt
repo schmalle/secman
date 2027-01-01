@@ -26,13 +26,21 @@ class IntegrationHealthNotifierTest {
         verify(exactly = 2) { views.requestDeferredRefresh("Integration run accepted") }
     }
 
-    @Test fun `stale sweep notifies only claimed transitions`() {
+    @Test fun `a stale sweep sends one message for all claimed subjects`() {
         every { repository.scannerIdsAfter(0) } returns listOf(1L, 2L)
         every { repository.scannerIdsAfter(2) } returns emptyList()
-        every { repository.claimStaleTransition(1, any()) } returns true
-        every { repository.claimStaleTransition(2, any()) } returns false
+        every { repository.claimStaleSubjects(1, any()) } returns 3
+        every { repository.claimStaleSubjects(2, any()) } returns 2
         notifier.sweep()
         verify(exactly = 1) { publisher.publishEvent(match { it.eventType == NotificationEventType.INTEGRATION_STALE }) }
+    }
+
+    @Test fun `a sweep without newly stale subjects stays silent`() {
+        every { repository.scannerIdsAfter(0) } returns listOf(1L)
+        every { repository.scannerIdsAfter(1) } returns emptyList()
+        every { repository.claimStaleSubjects(1, any()) } returns 0
+        notifier.sweep()
+        verify(exactly = 0) { publisher.publishEvent(any()) }
     }
 
     @Test fun `notification transport failure does not reject committed ingestion`() {

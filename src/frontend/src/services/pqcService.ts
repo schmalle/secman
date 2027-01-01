@@ -7,6 +7,13 @@ import {
   type PqcAssetQuery,
   type PqcQuery,
 } from '../utils/pqcReadiness';
+import {
+  buildPqcTrendQuery,
+  toTrendRows,
+  type PqcTrendPoint,
+  type PqcTrendRow,
+  type PqcTrendWeeks,
+} from '../utils/pqcTrend';
 
 /** Aggregate counts from GET /api/pqc/summary. */
 export interface PqcSummary {
@@ -106,6 +113,12 @@ export function getPqcSummary(): Promise<PqcSummary> {
 export async function getPqcObservations(query: PqcQuery): Promise<PqcPage> {
   const page = await getJson<PqcPage>(`/api/pqc/observations?${buildPqcQuery(query)}`);
   return { ...page, content: page.content ?? [] };
+}
+
+/** Weekly verdict counts, oldest first. */
+export async function getPqcTrend(weeks: PqcTrendWeeks, assetId: number | null): Promise<PqcTrendRow[]> {
+  const trend = await getJson<{ weeks?: PqcTrendPoint[] }>(`/api/pqc/trend?${buildPqcTrendQuery(weeks, assetId)}`);
+  return toTrendRows(trend.weeks);
 }
 
 /** Fetch one page; an empty list may be missing from the JSON. */

@@ -16,6 +16,8 @@ import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.xssf.streaming.SXSSFWorkbook
 import org.slf4j.LoggerFactory
 import java.io.ByteArrayOutputStream
+import java.time.Duration
+import java.time.Instant
 
 /** Post-quantum TLS readiness reads, scoped to stored-record asset authorization and paged at the query. */
 @Singleton
@@ -105,7 +107,7 @@ open class PqcReadService(private val repository: IntegrationRepository, private
         val scope = scope(auth)
         if (!scope.unscoped && scope.assets.isEmpty()) return PqcObservationPage(emptyList(), page, size, 0, 0)
         val result = repository.page(PqcObservation::class.java, IntegrationPageQuery.PQC_OBSERVATIONS,
-            mapOf("unscoped" to scope.unscoped, "assets" to scope.assets.ifEmpty { setOf(-1L) },
+            mapOf("unscoped" to scope.unscoped, "assets" to scope.assets.ifEmpty { setOf(-1L) }, "asset" to filter.assetId,
                 "status" to filter.status, "search" to filter.search?.takeIf { it.isNotBlank() }?.let(::likePattern)), page, size)
         val assets = repository.findMany(Asset::class.java, result.content.map { it.assetId }).associateBy { it.id }
         return PqcObservationPage(result.content.map { o ->
@@ -113,6 +115,19 @@ open class PqcReadService(private val repository: IntegrationRepository, private
                 o.pqGroup, o.preferredGroup, o.draftKyber, o.reason, o.certificateKey, o.certificateSignature,
                 o.certificateQuantumVulnerable, o.firstSeenAt, o.observedAt)
         }, page, size, result.totalElements, result.totalPages)
+    }
+
+    /** Assets by verdict at the end of each of the last [weeks] weeks, oldest first. */
+    open fun trend(weeks: Int, assetId: Long?, auth: Authentication): PqcTrendDto {
+        if (weeks !in 1..104) invalid("Weeks must be between 1 and 104")
+        val scope = scope(auth)
+        val now = Instant.now()
+        val counts = repository.pqcTrend(scope.unscoped, scope.assets, assetId ?: -1, weeks, now)
+            .associate { (week, rank, assets) -> (week to rank) to assets }
+        return PqcTrendDto((weeks - 1 downTo 0).map { week ->
+            PqcTrendPoint(now.minus(Duration.ofDays(7L * week)),
+                PqcVerdict.entries.associate { it.name to (counts[week to it.ordinal] ?: 0L) })
+        })
     }
 
     /** Either every asset (ADMIN, SECCHAMPION) or an explicit authorized ID set. */

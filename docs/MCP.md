@@ -147,14 +147,14 @@ This is the **API-key** permission each tool is gated on. It is only half the ch
 | `REQUIREMENTS_DELETE` | `delete_requirement`, `delete_use_case` |
 | `ASSETS_READ` | `get_assets`, `get_all_assets_detail`, `get_asset_profile`, `get_asset_complete_profile`, `delete_asset`, `delete_all_assets`, `delete_asset_not_seen`, `asset_match_clear` |
 | `ASSETS_WRITE` | `create_asset`, `update_asset` |
-| `INTEGRATIONS_READ` | `list_integration_subjects`, `get_integration_summary`, `list_integration_findings`, `get_integration_finding`, `list_integration_runs`, `get_integration_run`, `get_web_exposure_summary`, `list_web_exposures`, `list_web_components`, `list_pqc_assets` |
-| `INTEGRATIONS_WRITE` | `list_integration_subjects`, `submit_integration_run` |
+| `INTEGRATIONS_READ` | `list_integration_subjects`, `get_integration_summary`, `list_integration_findings`, `get_integration_finding`, `list_integration_runs`, `get_integration_run`, `get_web_exposure_summary`, `list_web_exposures`, `list_web_components`, `list_pqc_assets`, `list_integration_scanners`, `get_integration_subject`, `get_integration_capabilities`, `get_integration_finding_attachment`, `get_integration_run_screenshot`, `list_scan_targets`, `get_pqc_summary`, `list_pqc_observations`, `get_pqc_trend`, `list_privacy_summaries` |
+| `INTEGRATIONS_WRITE` | `list_integration_subjects`, `submit_integration_run`, `get_integration_binding_target`, `create_integration_scanner`, `update_integration_scanner`, `bind_integration_subject`, `submit_direct_integration_run`, `send_integration_privacy_notification` |
 | `SCANS_READ` | `get_scans`, `get_asset_scan_results`, `search_products` |
 | `VULNERABILITIES_READ` | `get_vulnerabilities`, `get_all_vulnerabilities_detail`, `get_all_accessible_vulnerabilities`, `get_asset_most_vulnerabilities`, `get_overdue_assets`, `add_vulnerability`, `deduplicate_vulnerabilities`, `list_products`, all `*_exception_request*` tools, `list_vulnerability_exceptions`, `delete_all_vulnerability_exceptions`, `get_vulnerability_heatmap`, `refresh_vulnerability_heatmap`, `get_top_accounts_by_finding_age`, `get_crowdstrike_last_import`, `import_github_repos`, `*_github_owner_email_mapping*` |
 | `ASSESSMENTS_READ` | `list_aws_account_risk_assessments`, `list_account_onboarding_rules`, `preview_account_onboarding_rules` |
 | `USER_ACTIVITY` | `list_users`, `add_user`, `delete_user`, `import_user_mappings`, `list_user_mappings`, `get_user_access_overview`, `list_/create_/delete_aws_account_sharing`, `simulate_account_onboarding` |
 | `WORKGROUPS_WRITE` | `create_workgroup`, `delete_workgroup`, `assign_assets_to_workgroup`, `assign_users_to_workgroup`, `list_/add_/remove_workgroup_aws_account`, `list_/add_/remove_workgroup_ad_domain`, `link_workgroup_aws_accounts` |
-| `NOTIFICATIONS_SEND` | `send_admin_summary`, `send_patch_notifications`, `send_exception_expiry_reminders`, `send_outdated_notifications`, `send_vulnerability_notifications`, `send_application_register_reminders`, `notify_new_accounts`, `send_github_repo_alerts`, `notify_risk_assessment_respondent` |
+| `NOTIFICATIONS_SEND` | `send_admin_summary`, `send_patch_notifications`, `send_exception_expiry_reminders`, `send_outdated_notifications`, `send_vulnerability_notifications`, `send_application_register_reminders`, `notify_new_accounts`, `send_github_repo_alerts`, `notify_risk_assessment_respondent`, `send_pqc_owner_notifications` |
 | `TICKETS_SUBMIT` | `create_cyberdef_ticket`, `create_cyberdef_tickets`, `list_cyberdef_tickets`, `get_cyberdef_ticket`, `get_cyberdef_ticket_updates`, `set_cyberdef_ticket_status`, `add_cyberdef_ticket_comment` |
 | `TICKETS_RESPOND` | `list_my_security_tickets`, `get_my_security_ticket`, `update_my_security_ticket_status`, `add_cyberdef_ticket_comment` |
 | `ISMS_READ` | `get_isms_dashboard`, `get_isms_statement_of_applicability`, `list_isms_documents`, `list_isms_corrective_actions`, `list_isms_audits`, `get_isms_scope_document`, `preview_isms_scope_document` |
@@ -516,22 +516,34 @@ Delegation required. See `docs/GITHUB_REPOS.md`.
 ### Integration results
 
 All tools require delegation. Reads use the delegated user's asset visibility;
-run submission additionally requires the scanner's assigned service user and
-access to the bound asset.
+`submit_integration_run` additionally requires the scanner's assigned service user
+and access to the bound asset. `submit_direct_integration_run` needs no assigned
+service user; its role and asset rules are those of `POST /direct-runs`.
 
 | Tool | Arguments | Permission |
 |---|---|---|
 | `list_integration_subjects` | `scannerId`*, `page`, `size` (max 100) | `INTEGRATIONS_READ`, `ASSETS_READ`, or `INTEGRATIONS_WRITE` |
 | `get_integration_summary` | *(none)* | `INTEGRATIONS_READ` |
-| `list_integration_findings` | `page`, `size` (max 100), `scannerId`, `subjectId`, `githubRepositoryId`, `source`, `owner`, `severity`, `state`, `search` | `INTEGRATIONS_READ` |
+| `list_integration_findings` | `page`, `size` (max 100), `scannerId`, `subjectId`, `githubRepositoryId`, `source`, `owner`, `severity`, `state`, `search`, `assetId`, `includeHistorical`, `ruleId`, `cwe`, `owasp`, `validation`, `suppressed` | `INTEGRATIONS_READ` |
 | `get_integration_finding` | `id`* | `INTEGRATIONS_READ` |
-| `list_integration_runs` | `page`, `size` (max 100), `scannerId`, `subjectId` | `INTEGRATIONS_READ` |
+| `list_integration_runs` | `page`, `size` (max 100), `scannerId`, `subjectId`, `assetId`, `status`, `since` | `INTEGRATIONS_READ` |
 | `get_integration_run` | `id`* | `INTEGRATIONS_READ` |
 | `get_web_exposure_summary` | *(none)* | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
-| `list_web_exposures` | `page`, `size` (max 100), `reachability` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
-| `list_web_components` | `page`, `size` (max 100), `category`, `state`, `search` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `list_web_exposures` | `page`, `size` (max 100), `reachability`, `assetId` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `list_web_components` | `page`, `size` (max 100), `category`, `state`, `search`, `assetId`, `includeHistorical` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
 | `list_pqc_assets` | `page`, `size` (max 100), `verdict` (`READY`, `PARTIAL`, `NOT_READY`, `UNKNOWN`), `search` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION; delegation; read-only, sends no mail |
-| `submit_integration_run` | version-1 run payload; see `docs/INTEGRATION_RESULTS.md` | `INTEGRATIONS_WRITE` |
+| `submit_integration_run` | run payload including `pqc` and the version-2 fields; see `docs/INTEGRATION_RESULTS.md` | `INTEGRATIONS_WRITE` |
+| `list_integration_scanners`, `get_integration_capabilities` | | `INTEGRATIONS_READ` |
+| `get_integration_subject` | subject ID | `INTEGRATIONS_READ`; asset scope |
+| `get_integration_finding_attachment`, `get_integration_run_screenshot` | parent ID and attachment or screenshot ID | `INTEGRATIONS_READ`; asset scope |
+| `list_scan_targets` | `mode`, `state`, `page`, `size` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `get_pqc_summary`, `list_pqc_observations`, `get_pqc_trend` | observation filters incl. `assetId`; trend `weeks` (1-104), `assetId` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `list_privacy_summaries` | `page`, `size` (max 100), `category`, `potential`, `assetId` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `get_integration_binding_target` | `assetId` or `githubRepositoryId` | `INTEGRATIONS_WRITE`; ADMIN |
+| `create_integration_scanner`, `update_integration_scanner`, `bind_integration_subject` | as the REST bodies | `INTEGRATIONS_WRITE`; ADMIN |
+| `submit_direct_integration_run` | as `POST /direct-runs` | `INTEGRATIONS_WRITE`; ADMIN / VULN |
+| `send_integration_privacy_notification` | as `POST /privacy-notifications`, plus `confirm: true` | `INTEGRATIONS_WRITE`; same rules as REST |
+| `send_pqc_owner_notifications` | `onlyEmail`, `confirm` (without `confirm: true` it only previews; there is no `force`) | `NOTIFICATIONS_SEND`; ADMIN (also for admin API keys) |
 
 ### Account tickets (CYBERDEF)
 
@@ -678,6 +690,7 @@ secman:
   ```
 - Sessions auto-expire after 60 min idle.
 - Audit: every call logged with timestamp, duration, user, key, tool, params, status, IP, UA. Backup tables: `mcp_api_keys`, `mcp_sessions`, `mcp_audit_logs`, `mcp_tool_permissions`.
+- Audit arguments: the values of `base64`, `locations`, `tables` and `recipients` are withheld at any depth. For a call whose arguments are still longer than 1500 characters, only the argument names are kept.
 - Admin UI: **Admin > MCP Monitoring** (sessions, key usage, tool analytics, errors).
 
 ## Troubleshooting
