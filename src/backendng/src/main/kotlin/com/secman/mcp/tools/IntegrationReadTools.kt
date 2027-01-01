@@ -3,6 +3,7 @@ package com.secman.mcp.tools
 import com.secman.domain.McpOperation
 import com.secman.domain.McpPermission
 import com.secman.dto.IntegrationFindingFilter
+import com.secman.dto.IntegrationRunFilter
 import com.secman.dto.PqcAssetFilter
 import com.secman.dto.PqcVerdict
 import com.secman.dto.WebComponentFilter
@@ -10,23 +11,25 @@ import com.secman.dto.WebExposureFilter
 import com.secman.dto.mcp.McpExecutionContext
 import com.secman.repository.UserRepository
 import com.secman.service.IntegrationReadService
+import com.secman.service.IntegrationRunValidator
 import com.secman.service.PqcReadService
 import io.micronaut.http.exceptions.HttpStatusException
 import io.micronaut.security.authentication.Authentication
 import jakarta.inject.Singleton
+import java.time.Instant
 
-private val emptySchema: Map<String, Any> = mapOf("type" to "object", "properties" to emptyMap<String, Any>())
-private val idSchema: Map<String, Any> = mapOf(
+internal val emptySchema: Map<String, Any> = mapOf("type" to "object", "properties" to emptyMap<String, Any>())
+internal val idSchema: Map<String, Any> = mapOf(
     "type" to "object",
     "required" to listOf("id"),
     "properties" to mapOf("id" to mapOf("type" to "integer", "minimum" to 1)),
 )
-private val pageProperties = mapOf(
+internal val pageProperties = mapOf(
     "page" to mapOf("type" to "integer", "minimum" to 0),
     "size" to mapOf("type" to "integer", "minimum" to 1, "maximum" to 100),
 )
 
-private fun delegatedAuthentication(users: UserRepository, context: McpExecutionContext): Authentication? {
+internal fun delegatedAuthentication(users: UserRepository, context: McpExecutionContext): Authentication? {
     val user = users.findById(context.delegatedUserId!!).orElse(null) ?: return null
     return Authentication.build(
         user.username,
@@ -35,7 +38,7 @@ private fun delegatedAuthentication(users: UserRepository, context: McpExecution
     )
 }
 
-private fun integrationRead(
+internal fun integrationRead(
     users: UserRepository,
     context: McpExecutionContext,
     block: (Authentication) -> Any,
@@ -49,12 +52,31 @@ private fun integrationRead(
     }
 }
 
-private fun page(arguments: Map<String, Any>): Pair<Int, Int> =
+internal fun page(arguments: Map<String, Any>): Pair<Int, Int> =
     ((arguments["page"] as? Number)?.toInt() ?: 0) to
         ((arguments["size"] as? Number)?.toInt() ?: 100)
 
-private fun id(arguments: Map<String, Any>, name: String = "id"): Long? =
+internal fun id(arguments: Map<String, Any>, name: String = "id"): Long? =
     (arguments[name] as? Number)?.toLong()
+
+/**
+ * Rejects an argument whose JSON type differs from the tool's schema. Reading it as absent would drop a
+ * filter or a recipient restriction and widen what the call touches. `confirm` is exempt: it counts only
+ * when literally true, so any other value already keeps the call a dry run or refuses it.
+ */
+internal fun typeError(arguments: Map<String, Any>, schema: Map<String, Any>): McpToolResult? {
+    val properties = schema["properties"] as? Map<*, *> ?: return null
+    val wrong = arguments.entries.firstOrNull { (name, value) ->
+        name != "confirm" && when ((properties[name] as? Map<*, *>)?.get("type")) {
+            "integer" -> value !is Number || value.toDouble() % 1.0 != 0.0
+            "boolean" -> value !is Boolean
+            "string" -> value !is String
+            else -> false
+        }
+    } ?: return null
+    val expected = (properties[wrong.key] as Map<*, *>)["type"]
+    return McpToolResult.error("VALIDATION_ERROR", "${wrong.key} must be of type $expected")
+}
 
 /** Exposes the aggregate health of integrations visible to the delegated user. */
 @Singleton
@@ -96,6 +118,12 @@ class ListIntegrationFindingsTool(
             "state" to mapOf("type" to "string", "enum" to listOf("OPEN", "RESOLVED")),
             "search" to mapOf("type" to "string", "maxLength" to 200),
             "includeHistorical" to mapOf("type" to "boolean", "default" to false),
+            "assetId" to mapOf("type" to "integer", "minimum" to 1),
+            "ruleId" to mapOf("type" to "string", "maxLength" to 200),
+            "cwe" to mapOf("type" to "string", "pattern" to "^CWE-[0-9]{1,6}$"),
+            "owasp" to mapOf("type" to "string", "maxLength" to 100),
+            "validation" to mapOf("type" to "string", "enum" to IntegrationRunValidator.VALIDATION_STATES.sorted()),
+            "suppressed" to mapOf("type" to "boolean"),
         ),
     )
 
@@ -103,6 +131,7 @@ class ListIntegrationFindingsTool(
         requireDelegation(context)?.let { return it }
         if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
             return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        typeError(arguments, inputSchema)?.let { return it }
         val (page, size) = page(arguments)
         val filter = IntegrationFindingFilter(
             scannerId = id(arguments, "scannerId"),
@@ -114,6 +143,12 @@ class ListIntegrationFindingsTool(
             state = arguments["state"] as? String,
             search = arguments["search"] as? String,
             includeHistorical = arguments["includeHistorical"] as? Boolean ?: false,
+            assetId = id(arguments, "assetId"),
+            ruleId = arguments["ruleId"] as? String,
+            cwe = arguments["cwe"] as? String,
+            owasp = arguments["owasp"] as? String,
+            validation = arguments["validation"] as? String,
+            suppressed = arguments["suppressed"] as? Boolean,
         )
         return integrationRead(users, context) { reads.findings(page, size, filter, it) }
     }
@@ -153,6 +188,9 @@ class ListIntegrationRunsTool(
         "properties" to pageProperties + mapOf(
             "scannerId" to mapOf("type" to "integer", "minimum" to 1),
             "subjectId" to mapOf("type" to "integer", "minimum" to 1),
+            "assetId" to mapOf("type" to "integer", "minimum" to 1),
+            "status" to mapOf("type" to "string", "enum" to IntegrationRunValidator.STATUSES.sorted()),
+            "since" to mapOf("type" to "string", "format" to "date-time"),
         ),
     )
 
@@ -160,10 +198,15 @@ class ListIntegrationRunsTool(
         requireDelegation(context)?.let { return it }
         if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
             return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        typeError(arguments, inputSchema)?.let { return it }
         val (page, size) = page(arguments)
-        return integrationRead(users, context) {
-            reads.runs(page, size, id(arguments, "scannerId"), id(arguments, "subjectId"), it)
+        val since = (arguments["since"] as? String)?.let {
+            runCatching { Instant.parse(it) }.getOrNull()
+                ?: return McpToolResult.error("VALIDATION_ERROR", "since must be an ISO-8601 instant")
         }
+        val filter = IntegrationRunFilter(id(arguments, "scannerId"), id(arguments, "subjectId"),
+            id(arguments, "assetId"), arguments["status"] as? String, since)
+        return integrationRead(users, context) { reads.runs(page, size, filter, it) }
     }
 }
 
@@ -222,7 +265,8 @@ class ListWebExposuresTool(
             "reachability" to mapOf(
                 "type" to "string",
                 "enum" to listOf("REACHABLE", "UNREACHABLE", "UNKNOWN")
-            )
+            ),
+            "assetId" to mapOf("type" to "integer", "minimum" to 1),
         ),
     )
 
@@ -231,10 +275,11 @@ class ListWebExposuresTool(
         requireAnyRole(context, "ADMIN", "VULN", "SECCHAMPION")?.let { return it }
         if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
             return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        typeError(arguments, inputSchema)?.let { return it }
         val (page, size) = page(arguments)
         return integrationRead(users, context) {
             reads.webExposures(
-                page, size, WebExposureFilter(arguments["reachability"] as? String), it
+                page, size, WebExposureFilter(arguments["reachability"] as? String, id(arguments, "assetId")), it
             )
         }
     }
@@ -259,6 +304,7 @@ class ListWebComponentsTool(
             "state" to mapOf("type" to "string", "enum" to listOf("OPEN", "RESOLVED")),
             "search" to mapOf("type" to "string", "maxLength" to 200),
             "includeHistorical" to mapOf("type" to "boolean", "default" to false),
+            "assetId" to mapOf("type" to "integer", "minimum" to 1),
         ),
     )
 
@@ -267,6 +313,7 @@ class ListWebComponentsTool(
         requireAnyRole(context, "ADMIN", "VULN", "SECCHAMPION")?.let { return it }
         if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
             return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        typeError(arguments, inputSchema)?.let { return it }
         val (page, size) = page(arguments)
         return integrationRead(users, context) {
             reads.webComponents(
@@ -276,6 +323,8 @@ class ListWebComponentsTool(
                     arguments["category"] as? String,
                     (arguments["state"] as? String) ?: "OPEN",
                     arguments["search"] as? String,
+                    id(arguments, "assetId"),
+                    arguments["includeHistorical"] as? Boolean ?: false,
                 ),
                 it,
             )
@@ -306,6 +355,7 @@ class ListPqcAssetsTool(
         requireAnyRole(context, "ADMIN", "VULN", "SECCHAMPION")?.let { return it }
         if (!context.hasPermission(McpPermission.INTEGRATIONS_READ))
             return McpToolResult.error("FORBIDDEN", "Integration read permission required")
+        typeError(arguments, inputSchema)?.let { return it }
         val (page, size) = page(arguments)
         val filter = PqcAssetFilter(arguments["verdict"] as? String, arguments["search"] as? String)
         return integrationRead(users, context) { auth ->

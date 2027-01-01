@@ -54,7 +54,7 @@ open class PqcOwnerMailService(
 
     /** Sends (or with `dryRun` previews) the mails that are due now. A concurrent call gets 409. */
     open fun send(request: PqcSendRequest, actor: String): PqcSendResponse {
-        val only = request.onlyEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val only = request.onlyEmail?.trim()?.lowercase()
         if (only != null && !EmailAddressValidator.isValidRecipient(only))
             throw HttpStatusException(HttpStatus.BAD_REQUEST, "Invalid recipient address")
         if (!running.compareAndSet(false, true))

@@ -46,14 +46,14 @@ class SendPqcNotificationsCommand : Runnable {
     override fun run() {
         try {
             if (dryRun) println("DRY-RUN MODE: No emails will be sent")
+            val request = requestBody()
             val url = effectiveBackendUrl()
             val token = cliHttpClient.authenticate(
                 required(username, "SECMAN_ADMIN_NAME", "--username"),
                 required(password, "SECMAN_ADMIN_PASS", "--password"), url
             ) ?: throw RuntimeException("Authentication failed. Check credentials.")
             val result = cliHttpClient.postMap(
-                "$url/api/pqc/notifications/send",
-                mapOf("dryRun" to dryRun, "onlyEmail" to onlyEmail, "force" to force), token
+                "$url/api/pqc/notifications/send", request, token
             ) ?: throw RuntimeException("PQC notification run failed - no response from server")
             report(result)
             if (result["status"] != "SUCCESS") System.exit(1)
@@ -62,6 +62,12 @@ class SendPqcNotificationsCommand : Runnable {
             if (verbose) e.printStackTrace()
             System.exit(1)
         }
+    }
+
+    /** A blank address would be dropped on the way and mail every owner, so it is refused here. */
+    internal fun requestBody(): Map<String, Any?> {
+        require(onlyEmail?.isBlank() != true) { "--only-email must not be blank" }
+        return mapOf("dryRun" to dryRun, "onlyEmail" to onlyEmail, "force" to force)
     }
 
     private fun report(result: Map<*, *>) {

@@ -3,6 +3,7 @@ package com.secman.service
 import com.secman.domain.*
 import com.secman.dto.*
 import com.secman.repository.IntegrationRepository
+import com.secman.repository.PqcTrendSql
 import io.micronaut.context.event.ApplicationEventPublisher
 import io.micronaut.http.HttpStatus
 import io.micronaut.http.exceptions.HttpStatusException
@@ -11,6 +12,7 @@ import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import java.security.MessageDigest
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
@@ -42,6 +44,21 @@ open class IntegrationRunWriter(
         access.requireAsset(subject.assetId, auth)
     }
 
+    /**
+     * Like [authorize], but the privacy mail of a direct source run is open to the ADMIN and VULN callers
+     * who may submit it. Returns whether the subject belongs to that system scanner.
+     */
+    @Transactional
+    open fun authorizePrivacy(scannerId: Long, subjectId: Long, auth: Authentication): Boolean {
+        val scanner = repository.find(IntegrationScanner::class.java, scannerId) ?: access.notFound()
+        val direct = scanner.systemKey == IntegrationDirectRunService.SOURCE_SYSTEM_KEY
+        if (direct) access.requireDirectWriter(scanner, auth) else access.requireWriter(scanner, auth)
+        val subject = repository.find(IntegrationSubject::class.java, subjectId) ?: access.notFound()
+        if (subject.scannerId != scanner.id) access.notFound()
+        access.requireAsset(subject.assetId, auth)
+        return direct
+    }
+
     /** The subject's asset, for display after [authorize] has checked access. */
     @Transactional
     open fun subjectAssetId(subjectId: Long): Long? = repository.find(IntegrationSubject::class.java, subjectId)?.assetId
@@ -62,30 +79,18 @@ open class IntegrationRunWriter(
         if (!IntegrationLifecycle.isNewer(request, subject.lastScanAt)) conflict("A newer or simultaneous snapshot already exists")
         // Also serialize adoption across different scanners bound to the same asset.
         val asset = repository.lock(Asset::class.java, subject.assetId) ?: access.notFound()
-        requireSupportedBlocks(scanner, request)
+        requireSupportedBlocks(scanner.source, request)
         val run = newRun(validated).also(repository::persist)
         request.findings.forEachIndexed { index, input ->
             observe(scanner.source, subject, asset, run, input, validated.attachments[index])
         }
-        if (IntegrationLifecycle.resolvesAbsent(request)) {
-            val present = request.findings.mapTo(hashSetOf()) { it.externalId }
-            var after = 0L
-            do {
-                val batch = repository.openFindingPage(subject.id!!, after)
-                batch.filter { it.externalId !in present }.forEach { finding ->
-                    finding.state = "RESOLVED"
-                    finding.resolvedAt = request.completedAt
-                    val projection = finding.vulnerabilityId?.let { repository.find(Vulnerability::class.java, it) }
-                    finding.vulnerabilityId = null
-                    repository.flush()
-                    if (projection != null) repository.remove(projection)
-                    run.resolved++
-                }
-                after = batch.lastOrNull()?.id ?: after
-            } while (batch.size == 500)
-        }
+        if (IntegrationLifecycle.resolvesAbsent(request)) resolveAbsent(subject, run, request)
         request.inventory?.let { applyInventory(subject, run, it, request.status) }
-        if (request.status != "FAILED" && request.status != "SKIPPED") request.pqc?.let { applyPqc(asset, run, it) }
+        if (request.status != "FAILED" && request.status != "SKIPPED") {
+            request.pqc?.let { applyPqc(asset, run, it) }
+            request.personalData?.let { applyPersonalData(subject, run, it) }
+        }
+        storeScreenshots(subject, run, validated.screenshots)
         if (request.status == "SUCCESS" && (scanner.source != "WEB_SECURITY" || answered(request))) {
             asset.recordObservation(LocalDateTime.ofInstant(request.completedAt, ZoneOffset.UTC))
             repository.invalidateCurrentInventoryCaches()
@@ -96,6 +101,25 @@ open class IntegrationRunWriter(
             scanner.serviceUserId, scanner.id, subject.id, run.id, run.accepted, run.resolved,
             request.inventory?.components?.size ?: 0, request.inventory?.completeCoverage ?: false)
         return ack(run, false)
+    }
+
+    /** A complete successful snapshot resolves the open findings it no longer contains. */
+    private fun resolveAbsent(subject: IntegrationSubject, run: IntegrationRun, request: IntegrationRunRequest) {
+        val present = request.findings.mapTo(hashSetOf()) { it.externalId }
+        var after = 0L
+        do {
+            val batch = repository.openFindingPage(subject.id!!, after)
+            batch.filter { it.externalId !in present }.forEach { finding ->
+                finding.state = "RESOLVED"
+                finding.resolvedAt = request.completedAt
+                val projection = finding.vulnerabilityId?.let { repository.find(Vulnerability::class.java, it) }
+                finding.vulnerabilityId = null
+                repository.flush()
+                if (projection != null) repository.remove(projection)
+                run.resolved++
+            }
+            after = batch.lastOrNull()?.id ?: after
+        } while (batch.size == 500)
     }
 
     /** A web server answered: its page was reachable, or a TLS probe reached a conclusion. */
@@ -109,24 +133,43 @@ open class IntegrationRunWriter(
             contentDigest = validated.digest, status = request.status, completeCoverage = request.completeCoverage,
             startedAt = request.startedAt, completedAt = request.completedAt, metadataJson = request.metadataJson,
             findingsJson = validated.findingsJson, inventoryJson = validated.inventoryJson,
-            accepted = request.findings.size)
+            accepted = request.findings.size, errorCount = request.diagnostics?.errors?.size ?: 0,
+            diagnosticsJson = validated.diagnosticsJson, pqcJson = validated.pqcJson)
     }
 
     private fun recordSubjectOutcome(subject: IntegrationSubject, request: IntegrationRunRequest) {
         subject.lastScanAt = request.completedAt
         subject.lastStatus = request.status
-        if (request.status == "SUCCESS") subject.lastSuccessfulScanAt = request.completedAt
+        if (request.status == "SUCCESS") {
+            subject.lastSuccessfulScanAt = request.completedAt
+            subject.staleNotifiedAt = null
+        }
         repository.flush()
     }
 
-    /** Rejects inventory, PQC or complete-coverage claims that the scanner's source cannot make. */
-    private fun requireSupportedBlocks(scanner: IntegrationScanner, request: IntegrationRunRequest) {
-        if (request.inventory != null && scanner.source != "WEB_SECURITY")
-            invalid("Component inventory is only accepted from WEB_SECURITY scanners")
-        if (request.pqc != null && scanner.source != "WEB_SECURITY")
-            invalid("PQC observations are only accepted from WEB_SECURITY scanners")
-        if (scanner.source == "SOURCE_CODE" && request.completeCoverage)
-            invalid("Source reviews cannot resolve findings by absence")
+    /** Run screenshots are kept for the latest runs of a subject only; older ones are dropped. */
+    private fun storeScreenshots(subject: IntegrationSubject, run: IntegrationRun, screenshots: List<ValidatedIntegrationAttachment>) {
+        screenshots.forEach {
+            repository.persist(IntegrationAttachment(runId = run.id!!, fileName = it.fileName,
+                contentType = it.contentType, content = it.bytes))
+        }
+        repository.deleteScreenshotsBeyond(subject.id!!, SCREENSHOT_RUNS)
+    }
+
+    private fun applyPersonalData(subject: IntegrationSubject, run: IntegrationRun, input: PersonalDataInput) {
+        val summary = repository.privacySummary(subject.id!!) ?: IntegrationPrivacySummary(subjectId = subject.id!!)
+        summary.runId = run.id!!
+        summary.potentialProcessing = input.potentialProcessing
+        summary.traces = input.traces
+        summary.tableCount = input.tableCount
+        summary.specialCategories = input.specialCategories
+        summary.lifecycleEvidence = input.lifecycleEvidence
+        summary.dataInRepository = input.dataInRepository
+        summary.revision = input.revision
+        summary.observedAt = run.completedAt
+        summary.categories.clear()
+        summary.categories.putAll(input.categories.orEmpty())
+        if (summary.id == null) repository.persist(summary)
     }
 
     /** Latest observation wins: an older or equal run (e.g. from the other direct mode) never overwrites. */
@@ -155,6 +198,25 @@ open class IntegrationRunWriter(
         observation.certificateQuantumVulnerable = input.certificateQuantumVulnerable ?: observation.certificateQuantumVulnerable
         observation.observedAt = run.completedAt
         if (observation.id == null) repository.persist(observation)
+        recordPeriod(observation)
+    }
+
+    /**
+     * Extends the current status period, or starts the next one when the status changed or nothing was
+     * observed for longer than the trend trusts. Such a gap ends the old period at its last observation.
+     */
+    private fun recordPeriod(observation: PqcObservation) {
+        val observed = observation.observedAt
+        val open = repository.openPqcPeriod(observation.assetId, observation.host, observation.port)
+        val gap = open != null &&
+            observed > open.lastObservedAt.plus(Duration.ofDays(PqcTrendSql.MAX_OBSERVATION_AGE_DAYS))
+        if (open != null && !gap && open.status == observation.status) {
+            open.lastObservedAt = observed
+            return
+        }
+        open?.endedAt = if (gap) open.lastObservedAt else observed
+        repository.persist(PqcStatusPeriod(assetId = observation.assetId, host = observation.host, port = observation.port,
+            status = observation.status, startedAt = observed, lastObservedAt = observed))
     }
 
     private fun applyInventory(
@@ -254,6 +316,9 @@ open class IntegrationRunWriter(
         finding.lineRange = input.lineRange; finding.url = input.url; finding.confidence = input.confidence
         finding.engine = input.engine; finding.model = input.model; finding.commitSha = input.commitSha
         finding.issueUrl = input.issueUrl; finding.fixPrUrl = input.fixPrUrl
+        finding.ruleId = input.ruleId; finding.cwe = input.cwe; finding.owasp = input.owasp
+        finding.validation = input.validation; finding.suppressed = input.suppressed
+        finding.detectedBy = input.detectedBy?.takeIf { it.isNotEmpty() }?.joinToString("\n")
         if (finding.id == null) repository.persist(finding)
         attachments.forEach {
             repository.persist(IntegrationAttachment(findingId = finding.id!!, runId = run.id!!,
@@ -271,6 +336,7 @@ open class IntegrationRunWriter(
 
     private companion object {
         const val INCONCLUSIVE = "INCONCLUSIVE"
+        const val SCREENSHOT_RUNS = 3
         val QUANTUM_SAFE = setOf("PQ_PREFERRED", "PQ_SUPPORTED")
         val QUANTUM_UNSAFE = setOf("CLASSICAL_ONLY", "NO_TLS13")
     }

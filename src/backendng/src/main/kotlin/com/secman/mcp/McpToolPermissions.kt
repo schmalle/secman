@@ -57,7 +57,16 @@ object McpToolPermissions {
      * `application_register` is intentionally absent — it has never been mapped.
      */
     val LISTING: Map<String, Set<McpPermission>> = table(
-        setOf(INTEGRATIONS_WRITE) to listOf("submit_integration_run"),
+        setOf(INTEGRATIONS_WRITE) to listOf(
+            "submit_integration_run",
+            "get_integration_binding_target", "create_integration_scanner", "update_integration_scanner",
+            "bind_integration_subject", "submit_direct_integration_run", "send_integration_privacy_notification",
+        ),
+        setOf(INTEGRATIONS_READ) to listOf(
+            "list_integration_scanners", "get_integration_subject", "get_integration_capabilities",
+            "get_integration_finding_attachment", "get_integration_run_screenshot", "list_scan_targets",
+            "get_pqc_summary", "list_pqc_observations", "get_pqc_trend", "list_privacy_summaries",
+        ),
         setOf(INTEGRATIONS_READ, ASSETS_READ, INTEGRATIONS_WRITE) to listOf("list_integration_subjects"),
         setOf(INTEGRATIONS_READ) to listOf(
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
@@ -150,6 +159,7 @@ object McpToolPermissions {
             "send_application_register_reminders",
             "send_github_repo_alerts",
             "notify_risk_assessment_respondent",
+            "send_pqc_owner_notifications",
         ),
         setOf(SYSTEM_INFO) to listOf("get_secman_statistics"),
         setOf(ASSETS_READ, PERSONAL_INVENTORY_READ) to listOf("get_assets", "list_visible_accounts"),
@@ -194,7 +204,15 @@ object McpToolPermissions {
             "get_integration_summary", "list_integration_findings", "get_integration_finding",
             "list_integration_runs", "get_integration_run", "get_web_exposure_summary",
             "list_web_exposures", "list_web_components", "list_pqc_assets",
+            "list_integration_scanners", "get_integration_subject", "get_integration_capabilities",
+            "get_integration_finding_attachment", "get_integration_run_screenshot", "list_scan_targets",
+            "get_pqc_summary", "list_pqc_observations", "get_pqc_trend", "list_privacy_summaries",
         ).associateWith { setOf(INTEGRATIONS_READ) })
+        putAll(listOf(
+            "get_integration_binding_target", "create_integration_scanner", "update_integration_scanner",
+            "bind_integration_subject", "submit_direct_integration_run", "send_integration_privacy_notification",
+        ).associateWith { setOf(INTEGRATIONS_WRITE) })
+        put("send_pqc_owner_notifications", setOf(NOTIFICATIONS_SEND))
         putAll(table(
             setOf(ASSETS_READ) to listOf(
                 "get_assets", "get_asset_profile", "search_assets",

@@ -7,7 +7,11 @@ import java.time.Instant
 @Table(name = "integration_finding", uniqueConstraints = [
     UniqueConstraint(name = "uk_integration_finding_identity", columnNames = ["subject_id", "external_id"]),
     UniqueConstraint(name = "uk_integration_finding_projection", columnNames = ["vulnerability_id"])
-], indexes = [Index(name = "idx_integration_finding_state", columnList = "subject_id,state")])
+], indexes = [
+    Index(name = "idx_integration_finding_state", columnList = "subject_id,state"),
+    Index(name = "idx_integration_finding_cwe", columnList = "cwe"),
+    Index(name = "idx_integration_finding_rule", columnList = "rule_id")
+])
 class IntegrationFinding(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long? = null,
     @Column(name = "subject_id", nullable = false) var subjectId: Long = 0,
@@ -33,5 +37,12 @@ class IntegrationFinding(
     @Column(name = "vulnerability_id") var vulnerabilityId: Long? = null,
     @Column(name = "projection_key", nullable = false, length = 255) var projectionKey: String = "",
     @Column(name = "projection_product", length = 512) var projectionProduct: String? = null,
-    @Column(name = "last_run_id", nullable = false) var lastRunId: Long = 0
+    @Column(name = "last_run_id", nullable = false) var lastRunId: Long = 0,
+    @Column(name = "rule_id", length = 200) var ruleId: String? = null,
+    @Column(length = 10) var cwe: String? = null,
+    @Column(length = 100) var owasp: String? = null,
+    @Column(name = "validation_state", length = 20) var validation: String? = null,
+    @Column var suppressed: Boolean? = null,
+    /** Scanner engine names, one per line; names cannot contain control characters. */
+    @Column(name = "detected_by", columnDefinition = "TEXT") var detectedBy: String? = null
 )

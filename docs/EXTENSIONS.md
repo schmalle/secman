@@ -17,6 +17,13 @@ The extensions are deliberately separate repositories. They are clients of the
 Secman integration contract, not source-code modules that are compiled into the
 Secman backend.
 
+The contract is at version 2. For recurring web checks (`secman_web_check/scripts/scan-recurring.sh`) see
+[PQC_READINESS.md](PQC_READINESS.md#check-servers-again-and-again); for source uploads
+(`secman_source --secman-direct`) see
+[INTEGRATION_RESULTS.md](INTEGRATION_RESULTS.md#contract-version-2). Scan results and host
+lists stay outside every repository. `scripts/test/test-extension-suite.sh` tests the chain on
+request only.
+
 ## Integration contract
 
 The canonical API is versioned under:

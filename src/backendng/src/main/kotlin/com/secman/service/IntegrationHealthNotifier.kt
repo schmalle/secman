@@ -30,16 +30,15 @@ open class IntegrationHealthNotifier(
     @Scheduled(fixedDelay = "5m", initialDelay = "1m")
     open fun sweep() {
         var after = 0L
+        var claimed = 0
         while (true) {
             val ids = repository.scannerIdsAfter(after)
-            if (ids.isEmpty()) return
-            for (id in ids) {
-                if (repository.claimStaleTransition(id, Instant.now())) {
-                    publish(NotificationEventType.INTEGRATION_STALE, "Integration coverage is stale")
-                }
-            }
+            if (ids.isEmpty()) break
+            claimed += ids.sumOf { repository.claimStaleSubjects(it, Instant.now()) }
             after = ids.last()
         }
+        // One message per sweep, however many subjects went stale together.
+        if (claimed > 0) publish(NotificationEventType.INTEGRATION_STALE, "Integration coverage is stale")
     }
 
     private fun publish(type: NotificationEventType, title: String) {

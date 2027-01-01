@@ -53,6 +53,15 @@ class McpToolPermissionsTest {
     }
 
     @Test
+    fun `the pqc mail tool needs the send permission in both tables`() {
+        listOf(McpToolPermissions.LISTING, McpToolPermissions.CALLING).forEach { table ->
+            assertThat(table["send_pqc_owner_notifications"]).isEqualTo(setOf(McpPermission.NOTIFICATIONS_SEND))
+            assertThat(McpToolPermissions.allows(table, "send_pqc_owner_notifications",
+                setOf(McpPermission.INTEGRATIONS_WRITE))).isFalse()
+        }
+    }
+
+    @Test
     fun `allows requires at least one of the mapped permissions`() {
         val table = McpToolPermissions.LISTING
 

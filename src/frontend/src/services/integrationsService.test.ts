@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { normalizeIntegrationPage, normalizeIntegrationRunDetail, type IntegrationRunDetail } from './integrationsService';
+import { normalizeIntegrationPage, normalizeIntegrationRunDetail, type IntegrationRunDetail, scanTargetQuery } from './integrationsService';
 
 test('normalizes an omitted empty content collection', () => {
   const page = normalizeIntegrationPage({
@@ -32,5 +32,11 @@ test('normalizes omitted empty historical findings and attachments', () => {
   const result = normalizeIntegrationRunDetail({ run: { id: 1 } } as IntegrationRunDetail);
   assert.deepEqual(result.findings, []);
   assert.deepEqual(result.attachments, []);
+  assert.deepEqual(result.screenshots, []);
   assert.equal(result.run.id, 1);
+});
+
+test('the scan-target query encodes the mode and omits an empty state', () => {
+  assert.equal(scanTargetQuery('pqc'), 'mode=pqc&page=0&size=25');
+  assert.equal(new URLSearchParams(scanTargetQuery('visual', 'FAILING', 2)).get('state'), 'FAILING');
 });

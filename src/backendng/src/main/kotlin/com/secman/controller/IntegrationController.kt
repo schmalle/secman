@@ -1,5 +1,6 @@
 package com.secman.controller
 
+import com.secman.domain.IntegrationAttachment
 import com.secman.dto.*
 import com.secman.service.*
 import io.micronaut.core.annotation.Nullable
@@ -10,6 +11,7 @@ import io.micronaut.scheduling.annotation.ExecuteOn
 import io.micronaut.security.annotation.Secured
 import io.micronaut.security.authentication.Authentication
 import io.micronaut.security.rules.SecurityRule
+import java.time.Instant
 
 @Controller("/api/integrations/v1")
 @Secured(SecurityRule.IS_AUTHENTICATED)
@@ -20,7 +22,8 @@ open class IntegrationController(
     private val scans: IntegrationScanService,
     private val health: IntegrationHealthNotifier,
     private val direct: IntegrationDirectRunService,
-    private val privacy: IntegrationPrivacyNotificationService
+    private val privacy: IntegrationPrivacyNotificationService,
+    private val targets: IntegrationScanTargetService
 ) {
     @Get("/scanners")
     open fun scanners(authentication: Authentication) = reads.scanners(authentication)
@@ -90,8 +93,9 @@ open class IntegrationController(
         @QueryValue(defaultValue = "0") page: Int,
         @QueryValue(defaultValue = "100") size: Int,
         @Nullable @QueryValue reachability: String?,
+        @Nullable @QueryValue assetId: Long?,
         authentication: Authentication
-    ) = reads.webExposures(page, size, WebExposureFilter(reachability), authentication)
+    ) = reads.webExposures(page, size, WebExposureFilter(reachability, assetId), authentication)
 
     @Get("/web-components")
     @Secured("ADMIN", "VULN", "SECCHAMPION")
@@ -101,16 +105,45 @@ open class IntegrationController(
         @Nullable @QueryValue category: String?,
         @Nullable @QueryValue(defaultValue = "OPEN") state: String?,
         @Nullable @QueryValue search: String?,
+        @Nullable @QueryValue assetId: Long?,
+        @QueryValue(defaultValue = "false") includeHistorical: Boolean,
         authentication: Authentication
-    ) = reads.webComponents(page, size, WebComponentFilter(category, state, search), authentication)
+    ) = reads.webComponents(page, size, WebComponentFilter(category, state, search, assetId, includeHistorical), authentication)
+
+    @Get("/scan-targets")
+    @Secured("ADMIN", "VULN", "SECCHAMPION")
+    open fun scanTargets(
+        @QueryValue(defaultValue = "pqc") mode: String,
+        @Nullable @QueryValue state: String?,
+        @QueryValue(defaultValue = "0") page: Int,
+        @QueryValue(defaultValue = "100") size: Int,
+        authentication: Authentication
+    ) = targets.targets(mode, state, page, size, authentication)
+
+    @Get("/privacy-summaries")
+    @Secured("ADMIN", "VULN", "SECCHAMPION")
+    open fun privacySummaries(
+        @QueryValue(defaultValue = "0") page: Int,
+        @QueryValue(defaultValue = "100") size: Int,
+        @Nullable @QueryValue category: String?,
+        @Nullable @QueryValue potential: Boolean?,
+        @Nullable @QueryValue assetId: Long?,
+        authentication: Authentication
+    ) = reads.privacySummaries(page, size, PrivacySummaryFilter(category, potential, assetId), authentication)
 
     @Get("/runs/{id}")
     open fun run(@PathVariable id: Long, authentication: Authentication) = reads.run(id, authentication)
 
+    @Get("/runs/{id}/screenshots/{screenshotId}")
+    open fun screenshot(@PathVariable id: Long, @PathVariable screenshotId: Long, authentication: Authentication) =
+        download(reads.screenshot(id, screenshotId, authentication))
+
     @Get("/runs")
     open fun runs(@QueryValue(defaultValue = "0") page: Int, @QueryValue(defaultValue = "100") size: Int,
-                  @Nullable @QueryValue scannerId: Long?, @Nullable @QueryValue subjectId: Long?, authentication: Authentication) =
-        reads.runs(page, size, scannerId, subjectId, authentication)
+                  @Nullable @QueryValue scannerId: Long?, @Nullable @QueryValue subjectId: Long?,
+                  @Nullable @QueryValue assetId: Long?, @Nullable @QueryValue status: String?,
+                  @Nullable @QueryValue since: Instant?, authentication: Authentication) =
+        reads.runs(page, size, IntegrationRunFilter(scannerId, subjectId, assetId, status, since), authentication)
 
     @Get("/findings")
     open fun findings(@QueryValue(defaultValue = "0") page: Int, @QueryValue(defaultValue = "100") size: Int,
@@ -118,18 +151,24 @@ open class IntegrationController(
                       @Nullable @QueryValue githubRepositoryId: Long?, @Nullable @QueryValue source: String?,
                       @Nullable @QueryValue owner: String?, @Nullable @QueryValue severity: String?,
                       @Nullable @QueryValue state: String?, @Nullable @QueryValue search: String?,
-                      @QueryValue(defaultValue = "false") includeHistorical: Boolean, authentication: Authentication) =
-        reads.findings(page, size, IntegrationFindingFilter(scannerId, subjectId, githubRepositoryId, source, owner, severity, state, search, includeHistorical), authentication)
+                      @QueryValue(defaultValue = "false") includeHistorical: Boolean,
+                      @Nullable @QueryValue assetId: Long?, @Nullable @QueryValue ruleId: String?,
+                      @Nullable @QueryValue cwe: String?, @Nullable @QueryValue owasp: String?,
+                      @Nullable @QueryValue validation: String?, @Nullable @QueryValue suppressed: Boolean?,
+                      authentication: Authentication) =
+        reads.findings(page, size, IntegrationFindingFilter(scannerId, subjectId, githubRepositoryId, source, owner,
+            severity, state, search, includeHistorical, assetId, ruleId, cwe, owasp, validation, suppressed), authentication)
 
     @Get("/findings/{id}")
     open fun finding(@PathVariable id: Long, authentication: Authentication) = reads.finding(id, authentication)
 
     @Get("/findings/{id}/attachments/{attachmentId}")
-    open fun attachment(@PathVariable id: Long, @PathVariable attachmentId: Long, authentication: Authentication): HttpResponse<ByteArray> {
-        val attachment = reads.attachment(id, attachmentId, authentication)
-        return HttpResponse.ok(attachment.content).contentType(attachment.contentType)
+    open fun attachment(@PathVariable id: Long, @PathVariable attachmentId: Long, authentication: Authentication) =
+        download(reads.attachment(id, attachmentId, authentication))
+
+    private fun download(attachment: IntegrationAttachment): HttpResponse<ByteArray> =
+        HttpResponse.ok(attachment.content).contentType(attachment.contentType)
             .header("X-Content-Type-Options", "nosniff")
             .header("Content-Disposition", "attachment; filename=\"" + attachment.fileName + "\"")
             .header("Cache-Control", "private, no-store")
-    }
 }

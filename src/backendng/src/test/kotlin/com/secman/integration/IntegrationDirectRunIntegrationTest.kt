@@ -134,7 +134,7 @@ class IntegrationDirectRunIntegrationTest {
             HttpRequest.GET<Any>("/api/integrations/v1/capabilities").bearerAuth(token(com.secman.domain.User.Role.VULN)),
             IntegrationCapabilitiesDto::class.java)
         assertThat(limits.maxFindingsPerRun).isEqualTo(500)
-        assertThat(limits.directModes).containsExactlyInAnyOrder("security", "security-extended", "visual", "pqc")
+        assertThat(limits.directModes).containsExactlyInAnyOrder("security", "security-extended", "visual", "pqc", "source")
         assertThat(limits.sources).contains("SOURCE_CODE", "WEB_SECURITY")
         assertThat(status { http.toBlocking().retrieve(HttpRequest.GET<Any>("/api/integrations/v1/capabilities")) })
             .isEqualTo(HttpStatus.UNAUTHORIZED)
@@ -415,6 +415,16 @@ class IntegrationDirectRunIntegrationTest {
         notifications.save(NotificationLog(assetId = ack.assetId, assetName = host, ownerEmail = address,
             notificationType = NotificationType.PQC_STATUS, status = "SENT"))
         assertThat(preview(token, address).recipients).isEmpty()
+    }
+
+    @Test
+    fun `a blank recipient filter is a bad request`() {
+        val token = admin
+        // Raw JSON: the client's serializer would leave an empty string out of a DTO.
+        listOf("", "  ").forEach {
+            val request = HttpRequest.POST("/api/pqc/notifications/send", """{"onlyEmail":"$it"}""").bearerAuth(token)
+            assertThat(status { http.toBlocking().retrieve(request) }).isEqualTo(HttpStatus.BAD_REQUEST)
+        }
     }
 
     @Test

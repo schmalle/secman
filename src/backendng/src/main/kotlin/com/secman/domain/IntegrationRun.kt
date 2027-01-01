@@ -22,5 +22,8 @@ class IntegrationRun(
     @Column(name = "metadata_json", nullable = false, columnDefinition = "TEXT") var metadataJson: String = "{}",
     // Immutable text evidence per run, without attachment base64 (stored separately).
     @Column(name = "findings_json", nullable = false, columnDefinition = "LONGTEXT") var findingsJson: String = "[]",
-    @Column(name = "inventory_json", nullable = false, columnDefinition = "LONGTEXT") var inventoryJson: String = "null"
+    @Column(name = "inventory_json", nullable = false, columnDefinition = "LONGTEXT") var inventoryJson: String = "null",
+    @Column(name = "error_count", nullable = false, columnDefinition = "INT NOT NULL DEFAULT 0") var errorCount: Int = 0,
+    @Column(name = "diagnostics_json", columnDefinition = "MEDIUMTEXT") var diagnosticsJson: String? = null,
+    @Column(name = "pqc_json", columnDefinition = "TEXT") var pqcJson: String? = null
 )

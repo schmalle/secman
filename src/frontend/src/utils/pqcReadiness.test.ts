@@ -44,6 +44,11 @@ test('query builder drops unknown statuses and encodes search', () => {
   assert.ok(buildPqcQuery({ search: 'x'.repeat(500) }).endsWith('x'.repeat(200)));
 });
 
+test('query builder carries the asset only when given', () => {
+  assert.equal(buildPqcQuery({ assetId: 42 }), 'page=0&size=50&assetId=42');
+  assert.equal(buildPqcQuery({ assetId: null }), 'page=0&size=50');
+});
+
 test('endpoint formatting brackets IPv6', () => {
   assert.equal(formatEndpoint('example.com', 443), 'example.com:443');
   assert.equal(formatEndpoint('2001:db8::1', 443), '[2001:db8::1]:443');

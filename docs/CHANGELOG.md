@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2027-01-01 — complete extension results
+
+- **Complete extension results, recurring PQC scans, MCP parity (2027-01-01)** — integration contract version 2 stores what the checkers find: finding rule/CWE/OWASP/validation, run diagnostics, screenshots (latest 3 runs per subject) and a personal-data summary without table names or paths. Direct runs take `assetId` and a `source` mode for `secman_source`, with one subject per URL. `GET /scan-targets` feeds `secman_web_check/scripts/scan-recurring.sh` and the Scan health tab; overdue targets raise one chat message per sweep (default 192 h). PQC trend and new MCP tools, including `send_pqc_owner_notifications` (dry run unless `confirm: true`). Flyway V323, `SECMAN_PQC_HISTORY_DAYS`. Deploy backend, frontend, extensions, then schedules; backend rollback is unsafe. Backend tests, E2E and finalizer gates are still pending. See `docs/INTEGRATION_RESULTS.md` and `docs/PQC_READINESS.md`. **OWASP: A01/A03/A04/A08/A09 touched**.
+
 ## 2026-12-31 — post-quantum readiness per asset
 
 - **Post-quantum readiness per asset, owner mail and server import (2026-12-31)** — `/vulnerabilities/pqc` shows one verdict per asset with Excel export and the MCP tool `list_pqc_assets`. `direct-runs` takes an optional `owner`, and a conclusive PQC probe counts as observation for non-Falcon assets. ADMINs can mail owners (UI, `send-pqc-notifications`, or daily with `SECMAN_PQC_OWNER_MAIL_ENABLED`, off by default); a new chat event reports regressions. Flyway V322. Deploy the backend before the scanner. An INCONCLUSIVE probe no longer replaces a known result, a PQC-only run no longer erases certificate data, and PQC runs can now resolve PQC findings. **Not verified**: backend Gradle tests were NOT run, because `tasks.test` is disabled in `src/backendng/build.gradle.kts`; the E2E and finalizer gates are pending. See `docs/PQC_READINESS.md`. **OWASP: A01/A03/A04/A09 touched**.

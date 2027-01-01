@@ -67,6 +67,7 @@ export interface PqcQuery {
   size?: number;
   status?: string;
   search?: string;
+  assetId?: number | null;
 }
 
 /** Page and size, clamped to what the API accepts. */
@@ -91,6 +92,7 @@ export function buildPqcQuery(query: PqcQuery): string {
   const params = pageParams(query);
   if (isPqcStatus(query.status)) params.set('status', query.status);
   addSearch(params, query.search);
+  if (query.assetId != null) params.set('assetId', String(query.assetId));
   return params.toString();
 }
 

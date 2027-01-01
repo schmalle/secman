@@ -1,0 +1,92 @@
+{
+  "mode": "security",
+  "targetUrl": "https://www.example.com/",
+  "awsAccountNumber": null,
+  "assetId": 42,
+  "runKey": "secman-web-check-direct-v1:1111111111111111111111111111111111111111111111111111111111111111",
+  "status": "SUCCESS",
+  "completeCoverage": false,
+  "startedAt": "2026-12-31T10:00:00Z",
+  "completedAt": "2026-12-31T10:00:30Z",
+  "metadataJson": "{\"profile\":\"security\"}",
+  "findings": [
+    {
+      "externalId": "WEB-HEADER-CSP-MISSING:https://www.example.com/",
+      "legacyIds": [],
+      "severity": "LOW",
+      "title": "Content-Security-Policy header is missing",
+      "description": "A synthetic contract example.",
+      "recommendation": "Send a Content-Security-Policy header.",
+      "evidence": "No Content-Security-Policy header in the response.",
+      "filePath": null,
+      "lineRange": null,
+      "url": "https://www.example.com/",
+      "confidence": 0.9,
+      "engine": "secman-web-check",
+      "model": null,
+      "commitSha": null,
+      "issueUrl": null,
+      "fixPrUrl": null,
+      "attachments": [],
+      "ruleId": "WEB-HEADER-CSP-MISSING",
+      "cwe": "CWE-693",
+      "owasp": "A05:2021 Security Misconfiguration",
+      "validation": "DETERMINISTIC",
+      "suppressed": false,
+      "detectedBy": [
+        "headers"
+      ]
+    }
+  ],
+  "inventory": null,
+  "pqc": {
+    "endpoint": "https://www.example.com:443/",
+    "status": "PQ_PREFERRED",
+    "ip": "203.0.113.10",
+    "tls13": true,
+    "pqGroup": "X25519MLKEM768",
+    "preferredGroup": "X25519MLKEM768",
+    "draftKyber": false,
+    "reason": null,
+    "certificateKey": "RSA-2048",
+    "certificateSignature": "sha256WithRSAEncryption",
+    "certificateQuantumVulnerable": true
+  },
+  "diagnostics": {
+    "errors": [
+      "one optional check was skipped"
+    ],
+    "engines": [
+      {
+        "engine": "headers",
+        "status": "OK"
+      },
+      {
+        "engine": "browser",
+        "status": "OK",
+        "files": 1
+      }
+    ],
+    "coverage": {
+      "pagesVisited": 1,
+      "requests": 8
+    },
+    "browser": {
+      "status": "OK",
+      "redirectHost": "www.example.com",
+      "hops": [
+        "example.com",
+        "www.example.com"
+      ]
+    },
+    "truncatedFindings": 0,
+    "truncatedComponents": 0
+  },
+  "screenshots": [
+    {
+      "fileName": "landing-page.png",
+      "contentType": "image/png",
+      "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"
+    }
+  ]
+}

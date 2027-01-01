@@ -11,6 +11,9 @@ import jakarta.inject.Singleton
 import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 
+/** The asset of an inventory repository and whether this call created it. */
+data class RepositoryAsset(val asset: Asset, val created: Boolean)
+
 @Singleton
 open class IntegrationAdminService(
     private val repository: IntegrationRepository,
@@ -43,8 +46,7 @@ open class IntegrationAdminService(
         val repo = request.githubRepositoryId?.let { repository.lock(GithubRepository::class.java, it) ?: access.notFound() }
         if (repo != null && scanner.source !in setOf("GITHUB_AI", "SOURCE_CODE")) invalid("GitHub subjects require a source scanner")
         val asset = if (repo != null) {
-            repository.repositorySubject(repo.id!!)?.let { repository.find(Asset::class.java, it.assetId) }
-                ?: resolveRepositoryAsset(repo, auth)
+            repositoryAsset(repo, auth, true)!!.asset
         } else {
             access.requireAsset(request.assetId!!, auth)
             repository.lock(Asset::class.java, request.assetId) ?: access.notFound()
@@ -60,20 +62,29 @@ open class IntegrationAdminService(
         return subject.id!!
     }
 
-    private fun resolveRepositoryAsset(repo: GithubRepository, auth: Authentication): Asset {
+    /**
+     * The asset standing for a repository of the GitHub inventory: the one already bound to it, a safe
+     * legacy asset of the same name, or, when [mayCreate], a new one. A new asset belongs to [owner],
+     * else to the repository's mapped user, else to the caller. Runs in the caller's transaction.
+     */
+    fun repositoryAsset(repo: GithubRepository, auth: Authentication, mayCreate: Boolean, owner: String? = null): RepositoryAsset? {
+        repository.repositorySubject(repo.id!!)?.let { subject ->
+            repository.find(Asset::class.java, subject.assetId)?.let { return RepositoryAsset(it, false) }
+        }
         val legacy = repository.legacyAssets(repo.fullName)
         // A name-only legacy match is safe only on the public instance; enterprise assets need a matching URI.
         val matching = legacy.filter { it.uri == repo.htmlUrl || (repo.githubInstance == "github.com" && it.uri.isNullOrBlank()) }
         if (legacy.size == 1 && matching.size == 1) {
             access.requireAsset(matching.single().id!!, auth)
-            return matching.single()
+            return RepositoryAsset(matching.single(), false)
         }
-        val owner = repo.ownerEmail?.let { users.findByEmailIgnoreCase(it).orElse(null)?.username }
+        if (!mayCreate) return null
+        val assetOwner = owner ?: repo.ownerEmail?.let { users.findByEmailIgnoreCase(it).orElse(null)?.username }
             ?: users.findByUsername(auth.name).orElseThrow().username
-        val asset = Asset(name = repo.fullName.take(255), type = "REPOSITORY", owner = owner, uri = repo.htmlUrl)
+        val asset = Asset(name = repo.fullName.take(255), type = "REPOSITORY", owner = assetOwner, uri = repo.htmlUrl)
         asset.manualCreator = users.findByUsername(auth.name).orElseThrow()
         repository.persist(asset)
-        return asset
+        return RepositoryAsset(asset, true)
     }
 
     private fun invalid(message: String): Nothing = throw HttpStatusException(HttpStatus.BAD_REQUEST, message)

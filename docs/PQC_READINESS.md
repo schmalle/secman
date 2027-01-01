@@ -61,6 +61,156 @@ A server is matched by host name, and by AWS account if you gave one. The import
 new servers and for servers that still have the placeholder owner `CLI-IMPORT`, and only when an `ADMIN`
 user imports. It never replaces an owner that someone set.
 
+## Check servers again and again
+
+The import above is a one-time check. `scripts/scan-recurring.sh` in `extensions/secman_web_check`
+repeats it: it asks SecMan for **every asset with a web address**, checks each one and sends the
+results back. You keep no server list of your own. SecMan itself starts nothing; your computer's
+scheduler does.
+
+**Only scan hosts you are authorized to scan.** "All assets with a web address" can include servers of
+suppliers or partners. Read the list first (`/integrations`, tab **Scan health**) and exclude what is
+not yours.
+
+Log in with a SecMan user that has the role `ADMIN` or `VULN`. A `VULN` user only gets its own assets.
+The backend must be updated first; the script stops with a message against an older SecMan.
+
+### Give the script its login
+
+The password is never typed into the script or the scheduler. Use one of two stores.
+
+**Proton Pass.** Create a file outside any repository, for example `~/.config/secman/pass.env`, with
+references (not the values):
+
+```bash
+SECMAN_URL=pass://YourVault/SECMAN/URL
+SECMAN_USERNAME=pass://YourVault/SECMAN/USERNAME
+SECMAN_PASSWORD=pass://YourVault/SECMAN/PASSWORD
+```
+
+**AWS Secrets Manager.** Store one JSON secret with the keys `SECMAN_URL`, `SECMAN_USERNAME` and
+`SECMAN_PASSWORD`.
+
+### Try it, then run it
+
+```bash
+cd extensions/secman_web_check
+# Show the command without running anything
+./scripts/scan-recurring.sh --env-file ~/.config/secman/pass.env --dry-run
+# Proton Pass
+./scripts/scan-recurring.sh --env-file ~/.config/secman/pass.env
+# AWS Secrets Manager
+./scripts/scan-recurring.sh --secret-id prod/secman/web-check --region eu-central-1
+```
+
+By default only the post-quantum TLS check runs. `--security` runs the passive baseline scan instead.
+No attack-like ("active") checks are added.
+
+### Leave hosts out
+
+Write one host per line into a file. `*.example.net` covers every subdomain, but not `example.net`
+itself. An unreadable line stops the run, so that no excluded host is scanned by mistake.
+
+```text
+legacy.example.com
+*.partner.example.net
+```
+
+```bash
+./scripts/scan-recurring.sh --env-file ~/.config/secman/pass.env --exclude-hosts-file exclude-hosts.txt
+```
+
+### Private addresses
+
+Servers whose name points to a private or local network address are not contacted. SecMan shows them as
+**Skipped**. If they are your own and you want them checked, add the option after `--`:
+
+```bash
+./scripts/scan-recurring.sh --env-file ~/.config/secman/pass.env -- --allow-private-targets
+```
+
+An `http://` address without a port (or with port 80) is checked at `https://<host>:443`. An `http://`
+address with another port is skipped, because there is no TLS to judge.
+
+### Schedule it
+
+Ready examples are in `extensions/secman_web_check/examples/schedule/`. Replace the paths before use.
+
+| System | Files |
+|---|---|
+| cron | `crontab.example` |
+| Linux systemd | `secman-web-check.service`, `secman-web-check.timer` |
+| macOS launchd | `com.example.secman-web-check.plist` |
+
+cron, daily at 02:00 (`crontab -e`):
+
+```text
+0 2 * * * /opt/secman_web_check/scripts/scan-recurring.sh --env-file /etc/secman-web-check/pass.env >>/var/log/secman-web-check.log 2>&1
+```
+
+systemd:
+
+```bash
+sudo cp examples/schedule/secman-web-check.service examples/schedule/secman-web-check.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now secman-web-check.timer
+```
+
+launchd:
+
+```bash
+cp examples/schedule/com.example.secman-web-check.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.example.secman-web-check.plist
+```
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 2 | Something went wrong in operation, or another run is still active |
+| 3 | Everything was delivered, but some targets were only partly checked or failed |
+
+Skipped targets are counted and do not change the code. The systemd example treats 3 as success;
+SecMan shows which targets need attention.
+
+## Do the checks run on time?
+
+Open **Integration Results** (`/integrations`), tab **Scan health** (`ADMIN`, `VULN`, `SECCHAMPION`).
+Every asset with a web address is in exactly one state:
+
+| State | Meaning |
+|---|---|
+| **Never scanned** | Never checked |
+| **Up to date** | The last successful check is recent enough |
+| **Failing** | The last check failed or was incomplete |
+| **Overdue** | No successful check within the allowed time |
+| **Skipped on purpose** | Left out on purpose recently; not a failure and not overdue |
+
+The allowed time is 192 hours (8 days) by default, so a weekly schedule is enough. An `ADMIN` can change
+it per scanner. The same list is available as `GET /api/integrations/v1/scan-targets?mode=pqc` and as
+the MCP tool `list_scan_targets`.
+
+## How you are told
+
+- **Owner mail** about servers that are not ready: see [Mail to owners](#mail-to-owners).
+- **Chat** (Slack, Telegram): subscribe to **Post-quantum readiness got worse**, **Integration scan
+  failed or partial** and **Integration coverage stale** in your notification settings.
+- **Overdue alert:** SecMan looks every five minutes and sends **one** message for all targets that
+  became overdue since the last look. A new successful check clears the mark.
+
+## Trend over time
+
+The **Trend** tab of the PQC page shows how many servers had which verdict at the end of each week
+(1 to 104 weeks). It is also available as `GET /api/pqc/trend?weeks=12` and the MCP tool
+`get_pqc_trend`. Read it with these limits in mind:
+
+- Only scanned servers count. The chart says nothing about servers nobody checks.
+- A server not checked for 30 days before the end of a week does not count for that week.
+- A pause in scanning inside an unchanged status is not visible, if scanning resumed before the week
+  ended. Use **Scan health** to see whether checks ran on time.
+- A probe without a usable answer never replaces a known result.
+- Old periods are removed after 730 days (`SECMAN_PQC_HISTORY_DAYS`).
+
 ## Reading the page
 
 Visible to `ADMIN`, `VULN` and `SECCHAMPION`. `VULN` users see only their own assets.
@@ -70,7 +220,9 @@ Visible to `ADMIN`, `VULN` and `SECCHAMPION`. `VULN` users see only their own as
 - **Export to Excel** saves all rows that match the current filter.
 - **Notify owners** (`ADMIN`) shows who would get mail. Nothing is sent until you press **Send mail**.
 
-AI clients can read the same list through the MCP tool `list_pqc_assets`. It cannot send mail.
+AI clients read the same data through the MCP tools `list_pqc_assets`, `get_pqc_summary`,
+`list_pqc_observations` and `get_pqc_trend`. `send_pqc_owner_notifications` (`ADMIN`) only shows who
+would get mail unless it is called with `confirm: true`.
 
 ## Mail to owners
 

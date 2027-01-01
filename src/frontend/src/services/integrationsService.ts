@@ -53,6 +53,7 @@ export interface IntegrationRun {
   accepted: number;
   resolved: number;
   metadataJson: string;
+  errorCount?: number;
 }
 export interface IntegrationFinding {
   id: number;
@@ -86,6 +87,12 @@ export interface IntegrationFinding {
   vulnerabilityId: number | null;
   excepted: boolean;
   attachments: { id: number; fileName: string; contentType: string }[];
+  ruleId?: string | null;
+  cwe?: string | null;
+  owasp?: string | null;
+  validation?: string | null;
+  suppressed?: boolean;
+  detectedBy?: string[];
 }
 export interface WebExposureSummary {
   configuredAssets: number;
@@ -151,37 +158,132 @@ export const getIntegrationSummary = () => read<IntegrationSummary>('/summary');
 export const getScanners = () => read<Scanner[]>('/scanners');
 export const getIntegrationSubjects = (scannerId: number, page = 0) =>
   readPage<IntegrationSubject>(`/scanners/${scannerId}/subjects?page=${page}&size=25`);
-export const getIntegrationRuns = (scannerId?: number, page = 0) =>
-  readPage<IntegrationRun>(`/runs?${findingQuery({ scannerId }, page)}`);
+export interface RunFilters {
+  scannerId?: number;
+  subjectId?: number;
+  assetId?: number;
+  status?: string;
+  /** ISO instant; applies to completion time. */
+  since?: string;
+  size?: number;
+}
+export const getIntegrationRuns = (filters: RunFilters = {}, page = 0) =>
+  readPage<IntegrationRun>(`/runs?${findingQuery({ ...filters }, page)}`);
 export const getIntegrationFindings = (filters: FindingFilters, page = 0) =>
   readPage<IntegrationFinding>(`/findings?${findingQuery(filters, page)}`);
 export const getIntegrationFinding = (id: number) => read<IntegrationFinding>(`/findings/${id}`);
 export const getWebExposureSummary = () => read<WebExposureSummary>('/web-exposure/summary');
-export const getWebExposures = (page = 0, reachability?: string) => {
-  const query = new URLSearchParams({ page: String(page), size: '25' });
-  if (reachability) query.set('reachability', reachability);
-  return readPage<WebExposure>(`/web-exposures?${query}`);
-};
+export const getWebExposures = (page = 0, filters: { reachability?: string; assetId?: number } = {}) =>
+  readPage<WebExposure>(`/web-exposures?${findingQuery({ ...filters }, page)}`);
 export const getWebComponents = (
   page = 0,
-  filters: { category?: string; state?: string; search?: string } = {},
-) => {
-  const query = new URLSearchParams({ page: String(page), size: '25' });
-  if (filters.category) query.set('category', filters.category);
-  if (filters.state) query.set('state', filters.state);
-  if (filters.search) query.set('search', filters.search);
-  return readPage<WebComponent>(`/web-components?${query}`);
+  filters: { category?: string; state?: string; search?: string; assetId?: number; includeHistorical?: boolean } = {},
+) => readPage<WebComponent>(`/web-components?${findingQuery({ ...filters }, page)}`);
+
+export interface ScanTarget {
+  assetId: number;
+  assetName: string;
+  url: string;
+  cloudAccountId?: string | null;
+  state: string;
+  lastScanAt?: string | null;
+  lastSuccessfulScanAt?: string | null;
+  dueAt?: string | null;
+  lastStatus?: string | null;
+  lastError?: string | null;
+}
+export interface ScanTargetPage {
+  content: ScanTarget[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  /** Covers the caller's whole scope, independent of the state filter. */
+  counts: Record<string, number>;
+}
+export const getScanTargets = async (mode = 'pqc', state?: string, page = 0): Promise<ScanTargetPage> => {
+  const value = await read<ScanTargetPage>(`/scan-targets?${scanTargetQuery(mode, state, page)}`);
+  return { ...value, content: value.content ?? [], counts: value.counts ?? {} };
 };
+export function scanTargetQuery(mode: string, state?: string, page = 0): string {
+  const params = new URLSearchParams({ mode, page: String(page), size: '25' });
+  if (state) params.set('state', state);
+  return params.toString();
+}
+
+export interface PrivacySummary {
+  subjectId: number;
+  assetId: number;
+  assetName: string;
+  owner: string;
+  scannerId: number;
+  runId: number;
+  potentialProcessing: boolean;
+  traces: number;
+  tableCount: number;
+  categories?: Record<string, number>;
+  specialCategories: boolean;
+  lifecycleEvidence: boolean;
+  dataInRepository: boolean;
+  revision?: string | null;
+  observedAt: string;
+}
+export const getPrivacySummaries = (
+  filters: { category?: string; potential?: boolean; assetId?: number } = {},
+  page = 0,
+) => readPage<PrivacySummary>(`/privacy-summaries?${findingQuery({ ...filters }, page)}`);
+
+export interface RunDiagnostics {
+  errors?: string[];
+  engines?: { engine: string; status: string; files?: number }[];
+  coverage?: Record<string, number>;
+  browser?: { status: string; redirectHost?: string; hops?: string[] };
+  truncatedFindings?: number;
+  truncatedComponents?: number;
+}
+export interface RunPqc {
+  endpoint: string;
+  status: string;
+  ip?: string | null;
+  tls13?: boolean | null;
+  pqGroup?: string | null;
+  preferredGroup?: string | null;
+  draftKyber?: boolean | null;
+  reason?: string | null;
+  certificateKey?: string | null;
+  certificateSignature?: string | null;
+  certificateQuantumVulnerable?: boolean | null;
+}
+export interface RunInventory {
+  completeCoverage?: boolean;
+  exposure?: {
+    configuredUrl: string; effectiveUrl?: string | null; reachability: string;
+    httpStatus?: number | null; redirectCount?: number; vantagePoint: string;
+  } | null;
+  components?: { componentKey: string; category: string; name: string; version?: string | null; confidence: number }[];
+}
 export interface IntegrationRunDetail {
   run: IntegrationRun;
-  findings: Pick<IntegrationFinding, 'externalId' | 'severity' | 'title' | 'description' | 'recommendation' | 'evidence' | 'filePath' | 'lineRange' | 'url' | 'confidence' | 'engine' | 'model' | 'commitSha' | 'issueUrl' | 'fixPrUrl'>[];
+  findings: Pick<IntegrationFinding, 'externalId' | 'severity' | 'title' | 'description' | 'recommendation' | 'evidence' | 'filePath' | 'lineRange' | 'url' | 'confidence' | 'engine' | 'model' | 'commitSha' | 'issueUrl' | 'fixPrUrl' | 'ruleId' | 'cwe' | 'owasp' | 'validation' | 'suppressed' | 'detectedBy'>[];
   attachments: { id: number; findingId: number; fileName: string; contentType: string }[];
+  inventory?: RunInventory | null;
+  pqc?: RunPqc | null;
+  diagnostics?: RunDiagnostics | null;
+  /** Null for users without ADMIN, VULN or SECCHAMPION, and on runs that are not the latest report. */
+  personalData?: Pick<PrivacySummary, 'potentialProcessing' | 'traces' | 'tableCount' | 'categories' | 'specialCategories' | 'lifecycleEvidence' | 'dataInRepository' | 'revision'> | null;
+  screenshots?: { id: number; fileName: string; contentType: string }[];
 }
 export function normalizeIntegrationRunDetail(value: IntegrationRunDetail): IntegrationRunDetail {
-  return { ...value, findings: value.findings ?? [], attachments: value.attachments ?? [] };
+  return { ...value, findings: value.findings ?? [], attachments: value.attachments ?? [], screenshots: value.screenshots ?? [] };
 }
 export const getIntegrationRun = async (id: number) =>
   normalizeIntegrationRunDetail(await read<IntegrationRunDetail>(`/runs/${id}`));
+
+export async function getRunScreenshot(runId: number, screenshotId: number): Promise<Blob> {
+  const response = await authenticatedGet(`${ROOT}/runs/${runId}/screenshots/${screenshotId}`);
+  if (!response.ok) throw new Error(`Could not load the screenshot (${response.status}).`);
+  return response.blob();
+}
 
 export async function saveScanner(scanner: Omit<Scanner, 'id'>, id?: number): Promise<Scanner> {
   const response = id

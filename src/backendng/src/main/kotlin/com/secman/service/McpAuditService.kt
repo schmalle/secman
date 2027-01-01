@@ -1,5 +1,6 @@
 package com.secman.service
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.secman.domain.*
 import com.secman.repository.McpAuditLogRepository
 import com.secman.dto.mcp.CleanupResult
@@ -49,7 +50,7 @@ class McpAuditService(
         return CompletableFuture.runAsync {
             try {
                 val contextData = McpAuditLog.createToolCallContext(
-                    arguments = arguments,
+                    arguments = auditableArguments(arguments),
                     resultSize = resultSize,
                     cacheHit = cacheHit
                 )
@@ -219,6 +220,26 @@ class McpAuditService(
                 durationMs = duration,
                 message = "Cleanup failed: ${e.message}"
             )
+        }
+    }
+
+    internal companion object {
+        /** File content, table names, file locations and privacy contacts never enter the audit log. */
+        private val WITHHELD = setOf("base64", "locations", "tables", "recipients")
+        private const val MAX_ARGUMENT_CHARS = 1500
+
+        /** Arguments without withheld values; only their names when still too long for the audit column. */
+        internal fun auditableArguments(arguments: Map<String, Any>): Map<String, Any> {
+            val safe = arguments.mapValues { (key, value) -> withhold(key, value) ?: "null" }
+            return if (ObjectMapper().writeValueAsString(safe).length <= MAX_ARGUMENT_CHARS) safe
+            else mapOf("argumentNames" to arguments.keys.map { it.take(40) }.take(30))
+        }
+
+        private fun withhold(key: Any?, value: Any?): Any? = when {
+            key in WITHHELD -> "[withheld]"
+            value is Map<*, *> -> value.mapValues { withhold(it.key, it.value) }
+            value is List<*> -> value.map { withhold(null, it) }
+            else -> value
         }
     }
 }

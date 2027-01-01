@@ -13,7 +13,31 @@ import java.time.Instant
     val metadataJson: String = "{}", val findings: List<IntegrationFindingInput> = emptyList(),
     val inventory: WebInventoryInput? = null,
     // Omitted from the digest input when null so pre-existing run keys keep replaying identically.
-    @get:JsonInclude(JsonInclude.Include.NON_NULL) val pqc: PqcObservationInput? = null
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val pqc: PqcObservationInput? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val diagnostics: RunDiagnosticsInput? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val personalData: PersonalDataInput? = null,
+    /** Run screenshots (png/jpeg); WEB_SECURITY and VISUAL only. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val screenshots: List<IntegrationAttachmentInput>? = null
+)
+@Serdeable data class EngineStatusInput(val engine: String, val status: String, @get:JsonInclude(JsonInclude.Include.NON_NULL) val files: Int? = null)
+/** Host names only; a URL or query string has no field here. */
+@Serdeable data class BrowserDiagnosticsInput(
+    val status: String, @get:JsonInclude(JsonInclude.Include.NON_NULL) val redirectHost: String? = null, @get:JsonInclude(JsonInclude.Include.NON_NULL) val hops: List<String>? = null
+)
+@Serdeable data class RunDiagnosticsInput(
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val errors: List<String>? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val engines: List<EngineStatusInput>? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val coverage: Map<String, Long>? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val browser: BrowserDiagnosticsInput? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val truncatedFindings: Int? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val truncatedComponents: Int? = null
+)
+/** Counts only: table names and file locations have no field and are never stored. */
+@Serdeable data class PersonalDataInput(
+    val potentialProcessing: Boolean, val traces: Int, val tableCount: Int,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val categories: Map<String, Int>? = null,
+    val specialCategories: Boolean = false, val lifecycleEvidence: Boolean = false, val dataInRepository: Boolean = false,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val revision: String? = null
 )
 @Serdeable data class PqcObservationInput(
     val endpoint: String, val status: String, val ip: String? = null, val tls13: Boolean? = null,
@@ -26,8 +50,18 @@ import java.time.Instant
     val status: String, val completeCoverage: Boolean, val startedAt: Instant, val completedAt: Instant,
     val metadataJson: String = "{}", val findings: List<IntegrationFindingInput> = emptyList(),
     val inventory: WebInventoryInput? = null, val pqc: PqcObservationInput? = null,
-    val owner: String? = null
-)
+    val owner: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val assetId: Long? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val diagnostics: RunDiagnosticsInput? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val personalData: PersonalDataInput? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val screenshots: List<IntegrationAttachmentInput>? = null
+) {
+    /** The regular run request this direct submission becomes once its scanner and subject are known. */
+    fun toRun(scannerId: Long, subjectId: Long) = IntegrationRunRequest(
+        scannerId, subjectId, runKey, status, completeCoverage, startedAt, completedAt,
+        metadataJson, findings, inventory, pqc, diagnostics, personalData, screenshots
+    )
+}
 @Serdeable data class DirectIntegrationRunAck(
     val runId: Long, val scannerId: Long, val subjectId: Long, val assetId: Long, val assetCreated: Boolean,
     val status: String, val accepted: Int, val resolved: Int, val replayed: Boolean
@@ -65,14 +99,20 @@ data class PqcAssetFilter(val verdict: String? = null, val search: String? = nul
     val emailsSent: Int, val emailsFailed: Int, val unmappedAssets: List<String>, val recipients: List<PqcSendRecipient>
 )
 /** Optional status and substring filters for the PQC observation list. */
-data class PqcObservationFilter(val status: String? = null, val search: String? = null)
+data class PqcObservationFilter(val status: String? = null, val search: String? = null, val assetId: Long? = null)
 @Serdeable data class IntegrationFindingInput(
     val externalId: String, val legacyIds: List<String> = emptyList(), val severity: String, val title: String,
     val description: String? = null, val recommendation: String? = null, val evidence: String? = null,
     val filePath: String? = null, val lineRange: String? = null, val url: String? = null,
     val confidence: Double? = null, val engine: String? = null, val model: String? = null,
     val commitSha: String? = null, val issueUrl: String? = null, val fixPrUrl: String? = null,
-    val attachments: List<IntegrationAttachmentInput> = emptyList()
+    val attachments: List<IntegrationAttachmentInput> = emptyList(),
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val ruleId: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val cwe: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val owasp: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val validation: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val suppressed: Boolean? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val detectedBy: List<String>? = null
 )
 @Serdeable data class IntegrationAttachmentInput(val fileName: String, val contentType: String, val base64: String)
 @Serdeable data class WebInventoryInput(
@@ -102,18 +142,26 @@ data class PqcObservationFilter(val status: String? = null, val search: String? 
     val id: Long, val scannerId: Long, val assetId: Long, val githubRepositoryId: Long?,
     val name: String, val uri: String?, val owner: String, val githubInstance: String?, val githubRepoId: Long?,
     val lastStatus: String?, val lastScanAt: Instant?, val lastSuccessfulScanAt: Instant?, val stale: Boolean, val openFindings: Long,
-    val cloudAccountId: String? = null
+    val cloudAccountId: String? = null, val targetUrl: String? = null
 )
 @Serdeable data class IntegrationRunDto(
     val id: Long, val scannerId: Long, val subjectId: Long, val scannerName: String, val subjectName: String,
     val status: String, val completeCoverage: Boolean, val startedAt: Instant, val completedAt: Instant,
-    val accepted: Int, val resolved: Int, val metadataJson: String
+    val accepted: Int, val resolved: Int, val metadataJson: String, val errorCount: Int = 0
 )
 @Serdeable data class IntegrationAttachmentDto(val id: Long, val fileName: String, val contentType: String)
 @Serdeable data class IntegrationRunAttachmentDto(val id: Long, val findingId: Long, val fileName: String, val contentType: String)
 @Serdeable data class IntegrationRunDetailDto(
     val run: IntegrationRunDto, val findings: List<IntegrationFindingInput>,
-    val attachments: List<IntegrationRunAttachmentDto>, val inventory: WebInventoryInput? = null
+    val attachments: List<IntegrationRunAttachmentDto>, val inventory: WebInventoryInput? = null,
+    val pqc: PqcObservationInput? = null, val diagnostics: RunDiagnosticsInput? = null,
+    /** Present only on the latest run that reported personal data, because SecMan keeps no history of it. */
+    val personalData: PersonalDataInput? = null, val screenshots: List<IntegrationAttachmentDto> = emptyList()
+)
+/** Optional filters of the run history; [since] applies to completion time. */
+data class IntegrationRunFilter(
+    val scannerId: Long? = null, val subjectId: Long? = null, val assetId: Long? = null,
+    val status: String? = null, val since: Instant? = null
 )
 @Serdeable data class IntegrationFindingDto(
     val id: Long, val scannerId: Long, val scannerName: String, val source: String, val subjectId: Long,
@@ -123,13 +171,17 @@ data class PqcObservationFilter(val status: String? = null, val search: String? 
     val lineRange: String?, val url: String?, val confidence: Double?, val engine: String?, val model: String?,
     val commitSha: String?, val issueUrl: String?, val fixPrUrl: String?, val firstSeenAt: Instant,
     val lastSeenAt: Instant, val resolvedAt: Instant?, val vulnerabilityId: Long?, val excepted: Boolean,
-    val attachments: List<IntegrationAttachmentDto>
+    val attachments: List<IntegrationAttachmentDto>,
+    val ruleId: String? = null, val cwe: String? = null, val owasp: String? = null, val validation: String? = null,
+    val suppressed: Boolean = false, val detectedBy: List<String> = emptyList()
 )
 data class IntegrationFindingFilter(
     val scannerId: Long? = null, val subjectId: Long? = null, val githubRepositoryId: Long? = null,
     val source: String? = null, val owner: String? = null, val severity: String? = null,
     val state: String? = null, val search: String? = null,
-    val includeHistorical: Boolean = false
+    val includeHistorical: Boolean = false,
+    val assetId: Long? = null, val ruleId: String? = null, val cwe: String? = null, val owasp: String? = null,
+    val validation: String? = null, val suppressed: Boolean? = null
 )
 @Serdeable data class WebExposureSummaryDto(
     val configuredAssets: Long, val scannedAssets: Long, val reachableAssets: Long,
@@ -148,10 +200,35 @@ data class IntegrationFindingFilter(
     val confidence: Double, val evidenceType: String, val evidence: String, val sourceUrl: String?,
     val state: String, val firstSeenAt: Instant, val lastSeenAt: Instant, val resolvedAt: Instant?
 )
-data class WebExposureFilter(val reachability: String? = null)
+/** Optional filters of the exposure list. */
+data class WebExposureFilter(val reachability: String? = null, val assetId: Long? = null)
 data class WebComponentFilter(
-    val category: String? = null, val state: String? = "OPEN", val search: String? = null
+    val category: String? = null, val state: String? = "OPEN", val search: String? = null,
+    val assetId: Long? = null, val includeHistorical: Boolean = false
 )
+
+/** One asset with a web address and how its recurring check in one direct mode stands. */
+@Serdeable data class ScanTargetDto(
+    val assetId: Long, val assetName: String, val url: String, val cloudAccountId: String?, val state: String,
+    val lastScanAt: Instant?, val lastSuccessfulScanAt: Instant?, val dueAt: Instant?,
+    val lastStatus: String?, val lastError: String?
+)
+/** `counts` covers every target in the caller's scope, independent of the state filter. */
+@Serdeable data class ScanTargetPage(
+    val content: List<ScanTargetDto>, val page: Int, val size: Int, val totalElements: Long, val totalPages: Int,
+    val counts: Map<String, Long>
+)
+@Serdeable data class PrivacySummaryDto(
+    val subjectId: Long, val assetId: Long, val assetName: String, val owner: String, val scannerId: Long, val runId: Long,
+    val potentialProcessing: Boolean, val traces: Int, val tableCount: Int, val categories: Map<String, Int>,
+    val specialCategories: Boolean, val lifecycleEvidence: Boolean, val dataInRepository: Boolean,
+    val revision: String?, val observedAt: Instant
+)
+/** Optional filters of the personal-data summaries. */
+data class PrivacySummaryFilter(val category: String? = null, val potential: Boolean? = null, val assetId: Long? = null)
+@Serdeable data class PqcTrendPoint(val weekEnd: Instant, val assetsByVerdict: Map<String, Long>)
+/** Oldest week first. */
+@Serdeable data class PqcTrendDto(val weeks: List<PqcTrendPoint>)
 
 /** One personal-data trace location; names a rule and category, never source text. */
 @Serdeable data class PrivacyTraceLocation(
