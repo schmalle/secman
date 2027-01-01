@@ -116,7 +116,7 @@ the next run with the same address.
 
 ### Scan targets and states
 
-`GET /scan-targets?mode=pqc|security|security-extended|visual&state=&page=&size=` (`ADMIN`, `VULN`,
+`GET /scan-targets?mode=pqc|security|security-extended|visual&state=&page=&size=&awsIps=&includeUnscannable=` (`ADMIN`, `VULN`,
 `SECCHAMPION`; only assets the user may see) lists every non-repository asset with an `http` or
 `https` address. Query text and fragments are removed, and addresses with a user name in them are left
 out. The answer carries `counts` per state:
@@ -128,6 +128,19 @@ out. The answer carries `counts` per state:
 | `FAILING` | last check failed or was incomplete |
 | `OVERDUE` | no successful check within the allowed time (default 192 hours) |
 | `SKIPPED` | skipped on purpose recently; neither a failure nor overdue, no alert until scans stop |
+
+Imported [AWS public IPs](AWS_PUBLIC_IPS.md) are targets too. Each row has `kind`: `AWS_IP` for them,
+`WEB` for every other asset.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `awsIps` | `include`, `exclude`, `only` | `include` for mode `pqc`, `exclude` for the other modes |
+| `includeUnscannable` | `true`, `false` | `false`; `true` adds addresses such as NAT gateways |
+
+Retired addresses are never returned. Retired and non-scannable addresses raise no overdue alert and do
+not count as stale or failed. Any run for a retired address (`/runs`, or `/direct-runs` with its `assetId`)
+gets 409, and a run without `assetId` never resolves
+to one. The counts follow the filters. The contract version stays 2.
 
 Targets that become overdue are reported in one chat message per sweep (every five minutes); the next
 success clears the mark.

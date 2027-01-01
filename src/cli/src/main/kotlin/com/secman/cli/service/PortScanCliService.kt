@@ -24,6 +24,22 @@ class PortScanCliService(
     private val log = LoggerFactory.getLogger(PortScanCliService::class.java)
 
     companion object {
+        /** The nmap argv, shared with the dry run; nmap refuses an IPv6 target without -6. */
+        fun nmapCommand(
+            nmapPath: String, nmapArgs: List<String>, ip: String, ports: String?, outputPath: String
+        ): List<String> = buildList {
+            add(nmapPath)
+            add("-oX")
+            add(outputPath)
+            addAll(nmapArgs)
+            if (ports != null) {
+                add("-p")
+                add(ports)
+            }
+            if (':' in ip && "-6" !in nmapArgs) add("-6")
+            add(ip)
+        }
+
         // IPv4 dotted-quad or IPv6 (hex groups + colons, optionally zone/scope id).
         // Deliberately excludes '-' and any other character nmap could interpret
         // as a flag, so a malicious Asset.ip value can never be parsed as an
@@ -124,15 +140,7 @@ class PortScanCliService(
             )
         }
 
-        val command = mutableListOf(nmapPath)
-        command.add("-oX")
-        command.add(outputFile.absolutePath)
-        command.addAll(nmapArgs)
-        if (ports != null) {
-            command.add("-p")
-            command.add(ports)
-        }
-        command.add(ip)
+        val command = nmapCommand(nmapPath, nmapArgs, ip, ports, outputFile.absolutePath)
 
         return try {
             log.debug("Running nmap: {}", command.joinToString(" "))

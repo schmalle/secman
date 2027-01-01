@@ -5,8 +5,10 @@ import com.secman.domain.GithubRepository
 import com.secman.domain.IntegrationScanner
 import com.secman.domain.IntegrationSubject
 import com.secman.dto.*
+import com.secman.repository.AwsPublicIpRepository
 import com.secman.repository.IntegrationRepository
 import com.secman.repository.UserRepository
+import com.secman.util.PLACEHOLDER_OWNER
 import com.secman.util.repositoryUrlKey
 import com.secman.util.repositoryUrlVariants
 import com.secman.util.targetKey
@@ -34,9 +36,6 @@ data class DirectTarget(val host: String, val key: String, val endpointOnly: Boo
 /** The asset a direct run resolved to, before its subject is chosen. */
 private data class ResolvedAsset(val assetId: Long, val created: Boolean = false, val repositoryId: Long? = null)
 
-/** Owner of an auto-created asset until someone names a real one. */
-private const val PLACEHOLDER_OWNER = "CLI-IMPORT"
-
 /** Short transactions that must commit before the run itself is applied. */
 @Singleton
 open class IntegrationDirectProvisioner(
@@ -44,7 +43,8 @@ open class IntegrationDirectProvisioner(
     private val access: IntegrationAccessService,
     private val assets: AssetFilterService,
     private val users: UserRepository,
-    private val admin: IntegrationAdminService
+    private val admin: IntegrationAdminService,
+    private val register: AwsPublicIpRepository
 ) {
     private val log = LoggerFactory.getLogger(IntegrationDirectProvisioner::class.java)
 
@@ -87,7 +87,11 @@ open class IntegrationDirectProvisioner(
         val matches = if (request.mode == IntegrationDirectRunService.SOURCE_MODE) {
             repositoryUrlKey(asset.uri) == repositoryUrlKey(request.targetUrl)
         } else {
-            target.host.equals(urlHost(asset.uri), ignoreCase = true) || target.host.equals(asset.name, ignoreCase = true)
+            target.host.equals(urlHost(asset.uri)?.removeSurrounding("[", "]"), ignoreCase = true) || target.host.equals(asset.name, ignoreCase = true)
+        }
+        if (asset.id!! in register.retiredAmong(listOf(asset.id!!))) {
+            log.warn("Direct integration to a retired address: actor={} assetId={} outcome=rejected", logSafe(auth.name), asset.id)
+            throw HttpStatusException(HttpStatus.CONFLICT, "The address is retired")
         }
         if (!matches) {
             log.warn("Direct integration asset mismatch: actor={} assetId={} outcome=rejected", logSafe(auth.name), asset.id)
@@ -98,7 +102,8 @@ open class IntegrationDirectProvisioner(
 
     /** The single accessible asset named like the target host, auto-created for ADMIN callers only. */
     private fun hostAsset(hostname: String, request: DirectIntegrationRunRequest, auth: Authentication): ResolvedAsset {
-        val accessible = repository.assetIdsByName(hostname, request.awsAccountNumber).filter { assets.canAccessAsset(it, auth) }
+        val named = repository.assetIdsByName(hostname, request.awsAccountNumber).filter { assets.canAccessAsset(it, auth) }
+        val accessible = named - register.retiredAmong(named)
         single(accessible, hostname, auth)?.let { return ResolvedAsset(it) }
         return createAsset(Asset(name = hostname, type = "SERVER", owner = ownerOf(request),
             uri = request.targetUrl, cloudAccountId = request.awsAccountNumber), hostname, auth)
@@ -266,7 +271,8 @@ class IntegrationDirectRunService(
         val url = request.targetUrl
         if (url.isBlank() || url.length > 2048 || url.any(Char::isISOControl)) invalid("Invalid target URL")
         val uri = try { URI(url) } catch (_: Exception) { invalid("Invalid target URL") }
-        val host = uri.host?.lowercase()
+        // URI keeps the brackets of an IPv6 host; assets are named and matched without them.
+        val host = uri.host?.lowercase()?.removeSurrounding("[", "]")
         if (uri.scheme?.lowercase() !in setOf("http", "https") || host.isNullOrBlank() || host.length > 255 ||
             uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) invalid("Invalid target URL")
         if (request.mode == SOURCE_MODE && repositoryUrlKey(url)?.substringAfter('/', "").isNullOrEmpty())

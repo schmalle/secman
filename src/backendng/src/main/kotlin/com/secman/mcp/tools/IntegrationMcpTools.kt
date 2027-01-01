@@ -142,10 +142,13 @@ class ListScanTargetsTool(private val targets: IntegrationScanTargetService, use
         "mode" to mapOf("type" to "string", "enum" to listOf("security", "security-extended", "visual", "pqc"),
             "default" to "pqc"),
         "state" to mapOf("type" to "string", "enum" to listOf("NEVER", "OK", "FAILING", "OVERDUE", "SKIPPED")),
+        "awsIps" to mapOf("type" to "string", "enum" to listOf("include", "exclude", "only")),
+        "includeUnscannable" to mapOf("type" to "boolean", "default" to false),
     ))
     override fun call(arguments: Map<String, Any>, auth: Authentication): Any {
         val (page, size) = page(arguments)
-        return targets.targets(arguments["mode"] as? String ?: "pqc", arguments["state"] as? String, page, size, auth)
+        return targets.targets(arguments["mode"] as? String ?: "pqc", arguments["state"] as? String, page, size, auth,
+            arguments["awsIps"] as? String, arguments["includeUnscannable"] == true)
     }
 }
 

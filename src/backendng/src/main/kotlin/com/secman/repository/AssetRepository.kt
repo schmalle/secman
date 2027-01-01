@@ -834,6 +834,8 @@ interface AssetRepository : JpaRepository<Asset, Long> {
             WHERE a.network_zone IN ('EXTERNAL', 'DMZ')
             AND a.ip IS NOT NULL
             AND a.ip != ''
+            AND NOT EXISTS (SELECT 1 FROM aws_public_ip r WHERE r.asset_id = a.id
+                AND (r.retired_at IS NOT NULL OR r.scannable = FALSE))
             ORDER BY a.name ASC
         """,
         nativeQuery = true

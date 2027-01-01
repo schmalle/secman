@@ -23,24 +23,33 @@ import java.time.Instant
 open class IntegrationScanTargetService(
     private val repository: IntegrationRepository,
     private val access: IntegrationAccessService,
+    private val register: com.secman.repository.AwsPublicIpRepository,
     private val mapper: com.fasterxml.jackson.databind.ObjectMapper
 ) {
     private companion object {
         val STATES = listOf("NEVER", "OK", "FAILING", "OVERDUE", "SKIPPED")
+        val AWS_IP_FILTERS = listOf("include", "exclude", "only")
         /** Applies until the mode's system scanner exists. */
         const val DEFAULT_STALE_HOURS = 192
     }
 
     /** One page of targets for a direct [mode] with the state counts of the caller's whole scope. */
-    open fun targets(mode: String, state: String?, page: Int, size: Int, auth: Authentication): ScanTargetPage {
+    open fun targets(
+        mode: String, state: String?, page: Int, size: Int, auth: Authentication,
+        awsIps: String? = null, includeUnscannable: Boolean = false
+    ): ScanTargetPage {
         if (page !in 0..100000 || size !in 1..100) invalid("Invalid pagination")
         val direct = IntegrationDirectRunService.MODES[mode]?.takeIf { mode != IntegrationDirectRunService.SOURCE_MODE }
             ?: invalid("Invalid mode")
         if (state != null && state !in STATES) invalid("Invalid state")
+        // A bare address has no matching certificate, so only the PQC check covers addresses by default.
+        val addresses = awsIps ?: if (mode == "pqc") "include" else "exclude"
+        if (addresses !in AWS_IP_FILTERS) invalid("Invalid awsIps")
         val scanner = repository.scannerBySystemKey(direct.systemKey)
         val staleHours = scanner?.staleAfterHours ?: DEFAULT_STALE_HOURS
         val scope = access.storedScope(auth)
-        val query = ScanTargetQuery(scope.unscoped, scope.assetIds, scanner?.id ?: -1, mode == "pqc", staleHours, Instant.now())
+        val query = ScanTargetQuery(scope.unscoped, scope.assetIds, scanner?.id ?: -1, mode == "pqc", staleHours, Instant.now(),
+            addresses, includeUnscannable)
         val found = repository.scanTargetCounts(query)
         val counts = STATES.associateWith { found[it] ?: 0L }
         val total = if (state == null) counts.values.sum() else counts.getValue(state)
@@ -53,6 +62,7 @@ open class IntegrationScanTargetService(
         val subjectIds = rows.mapNotNull { it.subjectId }
         val subjects = repository.findMany(IntegrationSubject::class.java, subjectIds).associateBy { it.id }
         val latest = repository.latestRuns(subjectIds).associateBy { it.subjectId }
+        val addressAssets = register.byAssetIds(rows.map { it.assetId }).map { it.assetId }.toSet()
         return rows.map { row ->
             val asset = assets.getValue(row.assetId)
             val subject = row.subjectId?.let(subjects::getValue)
@@ -60,7 +70,8 @@ open class IntegrationScanTargetService(
                 row.state, subject?.lastScanAt, subject?.lastSuccessfulScanAt,
                 subject?.takeIf { it.lastScanAt != null }
                     ?.let { dueBase(row.state, it).plusSeconds(staleHours * 3600L) },
-                subject?.lastStatus, latest[row.subjectId]?.let(::firstError))
+                subject?.lastStatus, latest[row.subjectId]?.let(::firstError),
+                if (row.assetId in addressAssets) "AWS_IP" else "WEB")
         }
     }
 

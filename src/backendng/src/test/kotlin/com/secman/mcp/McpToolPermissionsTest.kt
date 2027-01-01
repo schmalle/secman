@@ -322,4 +322,12 @@ class McpToolPermissionsTest {
                 .doesNotContainPattern("delete|purge|remove")
         }
     }
+
+    @Test
+    fun `aws public ip tools need the asset permissions`() {
+        listOf(McpToolPermissions.LISTING, McpToolPermissions.CALLING).forEach { table ->
+            assertThat(table["import_aws_public_ips"]).isEqualTo(setOf(McpPermission.ASSETS_WRITE))
+            assertThat(table["list_aws_public_ips"]).isEqualTo(setOf(McpPermission.ASSETS_READ))
+        }
+    }
 }

@@ -191,6 +191,7 @@ export interface ScanTarget {
   dueAt?: string | null;
   lastStatus?: string | null;
   lastError?: string | null;
+  kind?: 'WEB' | 'AWS_IP';
 }
 export interface ScanTargetPage {
   content: ScanTarget[];
@@ -201,13 +202,14 @@ export interface ScanTargetPage {
   /** Covers the caller's whole scope, independent of the state filter. */
   counts: Record<string, number>;
 }
-export const getScanTargets = async (mode = 'pqc', state?: string, page = 0): Promise<ScanTargetPage> => {
-  const value = await read<ScanTargetPage>(`/scan-targets?${scanTargetQuery(mode, state, page)}`);
+export const getScanTargets = async (mode = 'pqc', state?: string, page = 0, awsIps?: string): Promise<ScanTargetPage> => {
+  const value = await read<ScanTargetPage>(`/scan-targets?${scanTargetQuery(mode, state, page, awsIps)}`);
   return { ...value, content: value.content ?? [], counts: value.counts ?? {} };
 };
-export function scanTargetQuery(mode: string, state?: string, page = 0): string {
+export function scanTargetQuery(mode: string, state?: string, page = 0, awsIps?: string): string {
   const params = new URLSearchParams({ mode, page: String(page), size: '25' });
   if (state) params.set('state', state);
+  if (awsIps) params.set('awsIps', awsIps);
   return params.toString();
 }
 

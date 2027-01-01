@@ -105,11 +105,13 @@ object McpToolPermissions {
             "simulate_account_onboarding",
         ),
         setOf(ASSETS_READ) to listOf(
+            "list_aws_public_ips",
             "get_assets", "get_asset_profile", "get_all_assets_detail", "get_asset_complete_profile",
             // ADMIN role checked in execute()
             "delete_all_assets", "delete_asset", "delete_asset_not_seen", "asset_match_clear",
         ),
         setOf(ASSETS_WRITE) to listOf(
+            "import_aws_public_ips",
             "create_asset", "update_asset",
         ),
         setOf(SCANS_READ) to listOf(
@@ -215,6 +217,7 @@ object McpToolPermissions {
         put("send_pqc_owner_notifications", setOf(NOTIFICATIONS_SEND))
         putAll(table(
             setOf(ASSETS_READ) to listOf(
+                "list_aws_public_ips",
                 "get_assets", "get_asset_profile", "search_assets",
                 "get_all_assets_detail", "get_asset_complete_profile",
                 "delete_all_assets", "delete_asset",
@@ -223,6 +226,7 @@ object McpToolPermissions {
                 "asset_match_clear", "delete_asset_not_seen",
             ),
             setOf(ASSETS_WRITE) to listOf(
+                "import_aws_public_ips",
                 "create_asset", "update_asset",
             ),
             // Was missing from CALLING entirely, so tools/call unconditionally denied

@@ -225,7 +225,7 @@ class McpAuditService(
 
     internal companion object {
         /** File content, table names, file locations and privacy contacts never enter the audit log. */
-        private val WITHHELD = setOf("base64", "locations", "tables", "recipients")
+        private val WITHHELD = setOf("base64", "locations", "tables", "recipients", "csv")
         private const val MAX_ARGUMENT_CHARS = 1500
 
         /** Arguments without withheld values; only their names when still too long for the audit column. */

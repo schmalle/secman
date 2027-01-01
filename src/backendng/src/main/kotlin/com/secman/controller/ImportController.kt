@@ -36,6 +36,7 @@ open class ImportController(
     private val vulnerabilityImportService: com.secman.service.VulnerabilityImportService,
     private val masscanParserService: com.secman.service.MasscanParserService,
     private val assetRepository: com.secman.repository.AssetRepository,
+    private val scanAssets: com.secman.service.ScanAssetLookup,
     private val scanRepository: com.secman.repository.ScanRepository,
     private val scanResultRepository: com.secman.repository.ScanResultRepository,
     private val userMappingImportService: com.secman.service.UserMappingImportService,
@@ -834,7 +835,7 @@ open class ImportController(
             for (host in scanData.hosts) {
                 try {
                     // Find or create asset by IP
-                    val existingAsset = assetRepository.findByIp(host.ipAddress).firstOrNull()
+                    val existingAsset = scanAssets.byIp(host.ipAddress)
                     val asset = if (existingAsset == null) {
                         // Create with defaults (name = IP since hostname not provided)
                         val newAsset = com.secman.domain.Asset(

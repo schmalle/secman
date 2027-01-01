@@ -145,8 +145,8 @@ This is the **API-key** permission each tool is gated on. It is only half the ch
 | `REQUIREMENTS_READ` | `get_requirements`, `list_use_cases`, `export_requirements`, `list_releases`, `get_release`, `create_release`, `delete_release`, `set_release_status`, `compare_releases`, `start_alignment`, `submit_review`, `get_alignment_status`, `finalize_alignment` |
 | `REQUIREMENTS_WRITE` | `add_requirement`, `update_requirement`, `set_requirement_use_cases`, `create_use_case`, `update_use_case`, `delete_all_requirements` |
 | `REQUIREMENTS_DELETE` | `delete_requirement`, `delete_use_case` |
-| `ASSETS_READ` | `get_assets`, `get_all_assets_detail`, `get_asset_profile`, `get_asset_complete_profile`, `delete_asset`, `delete_all_assets`, `delete_asset_not_seen`, `asset_match_clear` |
-| `ASSETS_WRITE` | `create_asset`, `update_asset` |
+| `ASSETS_READ` | `get_assets`, `get_all_assets_detail`, `get_asset_profile`, `get_asset_complete_profile`, `delete_asset`, `delete_all_assets`, `delete_asset_not_seen`, `asset_match_clear`, `list_aws_public_ips` |
+| `ASSETS_WRITE` | `create_asset`, `update_asset`, `import_aws_public_ips` |
 | `INTEGRATIONS_READ` | `list_integration_subjects`, `get_integration_summary`, `list_integration_findings`, `get_integration_finding`, `list_integration_runs`, `get_integration_run`, `get_web_exposure_summary`, `list_web_exposures`, `list_web_components`, `list_pqc_assets`, `list_integration_scanners`, `get_integration_subject`, `get_integration_capabilities`, `get_integration_finding_attachment`, `get_integration_run_screenshot`, `list_scan_targets`, `get_pqc_summary`, `list_pqc_observations`, `get_pqc_trend`, `list_privacy_summaries` |
 | `INTEGRATIONS_WRITE` | `list_integration_subjects`, `submit_integration_run`, `get_integration_binding_target`, `create_integration_scanner`, `update_integration_scanner`, `bind_integration_subject`, `submit_direct_integration_run`, `send_integration_privacy_notification` |
 | `SCANS_READ` | `get_scans`, `get_asset_scan_results`, `search_products` |
@@ -536,7 +536,7 @@ service user; its role and asset rules are those of `POST /direct-runs`.
 | `list_integration_scanners`, `get_integration_capabilities` | | `INTEGRATIONS_READ` |
 | `get_integration_subject` | subject ID | `INTEGRATIONS_READ`; asset scope |
 | `get_integration_finding_attachment`, `get_integration_run_screenshot` | parent ID and attachment or screenshot ID | `INTEGRATIONS_READ`; asset scope |
-| `list_scan_targets` | `mode`, `state`, `page`, `size` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
+| `list_scan_targets` | `mode`, `state`, `page`, `size`, `awsIps`, `includeUnscannable` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
 | `get_pqc_summary`, `list_pqc_observations`, `get_pqc_trend` | observation filters incl. `assetId`; trend `weeks` (1-104), `assetId` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
 | `list_privacy_summaries` | `page`, `size` (max 100), `category`, `potential`, `assetId` | `INTEGRATIONS_READ`; ADMIN / VULN / SECCHAMPION |
 | `get_integration_binding_target` | `assetId` or `githubRepositoryId` | `INTEGRATIONS_WRITE`; ADMIN |
@@ -609,6 +609,15 @@ ADMIN-only unless noted, delegation required.
 - **`get_crowdstrike_last_import`** mirrors `/api/crowdstrike/servers/import/latest`. Returns `lastImportAt`, `importedBy`, `serversProcessed`, `serversCreated`, `serversUpdated`, `vulnerabilitiesImported`, `vulnerabilitiesSkipped`, `vulnerabilitiesWithPatchDate`, `errorCount` — or `lastImportAt: null` with a message when no import has ever run.
 - **`delete_asset_not_seen`** deletes CrowdStrike-imported assets with no import inside the last `days` days. `includeLegacy` also sweeps legacy CrowdStrike assets that carry no import timestamp at all (defaults to the server-configured value). Returns `days`, `cutoff`, `candidateCount`, `deletedCount`, `skippedCount`, `legacyCandidateCount`, `legacyDeletedCount`, `status`, `runId`, `candidates[]` (with a per-asset `reason`) and `errors[]`. Mirrors CLI `delete-asset-not-seen`.
 - **`asset_match_clear`** reconciles AWS assets against an authoritative resource snapshot the caller supplies inline: it deletes every asset whose `cloudAccountId` is in `accountIds` and whose `cloudInstanceId` is **not** in `resourceIds`. `strict: true` treats the snapshot as globally authoritative over all AWS assets rather than only the snapshot-covered accounts. `maxDeletePercent` is a safety brake — the run aborts without deleting anything if the proposed deletions exceed that share of scoped assets; set `0` to disable. An empty snapshot is refused with `EMPTY_SNAPSHOT`. Returns `scopeMode`, `snapshotAccountCount`, `snapshotResourceCount`, `scopedAssetCount`, `uncoveredAccountCount`, `uncoveredAssetCount`, `candidateCount`, `deletedCount`, `skippedCount`, `status`, `safetyBrakeTripped`, `safetyBrakePercent`, `candidates[]`, `errors[]`. Mirrors the delete path of CLI `asset-match-clear` (without the S3 download).
+
+## AWS public IP tools
+
+See [AWS_PUBLIC_IPS.md](AWS_PUBLIC_IPS.md). Both need user delegation.
+
+| Tool | Parameters | Access |
+|---|---|---|
+| `import_aws_public_ips` | `csv` (max 1,000,000 characters), `confirm`, `allowMassRetire` | `ASSETS_WRITE`; ADMIN. Preview unless `confirm: true`; `csv` is withheld from the audit log |
+| `list_aws_public_ips` | `page`, `size` (max 100), `state`, `accountId`, `scannable`, `search` | `ASSETS_READ`; ADMIN / VULN / SECCHAMPION; stored asset scope |
 
 ## Keeping this document in sync
 

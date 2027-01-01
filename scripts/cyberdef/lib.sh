@@ -130,6 +130,8 @@ mcp_call() {
             '"\($tool): \(.error.message // .result.content[0].text // "unknown MCP error")"' >&2 \
             || echo "${tool}: unreadable MCP response" >&2
         if printf '%s' "$response" | grep -q "No permission for tool"; then
+            # A script outside the ticket family defines mcp_permission_hint to name its own rights.
+            if declare -F mcp_permission_hint >/dev/null; then mcp_permission_hint "$tool" >&2; return 1; fi
             cat >&2 <<HINT
 Hint: $(delegate_email) is not allowed to call ${tool}. Effective rights are the intersection of
   1. the delegated user's roles (CYBERDEF or ADMIN for the ticket tools), and

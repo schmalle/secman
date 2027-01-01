@@ -67,6 +67,7 @@ Start with [installation](../INSTALL.md) for a new checkout or [deployment](DEPL
 - [Paperclip risk assessment automation](PAPERCLIP_RISK_ASSESSMENT_AUTOMATION.md)
 - [Integration results](INTEGRATION_RESULTS.md): what the checkers send, scan states, retention
 - [Post-quantum readiness](PQC_READINESS.md)
+- [AWS public IPs](AWS_PUBLIC_IPS.md): import, register and scanning
 - [Extension integration overview](EXTENSIONS.md)
 - [Mobile relay](RELAY.md)
 - [Standalone MCP client](../scripts/mcp/README.md)

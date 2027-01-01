@@ -52,9 +52,10 @@ enum class IntegrationCountQuery(val sql: String) {
     SCANNERS("SELECT COUNT(x) FROM IntegrationScanner x WHERE (:unscoped = true OR EXISTS (SELECT s.id FROM IntegrationSubject s WHERE s.scannerId = x.id AND s.assetId IN :assets))"),
     SUBJECTS("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets)"),
     HEALTHY("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND x.lastStatus = 'SUCCESS' AND NOT (timestampadd(hour, c.staleAfterHours, coalesce(x.lastSuccessfulScanAt, x.createdAt)) < :now)"),
-    FAILED("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND x.lastStatus IN ('FAILED', 'PARTIAL')"),
+    // A retired or unscannable address is no longer checked, so its subjects neither fail nor age.
+    FAILED("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND x.lastStatus IN ('FAILED', 'PARTIAL') AND NOT EXISTS (SELECT r.id FROM AwsPublicIp r WHERE r.assetId = x.assetId AND (r.retiredAt IS NOT NULL OR r.scannable = false))"),
     UNSCANNED("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND x.lastScanAt IS NULL"),
-    STALE("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND c.enabled = true AND timestampadd(hour, c.staleAfterHours, coalesce(x.lastSuccessfulScanAt, x.createdAt)) < :now AND NOT (coalesce(x.lastStatus, '') = 'SKIPPED' AND NOT (timestampadd(hour, c.staleAfterHours, x.lastScanAt) < :now))"),
+    STALE("SELECT COUNT(x) FROM IntegrationSubject x, IntegrationScanner c WHERE x.scannerId = c.id AND (:unscoped = true OR x.assetId IN :assets) AND c.enabled = true AND timestampadd(hour, c.staleAfterHours, coalesce(x.lastSuccessfulScanAt, x.createdAt)) < :now AND NOT (coalesce(x.lastStatus, '') = 'SKIPPED' AND NOT (timestampadd(hour, c.staleAfterHours, x.lastScanAt) < :now)) AND NOT EXISTS (SELECT r.id FROM AwsPublicIp r WHERE r.assetId = x.assetId AND (r.retiredAt IS NOT NULL OR r.scannable = false))"),
     FINDINGS("SELECT COUNT(x) FROM IntegrationFinding x, IntegrationSubject s WHERE x.subjectId = s.id AND s.assetId IN (SELECT a.id FROM Asset a WHERE ${AssetCurrentnessSql.JPQL}) AND x.state = 'OPEN' AND (:unscoped = true OR s.assetId IN :assets)"),
     WEB_CONFIGURED("SELECT COUNT(DISTINCT s.assetId) FROM IntegrationSubject s, IntegrationScanner c WHERE s.scannerId = c.id AND s.assetId IN (SELECT a.id FROM Asset a WHERE ${AssetCurrentnessSql.JPQL}) AND c.source = 'WEB_SECURITY' AND (:unscoped = true OR s.assetId IN :assets)"),
     WEB_SCANNED("SELECT COUNT(DISTINCT s.assetId) FROM WebExposure x, IntegrationSubject s WHERE x.subjectId = s.id AND s.assetId IN (SELECT a.id FROM Asset a WHERE ${AssetCurrentnessSql.JPQL}) AND (:unscoped = true OR s.assetId IN :assets)"),
@@ -171,6 +172,10 @@ object ScanTargetSql {
                         FROM asset a
                         WHERE a.type <> 'REPOSITORY' AND a.uri REGEXP '^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@]+([/?#]|$)'
                           AND (:unscoped = TRUE OR a.id IN (:assets))
+                          AND NOT EXISTS (SELECT 1 FROM aws_public_ip r WHERE r.asset_id = a.id
+                              AND (r.retired_at IS NOT NULL OR (r.scannable = FALSE AND :includeUnscannable = FALSE)))
+                          AND (:awsIps = 'include' OR (:awsIps = 'only') =
+                              EXISTS (SELECT 1 FROM aws_public_ip r2 WHERE r2.asset_id = a.id))
                     ) u
                 ) k
             ) m LEFT JOIN integration_subject s ON s.id = m.subject_id

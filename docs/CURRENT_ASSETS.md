@@ -20,6 +20,10 @@ Analytics Overview uses the same rolling observation window as the Asset Registe
 
 Hiding does not delete assets, findings, assignments, audit records or assessments. Existing retention and deletion policies remain independent. Historical records are evidence of the time they describe, not a list of current inventory. Repository-only integration and EOL records retain their separate lifecycle.
 
+The [AWS public IP register](AWS_PUBLIC_IPS.md) is not current inventory. An import sets neither
+`lastSeen` nor `verifiedObservedAt`, so an imported address stays out of operational lists until it is
+verified. The register page lists it anyway, within the caller's stored-record grants.
+
 ## AWS account visibility
 
 Account Vulns includes directly mapped accounts, shared accounts, and accounts linked to enabled workgroups you belong to. An account granted through any of these routes stays listed when its current asset count reaches zero. A cloud asset visible through an asset-level or domain grant can also appear under its account while the asset is current.

@@ -73,14 +73,15 @@ open class AssetCascadeDeleteService(
             "DELETE FROM integration_privacy_summary WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
             "DELETE FROM integration_finding WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
             "DELETE FROM integration_run WHERE subject_id IN (SELECT s.id FROM integration_subject s WHERE s.asset_id = :assetId)",
-            "DELETE FROM integration_subject WHERE asset_id = :assetId"
+            "DELETE FROM integration_subject WHERE asset_id = :assetId",
+            "DELETE FROM aws_public_ip WHERE asset_id = :assetId"
         )
         val counts = steps.map { sql ->
             entityManager.createNativeQuery(sql).setParameter("assetId", assetId).executeUpdate()
         }
         log.info(
             "Deleted integration rows for asset {}: attachments={}, exposures={}, components={}, pqc={}, periods={}, " +
-                "privacyCategories={}, privacySummaries={}, findings={}, runs={}, subjects={}",
+                "privacyCategories={}, privacySummaries={}, findings={}, runs={}, subjects={}, awsPublicIps={}",
             assetId, *counts.toTypedArray()
         )
     }

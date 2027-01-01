@@ -27,7 +27,8 @@ import java.time.LocalDateTime
 open class ScanImportService(
     private val nmapParserService: NmapParserService,
     private val scanRepository: ScanRepository,
-    private val assetRepository: AssetRepository
+    private val assetRepository: AssetRepository,
+    private val lookup: ScanAssetLookup
 ) {
     private val logger = LoggerFactory.getLogger(ScanImportService::class.java)
 
@@ -239,7 +240,7 @@ open class ScanImportService(
      */
     private fun lookupOrCreateAsset(host: NmapHost, username: String): Asset {
         // Try to find existing asset by IP
-        val existing = assetRepository.findByIp(host.ipAddress).firstOrNull()
+        val existing = lookup.byIp(host.ipAddress)
 
         if (existing != null) {
             logger.debug("Found existing asset for IP ${host.ipAddress}: id=${existing.id}")
@@ -248,7 +249,7 @@ open class ScanImportService(
 
         // Fallback: try hostname match (covers assets created by recon-agent via /api/assets/import)
         if (host.hostname != null) {
-            val byName = assetRepository.findByNameIgnoreCase(host.hostname)
+            val byName = lookup.byHostname(host.hostname)
             if (byName != null) {
                 logger.debug("Found existing asset by hostname ${host.hostname}: id=${byName.id}")
                 // Backfill IP if missing so future lookups hit the fast path

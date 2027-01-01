@@ -40,7 +40,7 @@ test('grouping the vulnerability rail dropped no destination', () => {
   const hrefs = new Set(modelItems().map((i) => i.href));
   for (const href of [
     '/analytics', '/vulnerabilities/system', '/vulnerabilities/domain', '/account-vulns', '/wg-vulns',
-    '/products', '/installed-products', '/outdated-assets', '/vulnerabilities/eol', '/vulnerabilities/pqc',
+    '/products', '/installed-products', '/outdated-assets', '/vulnerabilities/eol', '/vulnerabilities/pqc', '/aws-public-ips',
     '/github-repos', '/account-finding-age', '/vulnerabilities/exceptions', '/my-exception-requests',
     '/exception-approvals', '/admin/aws-account-sharing', '/aws-account-sharing',
   ]) {
@@ -69,6 +69,14 @@ test('the admin workspace filters and folds rather than unrolling every entry', 
   assert.match(source, /aria-label="Filter admin menu"/);
   // One group open at a time: toggling sets the key, it does not add to a set.
   assert.match(source, /setOpenAdminGroup\(\s*openAdminGroup === group\.key \? null : group\.key,?\s*\)/);
+});
+
+test('internet-facing addresses are gated to ADMIN, VULN and SECCHAMPION', () => {
+  const item = modelItems().find((i) => i.href === '/aws-public-ips')!;
+  const gate = (roles: string[]) =>
+    item.visible!({ roles, workgroupCount: 0, accountVulnsAvailable: false, awsAccountCount: 0, domainCount: 0 });
+  for (const role of ['ADMIN', 'VULN', 'SECCHAMPION']) assert.equal(gate([role]), true, role);
+  for (const role of ['USER', 'REQ', 'RISK', 'CYBERDEF']) assert.equal(gate([role]), false, role);
 });
 
 test('PQC readiness is gated to ADMIN, VULN and SECCHAMPION', () => {

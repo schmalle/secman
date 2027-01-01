@@ -1,5 +1,6 @@
 package com.secman.service
 
+import io.mockk.mockk
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.secman.domain.*
 import com.secman.dto.*
@@ -26,7 +27,8 @@ class IntegrationRunWriterTest {
     private val exceptions = mockk<ExceptionMaterializationService>()
     private val access = IntegrationAccessService(filters, users)
     private val events = mockk<ApplicationEventPublisher<PqcReadinessDegradedEvent>>(relaxed = true)
-    private val writer = IntegrationRunWriter(repository, access, exceptions, events)
+    private val register = mockk<com.secman.repository.AwsPublicIpRepository>(relaxed = true)
+    private val writer = IntegrationRunWriter(repository, access, exceptions, events, register)
     private val validator = IntegrationRunValidator(ObjectMapper().findAndRegisterModules())
     private val time = Instant.parse("2026-09-06T10:00:00Z")
     private val user = TestDataFactory.createAdminUser().also { it.id = 10 }
