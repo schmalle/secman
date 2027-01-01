@@ -1,5 +1,8 @@
 # Extension compatibility and central reporting review
 
+> Later note (2027-01-01): `secman_ai_github` and `secman_visual_check` are retired,
+> replaced by `secman_source` and the visual mode of `secman_web_check`.
+
 Reviewed 2026-09-06 against local SecMan `fd6205e8`, GitHub scanner `b630c48`,
 visual scanner `bdf1f67` plus fix commit `e88305f`, and iOS app `820a4a0`.
 **Implementation follow-up:** the five central-result changes are now implemented

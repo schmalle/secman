@@ -581,8 +581,8 @@ regression here is silent.
   to stored rows; it returns 202 and runs in the background, chunked by primary-key range.
 
 `GET /api/vulnerabilities/current?exceptionStatus=all` includes excepted findings. The installer
-filter is independent. Clients that deduplicate against existing findings, including the Visual
-Checker, explicitly send `includeInstallerFindings=true` alongside `exceptionStatus=all`.
+filter is independent. Clients that deduplicate against existing findings explicitly send
+`includeInstallerFindings=true` alongside `exceptionStatus=all`.
 
 ## How the importer writes findings
 

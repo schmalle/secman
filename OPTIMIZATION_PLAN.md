@@ -263,7 +263,7 @@ Leave alone except: when a Phase 1 deletion makes a test dead, delete that test 
 
 ## Phase 8: extensions (separate repos, independent of the rest)
 
-Commit inside each repo path-scoped; never push. Run each repo's own tests (`pytest` in its venv; `uv run pytest` where `uv.lock` exists). `secman_ai_github` and `secman_visual_check` are listed in `extensions/README.MD` but are **not cloned** here: not reviewed. The web-check client appears to contain the visual checker (`src/visual.py`).
+Commit inside each repo path-scoped; never push. Run each repo's own tests (`pytest` in its venv; `uv run pytest` where `uv.lock` exists). The web-check client contains the visual checker (`src/visual.py`).
 
 ### 8.1 `secman_web_check`
 - `src/cli.py` (1,448 lines): `scan()` is a single **716-line function**. Split it into stage functions (resolve targets, build config, run scanners, persist, deliver) with an explicit small dataclass passing state; behavior and flags identical (`typer` options stay on `scan`). Also split `audit_import` (111) and `delivery_command` (95). Verify with `pytest tests/test_cli.py tests/test_orchestrator.py` and a diff of `--help` output.

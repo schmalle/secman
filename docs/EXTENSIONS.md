@@ -8,10 +8,8 @@ Secman's central integration-results API.
 
 | Extension | Repository | Scanner source | Purpose |
 |---|---|---|---|
-| GitHub AI scanner | `schmalle/secman_ai_github` | `GITHUB_AI` | Reviews GitHub repositories with pluggable AI/security-review engines and submits retained findings to Secman. |
-| Visual checker | `schmalle/secman_visual_check` | `VISUAL` | Checks web targets, HTTP behavior and screenshots/vision findings and submits retained results to Secman. |
-| Web checker | `schmalle/secman_web_check` | `WEB_SECURITY` | Checks external web exposure and software components and optionally submits retained findings and inventory to Secman. |
-| Source checker | `schmalle/secman_source` | `SOURCE_CODE` | Reviews local source trees and optionally submits retained findings to Secman without resolving findings by absence. |
+| Web checker | `schmalle/secman_web_check` | `WEB_SECURITY`, `VISUAL` | Checks external web exposure and software components, captures screenshots in visual mode, and optionally submits retained findings and inventory to Secman. |
+| Source checker | `schmalle/secman_source` | `SOURCE_CODE` | Reviews local source trees and GitHub repositories and optionally submits retained findings to Secman without resolving findings by absence. |
 
 The extensions are deliberately separate repositories. They are clients of the
 Secman integration contract, not source-code modules that are compiled into the
@@ -58,38 +56,50 @@ migration/rollout notes, see [INTEGRATION_RESULTS.md](INTEGRATION_RESULTS.md).
 
 ## Extension configuration
 
-The GitHub and Visual clients preserve their legacy upload behavior unless a
-registered scanner ID is configured. Setting the scanner ID selects the v1
-integration contract; it does not by itself enable uploads. Web and Source use
-their optional private delivery queues described in `INTEGRATION_RESULTS.md`.
+Neither checker uploads unless asked to. Both use private delivery queues, described
+in `INTEGRATION_RESULTS.md`. Supply `SECMAN_URL`, `SECMAN_USERNAME` and
+`SECMAN_PASSWORD` from a secret manager.
 
-### GitHub AI scanner
+### Source checker
 
-Repository: <https://github.com/schmalle/secman_ai_github>
-
-Typical configuration:
+Repository: <https://github.com/schmalle/secman_source>
 
 ```bash
-export SECMAN_URL=https://secman.example.com
-export SECMAN_USERNAME=secman-github-scanner
-export SECMAN_PASSWORD=...
-export SECMAN_SCANNER_ID=17
+# Direct upload of one GitHub repository; no scanner registration
+secman --github-repo my-org/service --secman-direct
 
-uv run secscan scan owner/repository --push-to-secman
+# Registered SOURCE_CODE scanner with a bound subject
+secman --secman-target --secman-scanner-id 51 --secman-subject-id 901 --push-to-secman
 ```
 
-The scanner preserves repository identity and retained finding evidence. Its
-GitHub-specific inventory binding is distinct from Secman's native Dependabot
-findings.
+GitHub inventory bindings are distinct from Secman's native Dependabot findings. See
+`docs/secman-integration.md` in that repository.
 
-### Visual checker
+### Web checker
 
-Repository: <https://github.com/schmalle/secman_visual_check>
+Repository: <https://github.com/schmalle/secman_web_check>
 
-Configure the Secman URL, service-user credentials and registered scanner ID,
-then use the client's existing Secman upload option. Visual scans intentionally
-report incomplete coverage because checking one URL/page is not proof of complete
-coverage for the bound asset.
+```bash
+# Visual check, direct upload; no scanner registration
+secman-web-check scan https://example.com --scan-mode visual --visual-no-ai \
+  --push-to-secman --secman-direct
+```
+
+`--scan-mode both` runs the security and visual checks. Without `--secman-direct`,
+register a `VISUAL` scanner and set `SECMAN_VISUAL_SCANNER_ID` (security results use
+`SECMAN_SECURITY_SCANNER_ID`). Visual results never resolve findings by absence,
+because checking one URL is not proof of complete coverage for the bound asset. See
+`docs/SECMAN.md` in that repository.
+
+## Retired extensions
+
+| Retired | Replaced by |
+|---|---|
+| `secman_ai_github` (source `GITHUB_AI`) | `secman_source` (source `SOURCE_CODE`) |
+| `secman_visual_check` | `secman_web_check --scan-mode visual` or `both` (source `VISUAL`) |
+
+`GITHUB_AI` scanners can no longer be registered. Existing ones can still be edited or
+disabled, and their findings stay readable and filterable.
 
 ## Adding another extension
 
@@ -111,11 +121,5 @@ New extensions should follow the same boundary:
 ## Release status
 
 The central extension-results implementation was merged into `schmalle/secman`
-through PR #491 (`feat/central-extension-results`). The corresponding extension
-implementations are also present on their `main` branches:
-
-- `schmalle/secman_ai_github`: `558fb12263739238db2a7e59a124dd8a945f3ec1`
-- `schmalle/secman_visual_check`: `bbdaa93a20c8a1d0d6ba5f1cfb1d55eb3164c7fe`
-
-These commit references describe repository state only; deployment and production
+through PR #491 (`feat/central-extension-results`). Deployment and production
 enablement remain separate operational steps.

@@ -63,7 +63,7 @@ the trees (`SKILL.md`, `_shared/`, `references/`), not just `SKILL.md`.
 | `optimizer` | Hot-path performance and copy-paste blocks; verifies with `./scripts/optimizer-scan.sh` and proposes extractions instead of applying them | no |
 | `finalizer` | Combined-change pre-merge pass: contracts, security, docs, build/startup, full E2E, skill sync | docs/extension fixes; disposable test DB only |
 | `testsuite` | Fast test tier (backend, CLI, frontend) + name-reference coverage gaps | no |
-| `integration-contract-test` | Shared v1 SecMan contract for GitHub, Visual, and Web checkers | no |
+| `integration-contract-test` | Shared SecMan integration contract for the web (incl. visual mode) and source checkers | no |
 | `e2ejs` | Scan every page for JS errors as admin *and* normal user | disposable test DB only |
 | `e2evulnexception` | Full vuln + exception lifecycle over MCP and the UI | disposable test DB only |
 | `e2eexception` | Fast MCP-only exception smoke test | disposable test DB only |

@@ -1,5 +1,8 @@
 # Central Extension Results Implementation Plan
 
+> Later note (2027-01-01): the GitHub and visual scanner clients are retired,
+> replaced by `secman_source` and the visual mode of `secman_web_check`.
+
 > **For agentic workers:** Use executing-plans task-by-task; independent client
 > repositories may use dispatching-parallel-agents after the wire contract is fixed.
 

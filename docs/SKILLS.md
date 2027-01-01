@@ -26,7 +26,7 @@ writes.
 | Write code that satisfies the OWASP Top 10 by construction | `/secure-code` | No |
 | Finish the combined change before merge | `/finalizer` | Docs/extension fixes; disposable E2E DB |
 | Run the unit/integration tests, or ask where coverage is thin | `/testsuite` | No |
-| Verify the shared GitHub/Visual/Web checker result contract | `/integration-contract-test` | No |
+| Verify the shared web/source checker result contract | `/integration-contract-test` | No |
 | Improve code clarity and report risky renames | `/humanizer` | No |
 | Find hot paths and repeated code | `/optimizer` | No |
 | Prove no page throws JS errors | `/e2ejs` | No |

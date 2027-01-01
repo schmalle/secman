@@ -12,7 +12,7 @@ two-step assignment contract in
 ## Recommended topology
 
 ```text
-Visual / Web / GitHub checks ──v1 runs──> SecMan
+Web / visual / source checks ──v1 runs──> SecMan
                                             │
                                   asset-scoped MCP reads
                                             │

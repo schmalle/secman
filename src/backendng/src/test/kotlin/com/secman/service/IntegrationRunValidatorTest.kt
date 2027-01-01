@@ -15,7 +15,8 @@ class IntegrationRunValidatorTest {
     @Test
     fun `accepts every supported integration scanner source`() {
         assertThat(IntegrationRunValidator.SOURCES)
-            .containsExactlyInAnyOrder("GITHUB_AI", "SOURCE_CODE", "VISUAL", "WEB_SECURITY")
+            .containsExactlyInAnyOrder("SOURCE_CODE", "VISUAL", "WEB_SECURITY")
+        assertThat(IntegrationRunValidator.RETIRED_SOURCES).containsExactly("GITHUB_AI")
     }
 
     @Test

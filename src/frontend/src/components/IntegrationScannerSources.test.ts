@@ -16,3 +16,9 @@ test('source code scanners show the personal-data notification help', () => {
   assert.match(helpSource, /SECMAN_PRIVACY_NOTIFICATION_ALLOWED_DOMAINS/);
   assert.match(helpSource, /--privacy-contact/);
 });
+
+test('the retired GitHub AI source is only offered for existing data', () => {
+  assert.match(configSource, /scanner\?\.source === 'GITHUB_AI' && <option value="GITHUB_AI">GitHub AI \(retired\)<\/option>/);
+  assert.equal(configSource.match(/<option value="GITHUB_AI">/g)?.length, 1);
+  assert.match(findingsSource, /<option value="GITHUB_AI">GitHub AI \(retired\)<\/option><\/select>/);
+});

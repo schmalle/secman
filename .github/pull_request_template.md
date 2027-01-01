@@ -26,7 +26,7 @@
 ## Backend contract changes
 
 <!-- If you renamed/retyped a request or response field, changed a path/method, or altered @Secured/auth,
-     the extensions/ clients (secman_ai_github, secman_visual_check) may break silently. -->
+     the extensions/ clients (secman_web_check, secman_source, secman_intra_mon) may break silently. -->
 
 - [ ] N/A — no backend contract changes
 - [ ] Contract changed — `extensions/` clients updated and verified (path, method, request/response fields, `@Secured` roles/headers)

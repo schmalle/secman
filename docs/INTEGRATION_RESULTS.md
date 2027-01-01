@@ -1,8 +1,8 @@
 # Central integration results
 
-SecMan is the system of record for security scanner output. GitHub AI Check
-(`secman_ai_github`), Visual Check (`secman_visual_check`), Web Check
-(`secman_web_check`) and the source checker (`secman_source`) share the interface described
+SecMan is the system of record for security scanner output. Web Check
+(`secman_web_check`, including its visual mode) and the source checker
+(`secman_source`) share the interface described
 here. The paths stay under `/api/integrations/v1`; the current **contract version is 2**
 (see [Contract version 2](#contract-version-2)).
 
@@ -32,7 +32,7 @@ without a concrete consumer would duplicate authentication and authorization log
 so scanner integrations use the existing REST and MCP contracts.
 
 The canonical request fixture is `docs/contracts/integration-run-v1.json`. The
-three checker repositories keep an exact copy under `tests/fixtures/`; verify all
+two checker repositories keep an exact copy under `tests/fixtures/`; verify all
 clients with:
 
 ```bash
@@ -539,9 +539,9 @@ See [Current asset inventory](CURRENT_ASSETS.md) for observation sources, cache 
 
 ## Optional source and web integration
 
-`SOURCE_CODE` registers the independent source checker. GitHub inventory bindings are
-supported for both `GITHUB_AI` and `SOURCE_CODE`; source projects can also bind an
-explicit existing asset. Source submissions must set `completeCoverage=false`:
+`SOURCE_CODE` registers the independent source checker. It can bind a GitHub inventory
+entry or an explicit existing asset. `GITHUB_AI` is retired: such scanners can no longer
+be registered, but existing ones keep their bindings, submissions and findings. Source submissions must set `completeCoverage=false`:
 `IntegrationRunWriter` rejects an attempt to resolve findings by source-review absence.
 
 ADMIN-only `GET /binding-target?assetId=…` or `?githubRepositoryId=…` previews a single

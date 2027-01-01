@@ -34,14 +34,12 @@ client_tests() {
     fi
 }
 
-for client in secman_ai_github secman_visual_check secman_web_check secman_source; do
-    compare_fixture "$client" integration-run-v1.json
-done
-compare_fixture secman_web_check integration-direct-run-v1.json
 for client in secman_web_check secman_source; do
+    compare_fixture "$client" integration-run-v1.json
     compare_fixture "$client" integration-run-v2.json
     compare_fixture "$client" integration-direct-run-v2.json
 done
+compare_fixture secman_web_check integration-direct-run-v1.json
 
 if (( backend )); then
     ./scripts/runbackendtests.sh \
@@ -55,8 +53,6 @@ if (( backend )); then
         --tests '*IntegrationRelaySnapshotTest' --console=plain
 fi
 
-client_tests secman_ai_github "${SECMAN_GITHUB_TEST_PYTHON:-}" test_integration_results.py test_cli_integration_results.py
-client_tests secman_visual_check "${SECMAN_VISUAL_TEST_PYTHON:-}" test_secman_integration_results.py
 client_tests secman_web_check "${SECMAN_WEB_TEST_PYTHON:-}" test_secman_integration_results.py \
     test_contract_v2.py test_contract_conformance.py test_secman_direct.py test_delivery.py test_integration_outbox.py
 client_tests secman_source "${SECMAN_SOURCE_TEST_PYTHON:-}" test_integration_results.py \

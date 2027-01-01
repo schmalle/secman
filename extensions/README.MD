@@ -8,18 +8,16 @@ integration-contract script runs focused tests in the shared-contract clients.
 
 | Folder | Repository | What it is |
 |---|---|---|
-| `secman_ai_github/` | https://github.com/schmalle/secman_ai_github | GitHub security scanner. Pushes findings into secman. |
 | `secman_app_ios/` | https://github.com/schmalle/secman_app_ios | iOS/iPadOS status app. Talks **only** to the relay, never to secman. |
-| `secman_visual_check/` | https://github.com/schmalle/secman_visual_check | Visual security checker. Pushes retained findings into secman. |
-| `secman_web_check/` | https://github.com/schmalle/secman_web_check | web security checker for secman. |
+| `secman_web_check/` | https://github.com/schmalle/secman_web_check | web security checker for secman, including visual (screenshot) checks. |
 | `secman_intra_mon/` | https://github.com/schmalle/secman_intranet_mon | intranet discovery tool for secman. |
-| `secman_source/` | https://github.com/schmalle/secman_source | Local multi-engine source-code security review CLI with optional SecMan v1 delivery. |
+| `secman_source/` | https://github.com/schmalle/secman_source | Multi-engine source-code security review CLI for local trees and GitHub repositories, with optional SecMan v1 delivery. |
 
 ## Client and tool categories
 
 The distinction matters for security review, so it is worth stating plainly.
 
-**Backend clients** (`secman_ai_github`, `secman_visual_check`, `secman_web_check`, `secman_intra_mon`)
+**Backend clients** (`secman_web_check`, `secman_intra_mon`)
 authenticate to secman itself and **write** data — vulnerabilities, assets,
 findings and scan results. They hold
 secman credentials and reach `/api/…` directly. Changing a backend

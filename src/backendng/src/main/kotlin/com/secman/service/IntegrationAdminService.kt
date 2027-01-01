@@ -25,8 +25,10 @@ open class IntegrationAdminService(
     @Transactional
     open fun saveScanner(id: Long?, request: IntegrationScannerRequest, auth: Authentication): IntegrationScannerDto {
         access.requireAdmin(auth)
+        val allowedSources = if (id == null) IntegrationRunValidator.SOURCES
+            else IntegrationRunValidator.SOURCES + IntegrationRunValidator.RETIRED_SOURCES
         if (request.name.isBlank() || request.name.length > 200 || request.name.any { it.isISOControl() } ||
-            request.source !in IntegrationRunValidator.SOURCES || request.staleAfterHours !in 1..8760 ||
+            request.source !in allowedSources || request.staleAfterHours !in 1..8760 ||
             !users.existsById(request.serviceUserId)) invalid("Invalid scanner configuration")
         val scanner = id?.let { repository.lock(IntegrationScanner::class.java, it) ?: access.notFound() } ?: IntegrationScanner()
         if (id == null && repository.count(com.secman.repository.IntegrationCountQuery.SCANNERS, null) >= 100) invalid("Scanner limit reached")

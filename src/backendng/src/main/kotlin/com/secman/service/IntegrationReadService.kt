@@ -95,7 +95,7 @@ open class IntegrationReadService(private val repository: IntegrationRepository,
     }
 
     private fun validate(filter: IntegrationFindingFilter) {
-        if (filter.source != null && filter.source !in IntegrationRunValidator.SOURCES ||
+        if (filter.source != null && filter.source !in IntegrationRunValidator.SOURCES + IntegrationRunValidator.RETIRED_SOURCES ||
             filter.severity != null && filter.severity !in IntegrationRunValidator.SEVERITIES ||
             filter.state != null && filter.state !in setOf("OPEN", "RESOLVED") ||
             (filter.search?.length ?: 0) > 200 || (filter.owner?.length ?: 0) > 255 ||

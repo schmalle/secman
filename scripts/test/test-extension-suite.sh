@@ -89,11 +89,9 @@ quick() {
     else
         not_run "shellcheck (not installed)"
     fi
-    for client in secman_ai_github secman_visual_check secman_web_check secman_source; do
-        local files=(integration-run-v1.json)
+    for client in secman_web_check secman_source; do
+        local files=(integration-run-v1.json integration-run-v2.json integration-direct-run-v2.json)
         [[ $client != secman_web_check ]] || files+=(integration-direct-run-v1.json)
-        [[ $client != secman_web_check && $client != secman_source ]] \
-            || files+=(integration-run-v2.json integration-direct-run-v2.json)
         if [[ -d "extensions/$client" ]]; then part "contract fixtures $client" fixtures "$client" "${files[@]}"
         else not_run "contract fixtures $client (not checked out)"; fi
     done

@@ -1,5 +1,9 @@
 # Changelog (archived from CLAUDE.md)
 
+## 2027-01-01 — retired extension clients
+
+- **Retired `secman_ai_github` and `secman_visual_check` (2027-01-01)** — `secman_source` replaces the first; the second is now the visual mode of `secman_web_check` (source `VISUAL`, unchanged). Scripts, CI, the contract skill and current docs name only the remaining clients. `GITHUB_AI` can no longer be registered; existing scanners can still be edited or disabled, and their data stays readable and filterable. No migration, no data deleted. Focused backend integration tests and frontend tests and build passed; E2E and finalizer gates are still pending. See `docs/EXTENSIONS.md`. **OWASP: A01/A04 touched — clean**.
+
 ## 2027-01-01 — complete extension results
 
 - **Complete extension results, recurring PQC scans, MCP parity (2027-01-01)** — integration contract version 2 stores what the checkers find: finding rule/CWE/OWASP/validation, run diagnostics, screenshots (latest 3 runs per subject) and a personal-data summary without table names or paths. Direct runs take `assetId` and a `source` mode for `secman_source`, with one subject per URL. `GET /scan-targets` feeds `secman_web_check/scripts/scan-recurring.sh` and the Scan health tab; overdue targets raise one chat message per sweep (default 192 h). PQC trend and new MCP tools, including `send_pqc_owner_notifications` (dry run unless `confirm: true`). Flyway V323, `SECMAN_PQC_HISTORY_DAYS`. Deploy backend, frontend, extensions, then schedules; backend rollback is unsafe. Backend tests, E2E and finalizer gates are still pending. See `docs/INTEGRATION_RESULTS.md` and `docs/PQC_READINESS.md`. **OWASP: A01/A03/A04/A08/A09 touched**.

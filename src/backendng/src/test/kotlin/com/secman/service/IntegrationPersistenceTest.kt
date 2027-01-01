@@ -79,6 +79,25 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `a retired source cannot be registered`() {
+        val request = IntegrationScannerRequest("Retired source", "GITHUB_AI", user.id!!)
+        assertThatThrownBy { admin.saveScanner(null, request, auth) }.isInstanceOf(HttpStatusException::class.java)
+    }
+
+    @Test
+    fun `a stored scanner of a retired source can be disabled and its findings filtered`() {
+        cleanup.storeSource(scannerId, "GITHUB_AI")
+        scans.submit(body(1, listOf(evidence())), auth)
+        assertThat(reads.findings(0, 100, IntegrationFindingFilter(scannerId = scannerId, source = "GITHUB_AI"), auth).content)
+            .hasSize(1)
+
+        val request = IntegrationScannerRequest("Renamed", "GITHUB_AI", user.id!!, enabled = false)
+        val saved = admin.saveScanner(scannerId, request, auth)
+        assertThat(saved.name).isEqualTo("Renamed")
+        assertThat(saved.enabled).isFalse()
+    }
+
+    @Test
     fun `subject discovery exposes the AWS account identity used by scanner CSV imports`() {
         assertThat(reads.subjects(scannerId, 0, 100, auth).content.single().cloudAccountId)
             .isEqualTo("111122223333")
@@ -220,6 +239,12 @@ class IntegrationPersistenceTest : BaseIntegrationTest() {
 
 @Singleton
 open class IntegrationPersistenceCleanup(private val em: EntityManager) {
+    /** Puts a source on a stored scanner that the service no longer lets anyone register. */
+    @Transactional
+    open fun storeSource(scannerId: Long, source: String) {
+        em.find(IntegrationScanner::class.java, scannerId).source = source
+    }
+
     @Transactional
     open fun remove(scannerId: Long, assetId: Long, userId: Long) {
         em.createQuery("DELETE FROM WebComponent x WHERE x.subjectId IN (SELECT s.id FROM IntegrationSubject s WHERE s.scannerId = :scanner)")

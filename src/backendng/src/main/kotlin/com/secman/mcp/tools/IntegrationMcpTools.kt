@@ -228,6 +228,10 @@ private val scannerProperties = mapOf(
     "enabled" to mapOf("type" to "boolean", "default" to true),
 )
 
+/** An update must repeat the stored source, which may be a retired one. */
+private val scannerUpdateProperties = scannerProperties + ("source" to mapOf("type" to "string",
+    "enum" to (IntegrationRunValidator.SOURCES + IntegrationRunValidator.RETIRED_SOURCES).sorted()))
+
 private fun subjectRequest(arguments: Map<String, Any>) =
     IntegrationSubjectRequest(id(arguments, "assetId"), id(arguments, "githubRepositoryId"))
 
@@ -281,7 +285,7 @@ class UpdateIntegrationScannerTool(admin: IntegrationAdminService, mapper: Objec
     override val description = "Replace a scanner's configuration; the source cannot change. ADMIN only."
     override val inputSchema: Map<String, Any> = mapOf(
         "type" to "object", "required" to listOf("id", "name", "source", "serviceUserId"),
-        "properties" to mapOf("id" to positiveId) + scannerProperties)
+        "properties" to mapOf("id" to positiveId) + scannerUpdateProperties)
     override fun call(arguments: Map<String, Any>, auth: Authentication): Any =
         save(requiredId(arguments, "id"), arguments, auth)
 }
